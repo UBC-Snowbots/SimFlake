@@ -5,28 +5,46 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace SimFlake.EditorTools
 {
     /// <summary>
-    /// Builds the playable astronaut (Resources/Actors/Astronaut.prefab) from the Quaternius "Astronaut" model
-    /// (ThirdParty/Quaternius/Astronaut/Spacesuit.fbx, CC0): import settings (generic rig, looping clips, our suit
-    /// materials), the walking speed each clip was animated for (measured from its feet), controller, hotbar items,
-    /// footprints, suit camera; then puts it in UrcAutonomySite at the rules' astronaut point (replacing the old figure).
+    /// Builds the playable astronaut (Resources/Actors/Astronaut.prefab) from Quaternius' Ultimate Modular Men pack
+    /// (ThirdParty/Quaternius/UltimateModularMen, CC0, 11 outfits on one skeleton):
+    ///   - import settings: generic rig; clips (looping) only from Spacesuit.fbx, the others give meshes;
+    ///   - materials: the pack's colours are linear values, so they are converted to sRGB (the pale, washed-out look of
+    ///     the pack's previews) and made matte: Actors/Characters/Materials, one per source material name, shared;
+    ///   - the part library Resources/Actors/CharacterParts.asset (head / body / legs / feet / extra per outfit, with the
+    ///     forearm and hand material of each body for the first-person hands);
+    ///   - accessory materials (glass, cardboard, duct tape, gadget plastic);
+    ///   - the prefab: skeleton + Animator from Spacesuit.fbx, CharacterLook (default: generic guy, fishbowl helmet,
+    ///     cardboard box backpack, taped camera), controller, hotbar items, footprints, suit camera;
+    ///   - then puts it in UrcAutonomySite at the rules' astronaut point.
     ///   Menu: SimFlake > Actors > Set Up Astronaut
     ///   Headless: -executeMethod SimFlake.EditorTools.AstronautSetup.SetUpFromCommandLine
-    /// Re-running rebuilds the prefab (edit this file, not the prefab) and moves nothing else in the scene.
+    /// Re-running rebuilds all of it (edit this file, not the prefab) and moves nothing else in the scene.
     /// </summary>
     public static class AstronautSetup
     {
-        public const string ModelPath = "Assets/ThirdParty/Quaternius/Astronaut/Spacesuit.fbx";
-        const string Dir = "Assets/Actors/Astronaut";
+        public const string PackDir = "Assets/ThirdParty/Quaternius/UltimateModularMen";
+        public const string ModelPath = PackDir + "/Spacesuit.fbx";
+        const string Dir = "Assets/Actors/Characters";
+        const string MatDir = Dir + "/Materials";
         const string PrefabPath = "Assets/Resources/Actors/Astronaut.prefab";
+        const string LibraryPath = "Assets/Resources/Actors/CharacterParts.asset";
         const string UrcScene = "Assets/Scenes/TaskWorlds/UrcAutonomySite.unity";
         const string Waypoints = "Assets/Worlds/UrcSite/waypoints.csv";
         static readonly string[] Looping = { "Idle", "Idle_Neutral", "Walk", "Run", "Run_Back", "Run_Left", "Run_Right", "Wave" };
 
-        [MenuItem("SimFlake/Actors/Set Up Astronaut (prefab + URC site)", priority = 270)]
+        /// <summary>FBX file -> outfit name used in CharacterLook.</summary>
+        static readonly Dictionary<string, string> Outfit = new Dictionary<string, string>
+        {
+            { "Casual_2", "Casual" }, { "Casual_Hoodie", "Hoodie" }, { "Worker", "Worker" }, { "Farmer", "Farmer" }, { "Beach", "Beach" },
+            { "Punk", "Punk" }, { "Adventurer", "Adventurer" }, { "Suit", "Business" }, { "Swat", "Swat" }, { "King", "King" }, { "Spacesuit", "SpaceSuit" },
+        };
+
+        [MenuItem("SimFlake/Actors/Set Up Astronaut (pack import, parts, prefab, URC site)", priority = 270)]
         static void Menu() { SetUp(); }
 
         public static void SetUpFromCommandLine()
@@ -39,11 +57,15 @@ namespace SimFlake.EditorTools
 
         public static bool SetUp()
         {
-            Directory.CreateDirectory(Dir + "/Materials");
+            Directory.CreateDirectory(MatDir);
             Directory.CreateDirectory(Path.GetDirectoryName(PrefabPath));
+            if (AssetDatabase.IsValidFolder("Assets/Actors/Astronaut")) AssetDatabase.DeleteAsset("Assets/Actors/Astronaut");   // the first version's suit materials
             AssetDatabase.Refresh();
-            var mats = Materials();
-            ConfigureImport(mats);
+
+            foreach (var file in Outfit.Keys) ImportModel($"{PackDir}/{file}.fbx", file == "Spacesuit");
+            var lib = BuildLibrary();
+            var acc = AccessoryMaterials();
+
             var clips = AssetDatabase.LoadAllAssetsAtPath(ModelPath).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__preview__")).ToDictionary(c => c.name);
             AnimationClip C(string n) { if (!clips.TryGetValue(n, out var c)) throw new Exception($"clip {n} missing in {ModelPath}"); return c; }
             var speeds = new Dictionary<string, float>();
@@ -59,12 +81,11 @@ namespace SimFlake.EditorTools
                 var anim = model.GetComponent<Animator>() ?? model.AddComponent<Animator>();
                 anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
                 anim.applyRootMotion = false;
-                foreach (var smr in model.GetComponentsInChildren<SkinnedMeshRenderer>()) smr.updateWhenOffscreen = true;
-                SplitHelmet(model, mats["SciFi_Main"]);
 
                 // suit camera (rule 1.e.iv): its own topic, 640x480 at 15 Hz (two raw 30 Hz streams are near rosbridge's limit)
                 var camGo = new GameObject("Suit Camera");
                 camGo.transform.SetParent(root.transform, false);
+                camGo.transform.localPosition = new Vector3(0, 1.84f, 0.3f);
                 var cam = camGo.AddComponent<Camera>();
                 cam.fieldOfView = 70; cam.nearClipPlane = 0.02f; cam.farClipPlane = 1500f; cam.enabled = false;
                 var cap = camGo.AddComponent<RGBCameraCapture>();
@@ -77,12 +98,18 @@ namespace SimFlake.EditorTools
                 ctl.idle = C("Idle"); ctl.walk = C("Walk"); ctl.run = C("Run"); ctl.runBack = C("Run_Back"); ctl.runLeft = C("Run_Left"); ctl.runRight = C("Run_Right");
                 ctl.walkClipSpeed = speeds["Walk"]; ctl.runClipSpeed = speeds["Run"]; ctl.backClipSpeed = speeds["Run_Back"];
                 ctl.sideClipSpeed = (speeds["Run_Left"] + speeds["Run_Right"]) / 2;
-                ctl.suitLight = mats["SciFi_Light"]; ctl.suitMain = mats["SciFi_Main"]; ctl.suitDark = mats["SciFi_MainDark"]; ctl.suitAccent = mats["SciFi_Light_Accent"];
+                // templates for items and the hands' fallback colours
+                ctl.suitLight = Mat("White"); ctl.suitMain = Mat("Skin"); ctl.suitDark = acc["Gadget"]; ctl.suitAccent = acc["Tape"];
                 ctl.suitCamera = cam;
+
+                var look = root.AddComponent<CharacterLook>();
+                look.library = lib; look.skeleton = model.transform;
+                look.head = "Casual"; look.body = "Worker"; look.legs = "Casual"; look.feet = "Worker";
+                look.glass = acc["Glass"]; look.cardboard = acc["Cardboard"]; look.tape = acc["Tape"]; look.gadget = acc["Gadget"];
+                look.Apply();   // baked into the prefab for the editor; rebuilt at runtime
+
                 root.AddComponent<ActorHotbar>();
                 root.AddComponent<Footprints>();
-
-                // hotbar: one child per item, in slot order
                 var items = new GameObject("Items").transform; items.SetParent(root.transform, false);
                 var dev = new GameObject("Command Device").AddComponent<CommandDeviceItem>(); dev.transform.SetParent(items, false); dev.itemName = "COMMAND DEVICE";
                 var sign = new GameObject("Sign").AddComponent<SignItem>(); sign.transform.SetParent(items, false); sign.itemName = "SIGN"; sign.tagId = 0;
@@ -94,88 +121,175 @@ namespace SimFlake.EditorTools
             return PlaceInUrcSite();
         }
 
-        // Our suit colours (the model's own colours are linear values that look muddy in this gamma-space project):
-        // white suit, light grey joints, dark grey hardware, safety orange accents, dark visor.
-        static Dictionary<string, Material> Materials()
-        {
-            var shader = Shader.Find("Standard");
-            var def = new (string src, string file, Color c, float smooth, float metal)[]
-            {
-                ("SciFi_Light", "SuitWhite", new Color(0.92f, 0.92f, 0.9f), 0.35f, 0f),
-                ("SciFi_Main", "SuitGrey", new Color(0.62f, 0.64f, 0.66f), 0.4f, 0.1f),
-                ("SciFi_MainDark", "SuitDark", new Color(0.2f, 0.22f, 0.24f), 0.5f, 0.3f),
-                ("SciFi_Light_Accent", "SuitOrange", new Color(1f, 0.45f, 0.08f), 0.4f, 0f),
-                ("Grey", "Visor", new Color(0.1f, 0.09f, 0.06f), 0.95f, 0.7f),
-            };
-            var result = new Dictionary<string, Material>();
-            foreach (var d in def)
-            {
-                string path = $"{Dir}/Materials/{d.file}.mat";
-                var m = AssetDatabase.LoadAssetAtPath<Material>(path);
-                if (m == null) { m = new Material(shader); AssetDatabase.CreateAsset(m, path); }
-                m.shader = shader; m.color = d.c; m.SetFloat("_Glossiness", d.smooth); m.SetFloat("_Metallic", d.metal);
-                EditorUtility.SetDirty(m);
-                result[d.src] = m;
-            }
-            AssetDatabase.SaveAssets();
-            return result;
-        }
+        // ------------------------------------------------------------------ import + materials
 
-        static void ConfigureImport(Dictionary<string, Material> mats)
+        static Material Mat(string sourceName) => AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/{sourceName}.mat");
+
+        static void ImportModel(string path, bool clips)
         {
-            var imp = (ModelImporter)AssetImporter.GetAtPath(ModelPath);
+            var imp = (ModelImporter)AssetImporter.GetAtPath(path);
+            if (imp == null) throw new Exception("missing " + path);
             imp.animationType = ModelImporterAnimationType.Generic;
             imp.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
             imp.importCameras = false; imp.importLights = false;
-            imp.importAnimation = true;
+            imp.importAnimation = clips;
             imp.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription;
-            foreach (var kv in mats) imp.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), kv.Key), kv.Value);
-            var clips = imp.defaultClipAnimations;
-            foreach (var c in clips)
+            foreach (var kv in imp.GetExternalObjectMap()) imp.RemoveRemap(kv.Key);
+            if (clips)
             {
-                string shortName = c.name.Contains("|") ? c.name.Substring(c.name.IndexOf('|') + 1) : c.name;
-                c.name = shortName;
-                c.loopTime = Looping.Contains(shortName);
-                c.lockRootRotation = c.lockRootHeightY = c.lockRootPositionXZ = false;
+                var cl = imp.defaultClipAnimations;
+                foreach (var c in cl)
+                {
+                    string shortName = c.name.Contains("|") ? c.name.Substring(c.name.IndexOf('|') + 1) : c.name;
+                    c.name = shortName;
+                    c.loopTime = Looping.Contains(shortName);
+                    c.lockRootRotation = c.lockRootHeightY = c.lockRootPositionXZ = false;
+                }
+                imp.clipAnimations = cl;
             }
-            imp.clipAnimations = clips;
+            imp.SaveAndReimport();
+
+            // washed-out matte copies of the embedded materials, shared by name across the pack
+            foreach (var src in AssetDatabase.LoadAllAssetsAtPath(path).OfType<Material>())
+            {
+                string p = $"{MatDir}/{src.name}.mat";
+                var m = AssetDatabase.LoadAssetAtPath<Material>(p);
+                if (m == null) { m = new Material(Shader.Find("Standard")); AssetDatabase.CreateAsset(m, p); }
+                Color c = src.color.gamma; c.a = 1;
+                m.color = c;
+                string n = src.name.ToLowerInvariant();
+                bool metal = n.Contains("metal") || n == "gold";
+                bool shiny = n.Contains("visor") || n.StartsWith("eye") || n == "grey" && path.EndsWith("Spacesuit.fbx");
+                m.SetFloat("_Glossiness", shiny ? 0.8f : metal ? 0.45f : 0.12f);
+                m.SetFloat("_Metallic", metal ? 0.5f : 0f);
+                EditorUtility.SetDirty(m);
+                imp.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), src.name), m);
+            }
+            AssetDatabase.SaveAssets();
             imp.SaveAndReimport();
         }
 
-        /// <summary>The model uses one dark material for the visor and for the hoses over the top and back of the helmet,
-        /// which then read as black hair. Copy the helmet mesh with those hose triangles moved to their own submesh
-        /// (suit grey): visor = dark triangles at the front (z > 2 cm in the bind pose) below the helmet's crown.</summary>
-        static void SplitHelmet(GameObject model, Material hoseMat)
+        static Dictionary<string, Material> AccessoryMaterials()
         {
-            var smr = model.GetComponentsInChildren<SkinnedMeshRenderer>().FirstOrDefault(r => r.name == "SpaceSuit_Head");
-            if (smr == null) { Debug.LogWarning("[AstronautSetup] no SpaceSuit_Head"); return; }
-            var mats = smr.sharedMaterials;
-            int grey = Array.FindIndex(mats, m => m != null && m.name == "Visor");
-            if (grey < 0) { Debug.LogWarning("[AstronautSetup] helmet has no visor material"); return; }
-            string path = Dir + "/SpaceSuit_Head_split.asset";
-            var src = smr.sharedMesh;
-            if (src.name.EndsWith("_split")) return;
+            var r = new Dictionary<string, Material>();
+            Material Make(string name, Color c, float smooth, bool transparent = false)
+            {
+                string p = $"{MatDir}/Accessory_{name}.mat";
+                var m = AssetDatabase.LoadAssetAtPath<Material>(p);
+                if (m == null) { m = new Material(Shader.Find("Standard")); AssetDatabase.CreateAsset(m, p); }
+                m.color = c; m.SetFloat("_Glossiness", smooth); m.SetFloat("_Metallic", 0);
+                if (transparent)
+                {
+                    m.SetFloat("_Mode", 3);
+                    m.SetInt("_SrcBlend", (int)BlendMode.One); m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha); m.SetInt("_ZWrite", 0);
+                    m.DisableKeyword("_ALPHATEST_ON"); m.DisableKeyword("_ALPHABLEND_ON"); m.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+                    m.renderQueue = (int)RenderQueue.Transparent;
+                }
+                EditorUtility.SetDirty(m);
+                return r[name] = m;
+            }
+            Make("Glass", new Color(0.85f, 0.93f, 1f, 0.16f), 0.96f, true);
+            Make("Cardboard", new Color(0.72f, 0.56f, 0.38f), 0.05f);
+            Make("Tape", new Color(0.66f, 0.67f, 0.68f), 0.45f);
+            Make("Gadget", new Color(0.16f, 0.17f, 0.18f), 0.4f);
+            AssetDatabase.SaveAssets();
+            return r;
+        }
+
+        // ------------------------------------------------------------------ part library
+
+        static CharacterParts BuildLibrary()
+        {
+            var lib = AssetDatabase.LoadAssetAtPath<CharacterParts>(LibraryPath);
+            if (lib == null) { lib = ScriptableObject.CreateInstance<CharacterParts>(); AssetDatabase.CreateAsset(lib, LibraryPath); }
+            lib.parts.Clear();
+            foreach (var kv in Outfit)
+            {
+                var go = AssetDatabase.LoadAssetAtPath<GameObject>($"{PackDir}/{kv.Key}.fbx");
+                foreach (var smr in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    string n = smr.name;
+                    var slot = n.EndsWith("_Head") ? CharacterParts.Slot.Head : n.EndsWith("_Body") ? CharacterParts.Slot.Body
+                             : n.EndsWith("_Legs") || n.EndsWith("_Pants") ? CharacterParts.Slot.Legs : n.EndsWith("_Feet") ? CharacterParts.Slot.Feet
+                             : CharacterParts.Slot.Extra;
+                    var part = new CharacterParts.Part
+                    {
+                        outfit = kv.Value, slot = slot, mesh = smr.sharedMesh, materials = smr.sharedMaterials,
+                        bones = smr.bones.Select(b => b.name).ToArray(), rootBone = smr.rootBone != null ? smr.rootBone.name : "Root",
+                    };
+                    if (slot == CharacterParts.Slot.Body) ArmMaterials(part);
+                    if (kv.Key == "Spacesuit" && slot == CharacterParts.Slot.Head) SplitHelmet(part, smr.transform);
+                    lib.parts.Add(part);
+                }
+            }
+            EditorUtility.SetDirty(lib);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[AstronautSetup] {lib.parts.Count} parts: " + string.Join(", ", lib.parts.Select(p => $"{p.outfit}/{p.slot}")));
+            return lib;
+        }
+
+        /// <summary>Which of a body's materials covers the forearm (sleeve) and which the hand: by the bones the
+        /// triangles' vertices mostly follow.</summary>
+        static void ArmMaterials(CharacterParts.Part part)
+        {
+            var mesh = part.mesh;
+            BoneWeight[] w;
+            try { w = mesh.boneWeights; } catch { return; }
+            if (w == null || w.Length == 0) return;
+            int Bone(int v) => w[v].boneIndex0;
+            var forearm = new HashSet<int>(); var hand = new HashSet<int>();
+            for (int i = 0; i < part.bones.Length; i++)
+            {
+                string b = part.bones[i];
+                if (b.StartsWith("LowerArm")) forearm.Add(i);
+                else if (b.StartsWith("Wrist") || b.StartsWith("Index") || b.StartsWith("Middle") || b.StartsWith("Ring") || b.StartsWith("Pinky") || b.StartsWith("Thumb")) hand.Add(i);
+            }
+            int bestS = -1, bestH = -1, nS = 0, nH = 0;
+            for (int s = 0; s < mesh.subMeshCount && s < part.materials.Length; s++)
+            {
+                var tris = mesh.GetTriangles(s);
+                int cs = 0, ch = 0;
+                for (int t = 0; t < tris.Length; t += 3)
+                {
+                    int b = Bone(tris[t]);
+                    if (forearm.Contains(b)) cs++; else if (hand.Contains(b)) ch++;
+                }
+                if (cs > nS) { nS = cs; bestS = s; }
+                if (ch > nH) { nH = ch; bestH = s; }
+            }
+            part.sleeveMaterial = bestS; part.handMaterial = bestH;
+        }
+
+        /// <summary>The space suit helmet uses one dark material for the visor and for the hoses over the top and back,
+        /// which then read as black hair: copy the mesh with the hose triangles in their own submesh (suit grey).
+        /// Visor = dark triangles at the front (z > 2 cm in the bind pose) below the helmet's crown.</summary>
+        static void SplitHelmet(CharacterParts.Part part, Transform node)
+        {
+            int dark = Array.FindIndex(part.materials, m => m != null && m.name == "Grey");
+            if (dark < 0) { Debug.LogWarning("[AstronautSetup] space suit helmet: no 'Grey' material"); return; }
+            var src = part.mesh;
             var mesh = UnityEngine.Object.Instantiate(src);
             mesh.name = src.name + "_split";
             var v = mesh.vertices;
-            var tris = mesh.GetTriangles(grey);
+            var tris = mesh.GetTriangles(dark);
             var visor = new List<int>(); var hoses = new List<int>();
             for (int i = 0; i < tris.Length; i += 3)
             {
-                Vector3 c = (smr.transform.TransformPoint(v[tris[i]]) + smr.transform.TransformPoint(v[tris[i + 1]]) + smr.transform.TransformPoint(v[tris[i + 2]])) / 3;
+                Vector3 c = (node.TransformPoint(v[tris[i]]) + node.TransformPoint(v[tris[i + 1]]) + node.TransformPoint(v[tris[i + 2]])) / 3;
                 var list = c.z > 0.02f && c.y < 1.8f ? visor : hoses;
                 list.Add(tris[i]); list.Add(tris[i + 1]); list.Add(tris[i + 2]);
             }
-            mesh.subMeshCount = mats.Length + 1;
-            mesh.SetTriangles(visor, grey);
-            mesh.SetTriangles(hoses, mats.Length);
+            mesh.subMeshCount = part.materials.Length + 1;
+            mesh.SetTriangles(visor, dark);
+            mesh.SetTriangles(hoses, part.materials.Length);
+            string path = Dir + "/SpaceSuit_Head_split.asset";
             var old = AssetDatabase.LoadAssetAtPath<Mesh>(path);
-            if (old != null) { EditorUtility.CopySerialized(mesh, old); mesh = old; }
-            else AssetDatabase.CreateAsset(mesh, path);
-            smr.sharedMesh = mesh;
-            smr.sharedMaterials = mats.Concat(new[] { hoseMat }).ToArray();
-            Debug.Log($"[AstronautSetup] helmet: {visor.Count / 3} visor triangles, {hoses.Count / 3} hose triangles");
+            if (old != null) { EditorUtility.CopySerialized(mesh, old); mesh = old; } else AssetDatabase.CreateAsset(mesh, path);
+            part.mesh = mesh;
+            part.materials = part.materials.Concat(new[] { Mat("SciFi_Main") }).ToArray();
         }
+
+        // ------------------------------------------------------------------ clips
 
         /// <summary>Ground speed a locomotion clip was animated for: how fast the planted foot slides backwards under the
         /// body (the clips are in place). Stance = the frames where that foot is within 2 cm of its lowest point.</summary>

@@ -1,0 +1,7 @@
+Quaternius "Ultimate Modular Men Pack" (also called Ultimate Modular Characters), https://quaternius.com/packs/ultimatemodularcharacters.html
+Downloaded 2026-11-27 from poly.pizza (https://poly.pizza/bundle/Ultimate-Modular-Men-Pack-ZiH8muWqwQ), one FBX per character:
+Spacesuit (Astronaut), Adventurer, Beach, Casual_2, Casual_Hoodie, Farmer, King, Punk, Suit (Business Man), Swat, Worker.
+License: CC0 1.0 Universal (public domain), https://creativecommons.org/publicdomain/zero/1.0/ . Files unchanged.
+Import settings and how the parts are combined: Scripts/Editor/AstronautSetup.cs, Scripts/Actors/CharacterLook.cs.
+Same style, not imported yet: Ultimate Modular Women (https://poly.pizza/bundle/Ultimate-Modular-Women-Pack-aCBDXDdTNN),
+Animated Men (https://poly.pizza/bundle/Animated-Men-Pack-DAC9SDgMQT), Animated Women (https://poly.pizza/bundle/Animated-Women-Pack-HHSKxnk1mY).

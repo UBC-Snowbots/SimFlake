@@ -96,7 +96,8 @@ Ros.Subscribe<geometry_msgs.msg.Twist>("/cmd_vel", msg => { ... });       // cal
 Robots/        Chassis/ (one prefab per chassis: chassis_2024.prefab, mini_rover.prefab, chassis_2026.prefab), Arm/ (Arm.prefab, Motors/ stepper specs,
                GripperPad material), Descriptions/ (URDF packages),
                Drivetrain/ (Motors/, Wheels/, Grounds/ spec assets, see Drive physics)
-Actors/        Astronaut/ (suit materials, split helmet mesh: made by AstronautSetup); the prefab is Resources/Actors/Astronaut.prefab
+Actors/        Characters/ (washed-out pack materials, accessory materials, split space suit helmet: made by AstronautSetup);
+               prefab Resources/Actors/Astronaut.prefab, part library Resources/Actors/CharacterParts.asset
 Prefabs/Props/ props we place in worlds (ArucoMarker_75cm)
 Scenes/        scenes (TaskWorlds/ for competition-style worlds, Tests/DriveTest = drivetrain test bench, SoilYard = soil lanes)
 Worlds/        per-world data: Badlands/, UrcSite/Generated/ and ChassisPlayground/Generated/ are builder output (wiped on
@@ -381,13 +382,22 @@ triples it, rosbridge falls behind and the rover replays old commands ("phantom"
 ## Actors (the playable astronaut)
 Code `Scripts/Actors/`, menu glue `Tools/SimMenuActors.cs`, setup `Editor/AstronautSetup.cs` (menu `SimFlake > Actors > Set Up Astronaut`,
 or `-executeMethod SimFlake.EditorTools.AstronautSetup.SetUpFromCommandLine`: import settings, materials, prefab, and the instance in
-UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the code, not the prefab). Rules it serves: `claude/urc-rules.md`.
+UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the code, not the prefab; ~2 min). Rules it serves: `claude/urc-rules.md`.
 - **Tab** (SimMenu) cycles rover -> each `Actor` -> rover; with no actor in the world, one is brought in from `Resources/Actors/Astronaut`
   3 m right of the rover (any scene). The controlled actor owns the view camera and WASD/mouse; the rover keeps running (arrows, ROS).
   V/T are the actor's while it is controlled. New kinds of actor (judge, setup crew): subclass `Actor`.
-- **Model:** Quaternius "Astronaut" (CC0, `ThirdParty/Quaternius/Astronaut/Spacesuit.fbx`, from poly.pizza; licence file next to it), generic
-  rig, 24 clips. Our suit colours (its own are linear values, muddy in this gamma project). Its helmet hoses shared the visor's black
-  material and read as hair: the setup splits them into their own submesh (`SplitHelmet`).
+- **Model:** Quaternius Ultimate Modular Men (CC0, `ThirdParty/Quaternius/UltimateModularMen`, 11 FBX from poly.pizza, 86 MB because each
+  embeds the 24 clips; licence file next to them): Casual, Hoodie, Worker, Farmer, Beach, Punk, Adventurer, Business, Swat, King, SpaceSuit.
+  All share one 62-bone skeleton (same bone order). Skeleton, Animator and clips come from `Spacesuit.fbx`; the others give meshes only.
+  Their colours are linear values: the setup converts them to sRGB and makes them matte (`Actors/Characters/Materials`, one per source
+  name), which gives the pale washed-out look of the pack's previews (chosen on purpose, garage / Garry's Mod vibe).
+  Same style, not imported yet: Ultimate Modular Women, Animated Men, Animated Women (Quaternius, CC0, links in that LICENSE.txt).
+- **`CharacterLook`** (on the actor; groundwork for a character creator): head / body / legs / feet by outfit name from `CharacterParts`
+  (`Resources/Actors/CharacterParts.asset`, 45 parts; each body knows its forearm and hand material for the first-person hands), skinned
+  onto the actor's bones by name, plus home-made accessories built from primitives: fishbowl helmet (glass), cardboard box backpack with
+  duct-tape straps and a hose, an action camera taped behind the suit camera (moves with M). Change the fields and call `Apply()`;
+  the hands and the first-person hiding follow (`Changed`). Default: Casual head and legs, Worker body (hi-vis) and boots.
+  The space suit helmet's hoses shared the visor's black material and read as hair: the setup splits them (`SplitHelmet`).
 - **`AstronautController`:** CharacterController (walk 1.4, run 3.2, crouch 0.7 m/s, jump 0.4 m), PlayableGraph blend of Idle / Walk / Run /
   Run_Back / Run_Left / Run_Right on one shared phase (cycle rate from each clip's own ground speed, measured from the planted foot by the
   setup: walk 1.34, run 3.08 m/s). No jump or crouch clips: done after the Animator by IK (hips lowered, two-bone leg IK onto the feet, which
@@ -400,16 +410,16 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   builds its own world model (seen by the rover's cameras, posed every frame from the body's hand) and view model (held by the
   first-person gloves) in code. `CommandDeviceItem`: RMB picks FOLLOW/STAY/FETCH/COME/GIVE, LMB sends (`CommandDeviceItem.Sent` event + toast;
   not on ROS yet). `SignItem`: LMB raises/lowers a 42 cm board with a 30 cm ArUco 4x4_50 tag (RMB next id, textures from `Resources/Textures/Aruco`).
-- **`FirstPersonHands`:** procedural gloves (jointed fingers, curl to grip, thumb presses the device button), bob with the walk phase, lag
+- **`FirstPersonHands`:** procedural hands in the body's skin / sleeve materials (jointed fingers, curl to grip, thumb presses the device button), bob with the walk phase, lag
   the mouse, dip on landing and while switching items. Drawn only by the view camera.
 - **`Footprints`:** each foot that comes down presses a boot print (31 x 12 cm, tread lugs, rim) into the soil grid with the soil's own
   Bekker numbers (100 kg, 1.2 g walking, 2.2 g landing): 34 mm walking / 59 mm landing in wash sand, none on hardpack (its crust carries it).
   Wheels feel the prints. Needs a `SoilWorld` with ruts on; while an astronaut is controlled the `SoilRenderer` window follows it.
 - **Test:** `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --actor-shots <dir>` (windowed, like `--sim-menu-shots`):
   takes control, walks, runs, strafes, crouches, jumps, raises the sign, walks on the nearest sand and looks at the prints, each suit camera
-  mount, back to the rover; PNGs + log lines `[ActorShots]` / `[Footprints]`.
+  mount, every outfit from the front (`look_*.png`), back to the rover; PNGs + log lines `[ActorShots]` / `[Footprints]`.
 - **Not done:** ROS for the device (and voice / gesture commands, 1.e.vi), the beckoning gesture (the model has a Wave clip), picking things
-  up (Fetch/Give belong to the rover), more actors. The walk clip puts the feet nearly in one line, so prints are close to single file.
+  up (Fetch/Give belong to the rover), more actors, the character creator screen (CharacterLook is ready for it). The walk clip puts the feet nearly in one line, so prints are close to single file.
 
 ## Drive physics (drivetrain model)
 Code in `Scripts/Robot/Drivetrain/`, data in `Assets/Robots/Drivetrain/`, setup in `Editor/DrivetrainSetup.cs`.

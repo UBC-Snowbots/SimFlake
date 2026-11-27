@@ -93,7 +93,7 @@ clear of stones and shrubs (`keepClear`, 4 m). Coordinates are listed in `rover_
 
 | Item | Where (world x, z) | Rule | What it is |
 |---|---|---|---|
-| Astronaut | (-537, 545) | 1.e.iv-v | **Playable** (since 2026-11-27): `Resources/Actors/Astronaut.prefab`, root object `Astronaut` outside `Generated World` (placed by `AstronautSetup` from waypoints.csv, facing the mission start). Tab takes control. Suit camera on `/astronaut/camera/image_raw`, hotbar with the command device and an ArUco sign, boot prints in soft soil. Lidar sees its CharacterController capsule. See CLAUDE.md "Actors". |
+| Astronaut | (-537, 545) | 1.e.iv-v | **Playable** (since 2026-11-27; a person in a hi-vis vest with a fishbowl helmet and a cardboard box backpack, any Quaternius modular outfit via `CharacterLook`): `Resources/Actors/Astronaut.prefab`, root object `Astronaut` outside `Generated World` (placed by `AstronautSetup` from waypoints.csv, facing the mission start). Tab takes control. Suit camera on `/astronaut/camera/image_raw`, hotbar with the command device and an ArUco sign, boot prints in soft soil. Lidar sees its CharacterController capsule. See CLAUDE.md "Actors". |
 | "Follow me" destination | (-500, 505), about 54 m from the astronaut | 1.e.vi | Orange flag. The csv notes that the figure doesn't walk there. |
 | Rock pick hammer | (-514, 554) | 1.e.viii | `Rigidbody` 0.65 kg, about 33 cm: blue handle cylinder and steel head. The real one is an Amazon-linked rock pick (the PDF only gives the link). |
 | C2 station + 3 m mast | (-608, 588) | 2.c.iv, 1.e.xvi | Canopy, tables, laptops. The mast is what the T2 line-of-sight check uses. |

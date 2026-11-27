@@ -36,9 +36,23 @@ public class FirstPersonHands : MonoBehaviour
     public void Init(AstronautController a)
     {
         owner = a;
-        glove = new Material(a.suitMain != null ? a.suitMain : new Material(Shader.Find("Standard")));
-        sleeve = a.suitLight != null ? a.suitLight : glove;
-        cuff = a.suitAccent != null ? a.suitAccent : glove;
+        if (a.TryGetComponent(out CharacterLook look)) look.Changed += Rebuild;
+        Rebuild();
+    }
+
+    // Hands in the character's own colours: skin (or glove) from the body part's hand, sleeves from its forearm.
+    void Rebuild()
+    {
+        if (owner == null) return;
+        var old = new List<Transform>();
+        foreach (Transform c in transform) old.Add(c);
+        foreach (var c in old) { c.SetParent(null); Destroy(c.gameObject); }
+        if (shownModel != null) { Destroy(shownModel); shownModel = null; shownItem = null; }
+        var look = owner.GetComponent<CharacterLook>();
+        var fallback = owner.suitMain != null ? owner.suitMain : new Material(Shader.Find("Standard"));
+        glove = look != null && look.HandMaterial != null ? look.HandMaterial : fallback;
+        sleeve = look != null && look.SleeveMaterial != null ? look.SleeveMaterial : owner.suitLight != null ? owner.suitLight : glove;
+        cuff = sleeve;
         right = BuildHand(1); left = BuildHand(-1);
         CollectRenderers();
     }

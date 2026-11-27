@@ -329,7 +329,28 @@ public partial class SimMenu
             yield return Wait(0.3f);
             yield return Grab(dir, "suitcam_" + m.ToString().ToLowerInvariant());
         }
-        a.showSuitCamera = false; a.thirdPersonOrbit = 0; a.thirdPersonDistance = 2.6f;
+        a.showSuitCamera = false;
+
+        // every outfit of the part library, from the front (the default look last)
+        var look = a.GetComponent<CharacterLook>();
+        if (look != null && look.library != null)
+        {
+            a.SetView(AstronautController.ViewMode.ThirdPerson);
+            a.thirdPersonOrbit = 160; a.thirdPersonDistance = 3f; a.scriptPitch = 5;
+            string h = look.head, b = look.body, l = look.legs, f = look.feet;
+            foreach (var outfit in look.library.Outfits(CharacterParts.Slot.Body))
+            {
+                look.head = look.body = look.legs = look.feet = outfit;
+                look.Apply();
+                yield return Wait(0.2f);
+                yield return Grab(dir, "look_" + outfit.ToLowerInvariant());
+            }
+            look.head = h; look.body = b; look.legs = l; look.feet = f;
+            look.Apply();
+            yield return Wait(0.2f);
+            yield return Grab(dir, "look_default");
+        }
+        a.thirdPersonOrbit = 0; a.thirdPersonDistance = 2.6f;
         a.scripted = false;
         CycleControl();   // back to the rover
         yield return Wait(1f);

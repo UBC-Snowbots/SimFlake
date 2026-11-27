@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 
 /// <summary>
 /// The astronaut (URC 2027 rules 1.e.iv-xi, see claude/urc-rules.md): a person in an EVA suit someone can play in first
-/// person. Model: Quaternius "Astronaut" (CC0, ThirdParty/Quaternius/Astronaut), set up by Editor/AstronautSetup.cs.
+/// person. Looks: CharacterLook (Quaternius modular characters + home-made accessories), set up by Editor/AstronautSetup.cs.
 ///
 ///   WASD walk, Shift run, Space jump, Ctrl crouch (hold), mouse look, V first / third person, M suit camera mount,
 ///   P suit camera picture-in-picture, 1-9 / scroll hotbar, LMB / RMB use the item. Tab (SimMenu) gives control back.
@@ -150,6 +150,7 @@ public class AstronautController : Actor
     void Start()
     {
         BuildGraph();
+        CollectBodyRenderers();
         Camera.onPreCull += PerCamera;
     }
 
@@ -164,9 +165,23 @@ public class AstronautController : Actor
         legR = new Leg { upper = B("UpperLeg.R"), lower = B("LowerLeg.R"), end = B("LowerLeg.R_end"), foot = B("Foot.R"), toe = B("Foot.R_end") };
         armL = new Arm { upper = B("UpperArm.L"), lower = B("LowerArm.L"), wrist = B("Wrist.L"), finger = B("Middle2.L") };
         armR = new Arm { upper = B("UpperArm.R"), lower = B("LowerArm.R"), wrist = B("Wrist.R"), finger = B("Middle2.R") };
-        bodyRenderers = animator != null ? animator.GetComponentsInChildren<Renderer>() : new Renderer[0];
+        CollectBodyRenderers();
+        if (TryGetComponent(out CharacterLook look)) look.Changed += CollectBodyRenderers;
         if (bodyBone == null || legL.upper == null || legL.end == null) Debug.LogWarning($"[{name}] astronaut rig bones not found: IK off");
     }
+
+    // Everything that is the person (body parts, helmet, backpack, taped camera), not the hotbar items.
+    void CollectBodyRenderers()
+    {
+        var list = new List<Renderer>(); var modes = new List<ShadowCastingMode>();
+        foreach (var r in GetComponentsInChildren<Renderer>(true))
+        {
+            if (r.GetComponentInParent<ActorItem>() != null) continue;
+            list.Add(r); modes.Add(r.shadowCastingMode == ShadowCastingMode.ShadowsOnly ? ShadowCastingMode.On : r.shadowCastingMode);
+        }
+        bodyRenderers = list.ToArray(); bodyShadowModes = list.Count > 0 ? modes.ToArray() : new ShadowCastingMode[0];
+    }
+    ShadowCastingMode[] bodyShadowModes = new ShadowCastingMode[0];
 
     void BuildGraph()
     {
@@ -513,8 +528,15 @@ public class AstronautController : Actor
     void PerCamera(Camera cam)
     {
         bool fpView = IsControlled && view == ViewMode.FirstPerson && cam == View;
-        var mode = fpView ? ShadowCastingMode.ShadowsOnly : ShadowCastingMode.On;
-        foreach (var r in bodyRenderers) if (r != null) r.shadowCastingMode = mode;
+        for (int i = 0; i < bodyRenderers.Length; i++)
+        {
+            var r = bodyRenderers[i];
+            if (r == null) continue;
+            var normal = bodyShadowModes[i];
+            // first person: body only as a shadow (things that cast none, like the glass helmet, not at all)
+            if (fpView) { r.shadowCastingMode = ShadowCastingMode.ShadowsOnly; r.forceRenderingOff = normal == ShadowCastingMode.Off; }
+            else { r.shadowCastingMode = normal; r.forceRenderingOff = false; }
+        }
         if (Hotbar != null) foreach (var it in Hotbar.items) it.SetWorldVisible(!fpView);
         if (hands != null) hands.SetVisible(fpView);
     }
