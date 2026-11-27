@@ -18,7 +18,7 @@ Soft goals:
   add `rover_sim` in Unity Hub and install the Unity version it asks for.
 - As few dependencies as possible. Don't add packages or ROS nodes we don't need.
 
-Roadmap (wanted, not started; don't do these unless asked):
+Roadmap (wanted, not started; don't do these unless asked; more in `claude/TODO.md`):
 - RGBD camera that mimics the RealSense cameras (color + aligned depth + camera_info, RealSense topic names).
 - Standalone Linux executable members can open without Unity: title screen to pick a world and configure things, then
   they just run whatever RoverFlake2 nodes they want. Groundwork exists: `SimFlake > Build Linux Player`, `--rosbridge-url`,
@@ -689,6 +689,7 @@ For automated tests, use an isolated ROS graph so you don't publish onto the tea
 
 ## Notes in `claude/`
 Detailed write-ups live in `claude/` (index: `claude/README.md`); add new ones there with a one-line pointer here.
+- `claude/TODO.md`: the team's wish list with notes (character creator + saving, sound, lie-down pose, more task worlds). Check it before starting new features.
 - `claude/urc-rules.md`: URC 2027 rules (source, summary, astronaut sub-mission), what the task worlds model.
 - `claude/rosbridge-camera-starvation.md`: fast `/cmd_vel` starved by camera streams; joystick-rate "phantom" driving.
 
