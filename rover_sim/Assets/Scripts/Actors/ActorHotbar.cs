@@ -2,8 +2,9 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// The items an actor carries, one selected at a time: keys 1-9 or the scroll wheel pick, LMB / RMB use it.
-/// Items are <see cref="ActorItem"/> components on the actor's children, in sibling order (the prefab decides the slots).
+/// The items an actor carries, one slot selected at a time: keys 1-9 or the scroll wheel pick, LMB / RMB use it.
+/// Items are <see cref="ActorItem"/> components on the actor's children, in sibling order (the prefab decides the slots);
+/// the slots after them are empty, and selecting one leaves the hands empty.
 /// Drawn by SimMenu (actor HUD) in the menu's style.
 /// </summary>
 [DefaultExecutionOrder(40)]
@@ -35,25 +36,25 @@ public class ActorHotbar : MonoBehaviour
             it.Owner = owner;
             items.Add(it);
         }
-        selected = Mathf.Clamp(selected, 0, Mathf.Max(0, items.Count - 1));
+        selected = Mathf.Clamp(selected, 0, Slots - 1);
         for (int i = 0; i < items.Count; i++) items[i].SetSelected(i == selected);
     }
 
     public void Select(int i)
     {
-        if (i < 0 || i >= items.Count || i == selected) return;
-        items[selected].SetSelected(false);
+        if (i < 0 || i >= Slots || i == selected) return;
+        if (Current != null) Current.SetSelected(false);
         selected = i;
-        items[selected].SetSelected(true);
+        if (Current != null) Current.SetSelected(true);
         SwitchedAt = Time.time;
     }
 
     void Update()
     {
-        if (owner == null || !owner.IsControlled || SimMenu.IsOpen || owner.scripted) return;
+        if (owner == null || !owner.IsControlled || SimMenu.IsOpen || owner.scripted || owner.lookLocked) return;
         for (int i = 0; i < Slots; i++) if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select(i);
         float s = Input.mouseScrollDelta.y;
-        if (s != 0 && items.Count > 1) Select((selected + (s < 0 ? 1 : -1) + items.Count) % items.Count);
+        if (s != 0) Select((selected + (s < 0 ? 1 : -1) + Slots) % Slots);
         var it = Current;
         if (it == null) return;
         if (Input.GetMouseButtonDown(0)) it.Primary();

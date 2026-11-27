@@ -36,6 +36,8 @@ public abstract class ActorItem : MonoBehaviour
         public Vector3 fingers;    // direction the fingers point, world
         public Vector3 thumb;      // direction the thumb points, world
         public float grip;         // 0 open .. 1 fist
+        public bool hasPole;       // elbow towards 'pole' (else down, out and a little back)
+        public Vector3 pole;
     }
 
     /// <summary>Fill in what the hands should do this frame (called after the body's animation, before

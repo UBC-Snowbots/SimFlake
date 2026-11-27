@@ -6,6 +6,7 @@ using UnityEngine;
 public partial class SimMenu
 {
     public KeyCode controlKey = KeyCode.Tab;
+    public KeyCode poseKey = KeyCode.T;
     const string AstronautResource = "Actors/Astronaut";
 
     /// <summary>A short message at the top of the screen (any script).</summary>
@@ -18,6 +19,57 @@ public partial class SimMenu
         if (pendingRelease) { pendingRelease = false; ReleaseToRover(); }
         if (pendingControl != null) { var a = pendingControl; pendingControl = null; ControlActor(a); }
         if (!open && Input.GetKeyDown(controlKey)) CycleControl();
+        UpdatePoseWheel();
+    }
+
+    // ---------------------------------------------------------------- pose wheel (hold T)
+
+    const int WheelSlots = 8;
+    bool wheelOpen; Vector2 wheelVec; int wheelSel = -1;
+
+    // Hold T: the wheel opens and the mouse picks a pose instead of turning (flick towards it); release T to do it.
+    // A tap (no flick) stops the pose. Picking the pose being held also stops it.
+    void UpdatePoseWheel()
+    {
+        var a = Actor.Current as AstronautController;
+        if (a == null || open || a.scripted) { if (wheelOpen && a != null) a.lookLocked = false; wheelOpen = false; return; }
+        if (Input.GetKeyDown(poseKey)) { wheelOpen = true; wheelVec = Vector2.zero; wheelSel = -1; a.lookLocked = true; }
+        if (!wheelOpen) return;
+        wheelVec = Vector2.ClampMagnitude(wheelVec + new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * 0.08f, 1.2f);
+        wheelSel = wheelVec.magnitude > 0.35f ? WheelSector(wheelVec) : -1;
+        if (Input.GetKeyUp(poseKey))
+        {
+            wheelOpen = false; a.lookLocked = false;
+            var p = wheelSel >= 0 && wheelSel < ActorPose.All.Count ? ActorPose.All[wheelSel] : null;
+            if (p == null && wheelSel >= 0) return;                 // an empty place: nothing changes
+            a.Pose = p == a.Pose ? null : p;
+            Toast(a.Pose != null ? "POSE: " + a.Pose.Name : "POSE STOPPED");
+        }
+    }
+
+    static int WheelSector(Vector2 v)
+    {
+        float ang = Mathf.Atan2(v.x, v.y) * Mathf.Rad2Deg;   // 0 = up, clockwise
+        return ((Mathf.RoundToInt(ang / (360f / WheelSlots)) % WheelSlots) + WheelSlots) % WheelSlots;
+    }
+
+    void DrawPoseWheel(AstronautController a)
+    {
+        Vector2 c = new Vector2(viewW / 2, viewH / 2);
+        float r = 175, w = 130, h = 36;
+        Fill(new Rect(c.x - 90, c.y - 24, 180, 48), new Color(0.02f, 0.07f, 0.10f, 0.75f));
+        GUI.Label(new Rect(c.x - 90, c.y - 24, 180, 24), a.Pose != null ? a.Pose.Name : "NO POSE", new GUIStyle(sHead) { alignment = TextAnchor.MiddleCenter });
+        GUI.Label(new Rect(c.x - 90, c.y, 180, 22), "TAP T: STOP", new GUIStyle(sSub) { alignment = TextAnchor.MiddleCenter });
+        for (int i = 0; i < WheelSlots; i++)
+        {
+            float ang = i * 360f / WheelSlots * Mathf.Deg2Rad;
+            var rect = new Rect(c.x + Mathf.Sin(ang) * r - w / 2, c.y - Mathf.Cos(ang) * r - h / 2, w, h);
+            bool sel = i == wheelSel, has = i < ActorPose.All.Count;
+            GUI.DrawTexture(rect, sel ? texSlotOn : texSlot);
+            var st = new GUIStyle(has ? sHead : sSub) { alignment = TextAnchor.MiddleCenter };
+            if (has && ActorPose.All[i] == a.Pose) st.normal.textColor = Orange;
+            GUI.Label(rect, has ? ActorPose.All[i].Name : "-", st);
+        }
     }
 
     List<Actor> Actors()
@@ -138,11 +190,11 @@ public partial class SimMenu
             GUI.Label(new Rect(r.x + 5, r.y + 2, 20, 16), (i + 1).ToString(), sSlotKey);
         }
         var cur = hb != null ? hb.Current : null;
-        if (cur != null)
-        {
-            Fill(new Rect(x0, y0 - 34, w, 26), new Color(0.02f, 0.07f, 0.10f, 0.6f));
-            GUI.Label(new Rect(x0, y0 - 34, w, 26), cur.Status, sItemStatus);
-        }
+        string status = a.Pose != null ? $"POSE: <b>{a.Pose.Name}</b>   [{KeyName(poseKey)}] TAP TO STOP, HOLD FOR THE WHEEL"
+                      : cur != null ? cur.Status : $"EMPTY HANDS   [{KeyName(poseKey)}] HOLD FOR POSES";
+        Fill(new Rect(x0, y0 - 34, w, 26), new Color(0.02f, 0.07f, 0.10f, 0.6f));
+        GUI.Label(new Rect(x0, y0 - 34, w, 26), status, sItemStatus);
+        if (wheelOpen) DrawPoseWheel(a);
         GUI.Label(new Rect(x0, viewH - 20, w, 18),
             $"[{KeyName(controlKey)}] ROVER   [V] {(a.view == AstronautController.ViewMode.FirstPerson ? "THIRD" : "FIRST")} PERSON   " +
             $"[M] SUIT CAMERA: {a.suitCameraMount.ToString().ToUpperInvariant()}   [P] {(a.showSuitCamera ? "HIDE" : "SHOW")} SUIT CAMERA   [ESC] MENU",
@@ -207,6 +259,7 @@ public partial class SimMenu
             new Hotkey { keys = "1-9 / SCROLL", action = "Pick a hotbar item", available = on },
             new Hotkey { keys = "LMB / RMB", action = "Use the item / item's second action", available = on },
             new Hotkey { keys = "V", action = "First / third person", available = on },
+            new Hotkey { keys = "T (HOLD)", action = "Pose wheel: flick the mouse, release (tap = stop)", available = on },
             new Hotkey { keys = "M / P", action = "Suit camera mount / show the suit camera", available = on },
         };
     }
@@ -281,6 +334,38 @@ public partial class SimMenu
         yield return Wait(0.25f);
         yield return Grab(dir, "tp_side_jump");
         yield return Wait(1f);
+
+        // empty hands, then the rover arm pose (front, side, first person), and the wheel
+        a.SetView(AstronautController.ViewMode.ThirdPerson);
+        a.thirdPersonOrbit = 160; a.thirdPersonDistance = 3.2f; a.scriptPitch = 5;
+        a.Hotbar.Select(2);
+        yield return Wait(0.6f);
+        yield return Grab(dir, "tp_front_empty_hands");
+        a.Pose = ActorPose.All[0];
+        yield return Wait(0.6f);
+        a.logArms = true; yield return null; a.logArms = false;
+        {
+            var r = new ActorItem.HandTarget(); var l = new ActorItem.HandTarget();
+            a.Pose.Targets(a, ref r, ref l);
+            Debug.Log($"[ActorShots] pose targets: right {r.position:F2} left {l.position:F2}, root {a.transform.position:F2}");
+        }
+        yield return Grab(dir, "tp_front_pose");
+        a.thirdPersonOrbit = 90;
+        yield return Wait(0.2f);
+        yield return Grab(dir, "tp_side_pose");
+        a.thirdPersonOrbit = 200; a.thirdPersonDistance = 2f;
+        yield return Wait(0.2f);
+        yield return Grab(dir, "tp_close_pose");
+        a.SetView(AstronautController.ViewMode.FirstPerson); a.scriptPitch = 45;
+        yield return Wait(0.3f);
+        yield return Grab(dir, "fp_pose");
+        wheelOpen = true; wheelSel = 0;
+        yield return Grab(dir, "pose_wheel");
+        wheelOpen = false; wheelSel = -1;
+        a.Pose = null; a.Hotbar.Select(0);
+        a.thirdPersonOrbit = 160; a.thirdPersonDistance = 3.2f; a.scriptPitch = 5;
+        a.SetView(AstronautController.ViewMode.ThirdPerson);
+        yield return Wait(0.5f);
 
         // footprints: on sand (nearest sand cell to the astronaut), walk 4 m and look back
         var soil = SoilWorld.Instance;

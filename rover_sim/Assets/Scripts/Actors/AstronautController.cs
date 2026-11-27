@@ -76,6 +76,15 @@ public class AstronautController : Actor
     public Transform Look { get; private set; }          // eye point, turns with yaw + pitch
     public ActorHotbar Hotbar { get; private set; }
     public Vector2 MouseDelta { get; private set; }
+    /// <summary>The pose being held (pose wheel), or null. Overrides the held item's hands; the item stays in the hand.</summary>
+    public ActorPose Pose
+    {
+        get => pose;
+        set { pose = value; if (value != null && Hotbar != null && Hotbar.Current is SignItem s) s.raised = false; }
+    }
+    ActorPose pose;
+    /// <summary>The mouse is busy elsewhere (pose wheel): don't turn.</summary>
+    [NonSerialized] public bool lookLocked;
     public float LandImpact { get; private set; }        // > 0 just after landing (decays)
     public event Action<float> Landed;                   // impact speed, m/s
 
@@ -280,7 +289,7 @@ public class AstronautController : Actor
 
         // look
         Vector2 md = Vector2.zero;
-        if (input) md = new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * mouseSensitivity;
+        if (input && !lookLocked) md = new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * mouseSensitivity;
         if (scripted) { md = new Vector2(scriptYawRate * Time.deltaTime, 0); pitch = scriptPitch; }
         MouseDelta = md;
         yaw += md.x;
@@ -442,7 +451,8 @@ public class AstronautController : Actor
         // the item's hands: the body's own arms (everyone, the rover included, sees what the player sees)
         var item = Hotbar != null ? Hotbar.Current : null;
         var rt = new ActorItem.HandTarget(); var lt = new ActorItem.HandTarget();
-        if (item != null) item.ArmTargets(this, ref rt, ref lt);
+        if (Pose != null) Pose.Targets(this, ref rt, ref lt);
+        else if (item != null) item.ArmTargets(this, ref rt, ref lt);
         float sinceSwitch = Hotbar != null ? Time.time - Hotbar.SwitchedAt : 10f;
         float dip = sinceSwitch < 0.4f ? Mathf.Sin(sinceSwitch / 0.4f * Mathf.PI) : 0f;   // hand drops while switching
         ApplyArm(armR, 1f, rt, dip);
@@ -490,7 +500,7 @@ public class AstronautController : Actor
         if (h.ik)
         {
             Vector3 target = Vector3.Lerp(arm.wrist.position, h.position, w);
-            Vector3 pole = arm.lower.position - transform.up * 0.3f + transform.right * side * 0.25f - transform.forward * 0.1f;
+            Vector3 pole = h.hasPole ? h.pole : arm.lower.position - transform.up * 0.3f + transform.right * side * 0.25f - transform.forward * 0.1f;
             TwoBoneIK(arm.upper, arm.lower, arm.wrist, target, pole);
             AimHand(arm, h.fingers, h.thumb, w);
         }

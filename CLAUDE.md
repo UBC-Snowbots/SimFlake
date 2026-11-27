@@ -412,6 +412,11 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   the look (look up = arm up), RMB picks FOLLOW/STAY/FETCH/COME/GIVE, LMB sends with a little jab (`CommandDeviceItem.Sent` event + toast;
   not on ROS yet). `SignItem`: carried by the handle; LMB raises a 42 cm board with a 30 cm ArUco 4x4_50 tag in front of the chest, both
   hands on its edges (RMB next id, textures from `Resources/Textures/Aruco`).
+- **Empty slots and poses:** hotbar slots after the items are empty (empty hands). **Hold T** = pose wheel (`SimMenuActors.UpdatePoseWheel`:
+  8 places, the mouse flicks instead of turning, release to do it; tap T = stop). Poses are `ActorPose`s (`Scripts/Actors/ActorPose.cs`,
+  list `ActorPose.All`), which fill the same hand targets as items (with an elbow `pole`), so the rover sees them; legs keep walking.
+  Only `RoverArmPose` so far (the UBC Rover team pose: right forearm up, fist bent down like the gripper, left forearm flat under the
+  elbow). The wheel's free places are for more poses / taunts (the beckoning gesture of rule 1.e.vi would be one).
 - **True first person (no separate hands):** the camera rides in the body's own head (`Look` follows the head bone, smoothed), and the
   items move the body's real arms by two-bone IK, turn the wrists and close the fingers (`AimHand`, `Curl`: about the hand's own flexion
   axis, so it works whatever the bone axes are). So the player and every other camera (the rover's) see the same arms: the rover can tell
