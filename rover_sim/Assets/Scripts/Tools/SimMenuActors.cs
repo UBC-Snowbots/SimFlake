@@ -1,0 +1,340 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+// SimMenu: switching control between the rover and actors (the astronaut), the actor HUD (hotbar, crosshair, suit
+// camera preview), the ROVER AND WORLD tab's ASTRONAUT section and the --actor-shots test.
+public partial class SimMenu
+{
+    public KeyCode controlKey = KeyCode.Tab;
+    const string AstronautResource = "Actors/Astronaut";
+
+    /// <summary>A short message at the top of the screen (any script).</summary>
+    public static void Notify(string msg) { if (Instance != null) Instance.Toast(msg); }
+
+    Actor pendingControl; bool pendingRelease;
+
+    void UpdateActors()
+    {
+        if (pendingRelease) { pendingRelease = false; ReleaseToRover(); }
+        if (pendingControl != null) { var a = pendingControl; pendingControl = null; ControlActor(a); }
+        if (!open && Input.GetKeyDown(controlKey)) CycleControl();
+    }
+
+    List<Actor> Actors()
+    {
+        var l = new List<Actor>();
+        foreach (var a in Actor.All) if (a != null && a.isActiveAndEnabled) l.Add(a);
+        return l;
+    }
+
+    /// <summary>Tab: rover -> first actor -> next actor ... -> rover. With no actor in the scene, one astronaut is
+    /// brought in next to the rover.</summary>
+    public void CycleControl()
+    {
+        var list = Actors();
+        if (Actor.Current == null)
+        {
+            if (list.Count == 0)
+            {
+                var spawned = SpawnAstronaut();
+                if (spawned == null) { Toast("NO ASTRONAUT IN THIS BUILD"); return; }
+                list.Add(spawned);
+            }
+            ControlActor(list[0]);
+            return;
+        }
+        int i = list.IndexOf(Actor.Current);
+        if (i >= 0 && i + 1 < list.Count) ControlActor(list[i + 1]);
+        else ReleaseToRover();
+    }
+
+    void ControlActor(Actor a)
+    {
+        var cam = following && followCam != null ? followCam : ViewCamera();
+        if (cam == null) { Toast("NO VIEW CAMERA IN THIS SCENE"); return; }
+        foreach (var b in cam.GetComponents<MonoBehaviour>())
+            if (b is FollowCamera || b is FreeFlyCamera || b is CameraOrbit || b is RGBCameraObject) b.enabled = false;
+        following = false; followCam = null;
+        Actor.Control(a, cam);
+        Toast($"YOU ARE {a.displayName.ToUpperInvariant()}   [{KeyName(controlKey)}] " + (Actors().Count > 1 ? "NEXT" : "BACK TO THE ROVER"));
+    }
+
+    void ReleaseToRover()
+    {
+        if (Actor.Current != null) Actor.Current.Release();
+        FindRovers();
+        SetFollow(rovers.Count > 0);
+    }
+
+    static string KeyName(KeyCode k) => k.ToString().Replace("Alpha", "").ToUpperInvariant();
+
+    /// <summary>An astronaut from Resources/Actors/Astronaut, on the ground 3 m to the right of the rover (or in
+    /// front of the camera).</summary>
+    public Actor SpawnAstronaut()
+    {
+        var prefab = Resources.Load<GameObject>(AstronautResource);
+        if (prefab == null) return null;
+        FindRovers();
+        Vector3 p; float yaw;
+        if (rovers.Count > 0)
+        {
+            var r = rovers[roverIndex];
+            Vector3 right = Vector3.ProjectOnPlane(r.right, Vector3.up).normalized, fwd = Vector3.ProjectOnPlane(r.forward, Vector3.up).normalized;
+            p = r.position + right * 3f - fwd * 1f;
+            yaw = Quaternion.LookRotation(fwd).eulerAngles.y;
+        }
+        else
+        {
+            var cam = ViewCamera();
+            if (cam == null) return null;
+            Vector3 fwd = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized;
+            p = cam.transform.position + fwd * 3f;
+            yaw = cam.transform.eulerAngles.y;
+        }
+        if (Physics.Raycast(p + Vector3.up * 50f, Vector3.down, out var hit, 200f, ~0, QueryTriggerInteraction.Ignore)) p.y = hit.point.y + 0.05f;
+        var go = Instantiate(prefab, p, Quaternion.Euler(0, yaw, 0));
+        go.name = prefab.name;
+        return go.GetComponent<Actor>();
+    }
+
+    // ---------------------------------------------------------------- HUD
+
+    Texture2D texSlot, texSlotOn;
+    GUIStyle sSlotKey, sItemStatus;
+
+    void DrawActorHud()
+    {
+        if (!(Actor.Current is AstronautController a)) return;
+        if (texSlot == null)
+        {
+            texSlot = Chamfer(new Color(0.02f, 0.07f, 0.10f, 0.72f), CyanDim, 8, true, false, false, true, 1);
+            texSlotOn = Chamfer(new Color(0.08f, 0.2f, 0.24f, 0.85f), Orange, 8, true, false, false, true, 2);
+            sSlotKey = new GUIStyle(sSub) { alignment = TextAnchor.UpperLeft, fontSize = 12 };
+            sItemStatus = new GUIStyle(sLabel) { alignment = TextAnchor.MiddleCenter, wordWrap = false, fontSize = 14 };
+            sItemStatus.normal.textColor = Text;
+        }
+
+        // crosshair (first person)
+        if (a.view == AstronautController.ViewMode.FirstPerson)
+        {
+            Fill(new Rect(viewW / 2 - 1, viewH / 2 - 7, 2, 5), new Color(1, 1, 1, 0.7f));
+            Fill(new Rect(viewW / 2 - 1, viewH / 2 + 2, 2, 5), new Color(1, 1, 1, 0.7f));
+            Fill(new Rect(viewW / 2 - 7, viewH / 2 - 1, 5, 2), new Color(1, 1, 1, 0.7f));
+            Fill(new Rect(viewW / 2 + 2, viewH / 2 - 1, 5, 2), new Color(1, 1, 1, 0.7f));
+        }
+
+        // hotbar
+        var hb = a.Hotbar;
+        int n = ActorHotbar.Slots;
+        float s = 58, gap = 6, w = n * s + (n - 1) * gap;
+        float x0 = (viewW - w) / 2, y0 = viewH - s - 22;
+        for (int i = 0; i < n; i++)
+        {
+            var r = new Rect(x0 + i * (s + gap), y0, s, s);
+            bool on = hb != null && i == hb.selected && i < hb.items.Count;
+            GUI.DrawTexture(r, on ? texSlotOn : texSlot);
+            if (hb != null && i < hb.items.Count && hb.items[i].Icon != null)
+                GUI.DrawTexture(new Rect(r.x + 9, r.y + 9, s - 18, s - 18), hb.items[i].Icon, ScaleMode.ScaleToFit);
+            GUI.Label(new Rect(r.x + 5, r.y + 2, 20, 16), (i + 1).ToString(), sSlotKey);
+        }
+        var cur = hb != null ? hb.Current : null;
+        if (cur != null)
+        {
+            Fill(new Rect(x0, y0 - 34, w, 26), new Color(0.02f, 0.07f, 0.10f, 0.6f));
+            GUI.Label(new Rect(x0, y0 - 34, w, 26), cur.Status, sItemStatus);
+        }
+        GUI.Label(new Rect(x0, viewH - 20, w, 18),
+            $"[{KeyName(controlKey)}] ROVER   [V] {(a.view == AstronautController.ViewMode.FirstPerson ? "THIRD" : "FIRST")} PERSON   " +
+            $"[M] SUIT CAMERA: {a.suitCameraMount.ToString().ToUpperInvariant()}   [P] {(a.showSuitCamera ? "HIDE" : "SHOW")} SUIT CAMERA   [ESC] MENU",
+            new GUIStyle(sSub) { alignment = TextAnchor.MiddleCenter });
+
+        // suit camera picture-in-picture: exactly what goes out on the image topic
+        if (a.showSuitCamera && a.SuitCameraTexture != null)
+        {
+            var r = new Rect(viewW - 340, 20, 320, 240);
+            Fill(new Rect(r.x - 3, r.y - 3, r.width + 6, r.height + 6), Orange);
+            GUI.DrawTexture(r, a.SuitCameraTexture, ScaleMode.StretchToFill, false);
+            var cap = a.suitCamera != null ? a.suitCamera.GetComponent<RGBCameraCapture>() : null;
+            GUI.Label(new Rect(r.x + 6, r.yMax - 20, r.width, 18), cap != null ? $"{cap.imageTopic}  {cap.width}x{cap.height} @ {cap.fps} Hz" : "SUIT CAMERA", sSub);
+        }
+    }
+
+    // ---------------------------------------------------------------- ROVER AND WORLD tab
+
+    void DrawActors()
+    {
+        Section("ASTRONAUT");
+        var list = Actors();
+        foreach (var a in list)
+        {
+            Row(a.displayName.ToUpperInvariant());
+            bool cur = Actor.Current == a;
+            if (GUILayout.Button(cur ? "IN CONTROL" : "TAKE CONTROL", cur ? sSegOn : sSegOff, GUILayout.Height(28), GUILayout.Width(140)) && !cur)
+            { pendingControl = a; SetOpen(false); }
+            if (a is AstronautController ac)
+            {
+                GUILayout.Space(10);
+                int m = Seg((int)ac.suitCameraMount, new[] { "HELMET CAM", "CHEST CAM", "SHOULDER CAM" });
+                if (m != (int)ac.suitCameraMount) ac.SetSuitCameraMount((AstronautController.SuitCameraMount)m);
+                GUILayout.Space(10);
+                int v = Seg((int)ac.view, new[] { "1ST PERSON", "3RD PERSON" });
+                if (v != (int)ac.view) ac.SetView((AstronautController.ViewMode)v);
+            }
+            EndRow();
+        }
+        GUILayout.BeginHorizontal();
+        if (Actor.Current != null && GUILayout.Button("BACK TO THE ROVER", sSegOff, GUILayout.Height(28), GUILayout.Width(190))) { pendingRelease = true; SetOpen(false); }
+        if (GUILayout.Button(list.Count == 0 ? "BRING IN AN ASTRONAUT" : "ADD ANOTHER ASTRONAUT", sSegOff, GUILayout.Height(28), GUILayout.Width(230)))
+        {
+            var a = SpawnAstronaut();
+            Toast(a != null ? "ASTRONAUT ADDED NEXT TO THE ROVER" : "NO ASTRONAUT IN THIS BUILD");
+        }
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
+        Hint($"[{KeyName(controlKey)}] switches between the rover and each astronaut (one is brought in next to the rover if the world has none). " +
+             "The suit camera publishes /astronaut/camera/image_raw + camera_info (the second astronaut /astronaut2/...). " +
+             "The rover keeps running while you walk: arrow keys and ROS still drive it.");
+    }
+
+    List<Hotkey> ActorHotkeys()
+    {
+        bool on = Actor.Current != null;
+        return new List<Hotkey>
+        {
+            new Hotkey { keys = KeyName(controlKey), action = "Rover / astronaut (brings one in if none)", available = true },
+            new Hotkey { keys = "W A S D", action = "Walk (SHIFT run)", available = on },
+            new Hotkey { keys = "SPACE / CTRL", action = "Jump / crouch (hold)", available = on },
+            new Hotkey { keys = "1-9 / SCROLL", action = "Pick a hotbar item", available = on },
+            new Hotkey { keys = "LMB / RMB", action = "Use the item / item's second action", available = on },
+            new Hotkey { keys = "V", action = "First / third person", available = on },
+            new Hotkey { keys = "M / P", action = "Suit camera mount / show the suit camera", available = on },
+        };
+    }
+
+    // ---------------------------------------------------------------- --actor-shots <dir>
+
+    System.Collections.IEnumerator Wait(float seconds) { for (float t = 0; t < seconds; t += Time.deltaTime) yield return null; }
+
+    System.Collections.IEnumerator ActorShots(string dir)
+    {
+        System.IO.Directory.CreateDirectory(dir);
+        for (int i = 0; i < 150; i++) yield return null;
+        CycleControl();
+        var a = Actor.Current as AstronautController;
+        if (a == null) { Debug.LogError("[ActorShots] no astronaut"); Application.Quit(1); yield break; }
+        a.scripted = true;
+        var prints = a.GetComponent<Footprints>();
+        if (prints != null) prints.logPrints = true;
+        yield return Wait(1f);
+        Debug.Log($"[ActorShots] astronaut at {a.transform.position:F2}, grounded {a.Grounded}");
+        yield return Grab(dir, "fp_idle_device");
+
+        // first person: walk, device, sign
+        Vector3 p0 = a.transform.position;
+        a.scriptMove = new Vector2(0, 1);
+        yield return Wait(1.5f);
+        yield return Grab(dir, "fp_walk");
+        yield return Wait(1.5f);
+        a.scriptMove = Vector2.zero;
+        Debug.Log($"[ActorShots] walked {Vector3.Distance(p0, a.transform.position):0.00} m (3 s at {a.walkSpeed} m/s, plus screenshot frames)");
+        a.Hotbar.Select(1);
+        yield return Wait(0.6f);
+        a.Hotbar.Current.Primary();   // raise the sign
+        yield return Wait(0.6f);
+        yield return Grab(dir, "fp_sign_raised");
+
+        // third person from the front and side
+        a.SetView(AstronautController.ViewMode.ThirdPerson);
+        a.scriptPitch = 5; a.thirdPersonOrbit = 160; a.thirdPersonDistance = 3.2f;
+        yield return Wait(0.3f);
+        a.logArms = true; yield return null; a.logArms = false;
+        if (a.Hotbar.Current is SignItem si) Debug.Log("[ActorShots] sign: " + si.Debug);
+        yield return Grab(dir, "tp_front_sign_raised");
+        a.Hotbar.Current.Primary();   // lower
+        yield return Wait(0.6f);
+        yield return Grab(dir, "tp_front_sign_lowered");
+        a.Hotbar.Select(0);
+        yield return Wait(0.6f);
+        yield return Grab(dir, "tp_front_device");
+        a.thirdPersonOrbit = 90;
+        a.scriptMove = new Vector2(0, 1);
+        yield return Wait(1.2f);
+        yield return Grab(dir, "tp_side_walk");
+        a.scriptRun = true;
+        yield return Wait(1.2f);
+        yield return Grab(dir, "tp_side_run");
+        a.scriptRun = false; a.scriptMove = new Vector2(1, 0);
+        a.thirdPersonOrbit = 160;
+        yield return Wait(1f);
+        yield return Grab(dir, "tp_front_strafe");
+        a.scriptMove = Vector2.zero; a.scriptCrouch = true;
+        a.thirdPersonOrbit = 90;
+        yield return Wait(0.8f);
+        yield return Grab(dir, "tp_side_crouch");
+        a.scriptMove = new Vector2(0, 1);
+        yield return Wait(0.8f);
+        yield return Grab(dir, "tp_side_crouch_walk");
+        a.scriptMove = Vector2.zero; a.scriptCrouch = false;
+        yield return Wait(0.6f);
+        a.scriptJump = true;
+        yield return Wait(0.25f);
+        yield return Grab(dir, "tp_side_jump");
+        yield return Wait(1f);
+
+        // footprints: on sand (nearest sand cell to the astronaut), walk 4 m and look back
+        var soil = SoilWorld.Instance;
+        Vector3 sand = a.transform.position; bool found = false;
+        if (soil != null && soil.Active)
+            for (float rad = 0; rad < 400 && !found; rad += 2)
+                for (int k = 0; k < 24 && !found; k++)
+                {
+                    float ang = k * Mathf.PI / 12;
+                    Vector3 q = a.transform.position + new Vector3(Mathf.Cos(ang), 0, Mathf.Sin(ang)) * rad;
+                    // 5 m of sand ahead (the astronaut's heading)
+                    bool all = true;
+                    for (float s = 0; s <= 5f && all; s += 0.5f)
+                    {
+                        Vector3 r = q + a.transform.forward * s;
+                        var spec = soil.FindBase(r.x, r.z)?.SpecAt(r.x, r.z);
+                        all = spec != null && spec.name.Contains("Sand");
+                    }
+                    if (all) { sand = q; found = true; }
+                }
+        if (found && Physics.Raycast(sand + Vector3.up * 50, Vector3.down, out var hit, 100f)) sand.y = hit.point.y + 0.05f;
+        Debug.Log($"[ActorShots] sand {(found ? "at " + sand.ToString("F1") : "not found")}");
+        a.Teleport(sand, a.Yaw);
+        yield return Wait(0.5f);
+        int before = prints != null ? prints.PrintCount : 0;
+        a.scriptMove = new Vector2(0, 1);
+        yield return Wait(3f);
+        a.scriptMove = Vector2.zero;
+        a.scriptJump = true;   // a landing print
+        yield return Wait(1.2f);
+        Debug.Log($"[ActorShots] on sand: {(prints != null ? prints.PrintCount - before : 0)} prints, last depth {(prints != null ? prints.LastDepth * 1000 : 0):0.0} mm");
+        a.thirdPersonOrbit = 180; a.thirdPersonDistance = 2.2f; a.scriptPitch = 55;
+        yield return Wait(0.5f);
+        yield return Grab(dir, "tp_footprints");
+        a.SetView(AstronautController.ViewMode.FirstPerson);
+        a.scriptYawRate = 180f / 0.5f;
+        yield return Wait(0.5f);
+        a.scriptYawRate = 0; a.scriptPitch = 55;
+        yield return Wait(0.3f);
+        yield return Grab(dir, "fp_footprints");
+
+        // suit camera, each mount (the picture-in-picture shows exactly what is published)
+        a.scriptPitch = 5; a.showSuitCamera = true;
+        foreach (AstronautController.SuitCameraMount m in System.Enum.GetValues(typeof(AstronautController.SuitCameraMount)))
+        {
+            a.SetSuitCameraMount(m);
+            yield return Wait(0.3f);
+            yield return Grab(dir, "suitcam_" + m.ToString().ToLowerInvariant());
+        }
+        a.showSuitCamera = false; a.thirdPersonOrbit = 0; a.thirdPersonDistance = 2.6f;
+        a.scripted = false;
+        CycleControl();   // back to the rover
+        yield return Wait(1f);
+        yield return Grab(dir, "back_to_rover");
+        Debug.Log($"[ActorShots] shots saved to {dir}");
+        Application.Quit(0);
+    }
+}

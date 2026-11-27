@@ -789,16 +789,8 @@ namespace SimFlake.EditorTools
             Flag(site, "Mission start (route finding, GNSS given)", MissionStart, blue);
             Flag(site, "Astronaut 'follow me' destination", FollowTo, orange);
 
-            // astronaut waiting at a GNSS point (1.e.v): a suit-sized figure the cameras and lidar can see
-            Vector2 look = (MissionStart - Astronaut).normalized;
-            var a = Group(site, "Astronaut (GNSS point, 1.e.v)", OnGround(Astronaut), Mathf.Atan2(look.x, look.y) * Mathf.Rad2Deg);
-            var suit = M("SuitWhite", new Color(0.9f, 0.9f, 0.88f), 0.3f);
-            Prim(PrimitiveType.Capsule, a, "torso", new Vector3(0, 1.15f, 0), new Vector3(0.48f, 0.38f, 0.34f), suit);
-            foreach (float sx in new[] { -0.12f, 0.12f }) Prim(PrimitiveType.Capsule, a, "leg", new Vector3(sx, 0.43f, 0), new Vector3(0.19f, 0.43f, 0.19f), suit);
-            foreach (float sx in new[] { -0.31f, 0.31f }) Prim(PrimitiveType.Capsule, a, "arm", new Vector3(sx, 1.12f, 0), new Vector3(0.13f, 0.34f, 0.13f), suit, new Vector3(0, 0, sx > 0 ? 8 : -8));
-            Prim(PrimitiveType.Sphere, a, "helmet", new Vector3(0, 1.68f, 0), new Vector3(0.36f, 0.36f, 0.36f), suit);
-            Prim(PrimitiveType.Sphere, a, "visor", new Vector3(0, 1.69f, 0.08f), new Vector3(0.27f, 0.25f, 0.25f), M("VisorGold", new Color(0.75f, 0.55f, 0.15f), 0.9f), default, false);
-            Prim(PrimitiveType.Cube, a, "life support pack", new Vector3(0, 1.22f, -0.23f), new Vector3(0.4f, 0.55f, 0.2f), M("PackGrey", new Color(0.6f, 0.6f, 0.62f)));
+            // The astronaut (1.e.v) is the playable prefab (Resources/Actors/Astronaut.prefab), placed at 'Astronaut' by
+            // AstronautSetup outside "Generated World", so a rebuild keeps it. Re-run that setup if this point moves.
 
             // rock pick hammer to fetch (1.e.viii): ~33 cm, 0.65 kg, loose on the ground
             var h = Group(site, "Rock pick hammer (fetch, 1.e.viii)", OnGround(Hammer, 0.03f), 40);

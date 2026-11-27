@@ -88,6 +88,7 @@ Ros.Subscribe<geometry_msgs.msg.Twist>("/cmd_vel", msg => { ... });       // cal
 | `/arm/command` (sub) | rover_msgs/ArmCommand | `ArmController`: same topic/contract as the real arm driver (`arm_commands.h`): 'V' jog deg/s, 'P' position in output revs, 'S', 'Z', 'H', 'G'. NaN = leave that axis alone, index 6 = end effector. No sim_helper needed. Axes are steppers (see Arm) |
 | `/arm/sim_command`, `/arm/ee_command/sim` (sub) | Float64MultiArray, Float64 | `ArmController`: legacy sim_helper topics, ignored while `/arm/command` is active |
 | `/joint_states`, `/arm/sim_feedback` | JointState, Float64MultiArray | `ArmController` |
+| `/astronaut/camera/image_raw`, `/astronaut/camera/camera_info` | Image, CameraInfo | `RGBCameraCapture` on the astronaut's suit camera (640x480 @ 15 Hz, frame `astronaut_camera_link`; a second astronaut gets `/astronaut2/...`) |
 | `/chatter` / `/listener` | std_msgs/String | `testnode` (connection test, SampleScene) |
 
 ## Folder layout (`rover_sim/Assets`)
@@ -95,12 +96,13 @@ Ros.Subscribe<geometry_msgs.msg.Twist>("/cmd_vel", msg => { ... });       // cal
 Robots/        Chassis/ (one prefab per chassis: chassis_2024.prefab, mini_rover.prefab, chassis_2026.prefab), Arm/ (Arm.prefab, Motors/ stepper specs,
                GripperPad material), Descriptions/ (URDF packages),
                Drivetrain/ (Motors/, Wheels/, Grounds/ spec assets, see Drive physics)
+Actors/        Astronaut/ (suit materials, split helmet mesh: made by AstronautSetup); the prefab is Resources/Actors/Astronaut.prefab
 Prefabs/Props/ props we place in worlds (ArucoMarker_75cm)
 Scenes/        scenes (TaskWorlds/ for competition-style worlds, Tests/DriveTest = drivetrain test bench, SoilYard = soil lanes)
 Worlds/        per-world data: Badlands/, UrcSite/Generated/ and ChassisPlayground/Generated/ are builder output (wiped on
                rebuild), UrcSite/Source/ is the processed real-world data the URC site is built from (keep),
                <Scene>/Terrain.asset are hand-made terrains, Skies/ the sky materials
-Scripts/       Ros/ (bridge client), Robot/ (motor/arm control; Arm/ = steppers, breakage), Soil/ (deformable ground + wheel-soil model), Sensors/,
+Scripts/       Actors/ (astronaut, hotbar items, footprints), Ros/ (bridge client), Robot/ (motor/arm control; Arm/ = steppers, breakage), Soil/ (deformable ground + wheel-soil model), Sensors/,
                Environment/ (sky, ArUco), Tools/ (cameras, FPS, test node, bench), Editor/ (builders, SimFlakeTools)
 Materials/, Shaders/, Resources/   ours
 ThirdParty/    Asset Store / downloaded packs, unchanged (HQ Rocks, klen, TerrainSampleAssets, ...)
@@ -330,7 +332,7 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
   Rules-related gaps (astronaut doesn't move or take commands, no LED, other missions' scenes): `claude/urc-rules.md`.
 
 ## In-game menu and cameras
-`Scripts/Tools/SimMenu.cs`: **Esc** in Play / a player opens a menu with five tabs plus ADVANCED. CONTROLS lists every hotkey except the menu's own
+`Scripts/Tools/SimMenu.cs`: **Esc** in Play / a player opens a menu with five tabs plus ADVANCED. Tab switches to the astronaut (see Actors). CONTROLS lists every hotkey except the menu's own
 (Esc, Q/E) and greys out the ones the scene lacks; add new hotkeys to `SimMenu.Hotkeys()`. CAMERA has free/follow camera, Unity quality level, AA,
 shadows, terrain detail, frame cap and the rover cameras' ROS resolution/rate/JPEG. SOIL has quality, ruts and soil ms/step. ROVER AND WORLD swaps the rover (ROVER > MODEL), shows the arm, has an ENVIRONMENT section
 (the scene's `SkyEnvironment` time of day and weather, no hotkeys on purpose) and loads another scene of the build. ROS (`Tools/SimMenuRos.cs`)
@@ -375,6 +377,39 @@ triples it, rosbridge falls behind and the rover replays old commands ("phantom"
 - Linux players: fullscreen below the desktop resolution ("downscaled viewport" in the log) offsets the mouse, so IMGUI clicks
   miss. `SimMenu` switches such a player to the desktop resolution at start. Any `-screen-width/-height` run is saved to
   `~/.config/unity3d/DefaultCompany/rover_sim/prefs` and reused by the next normal launch, so restore that file after test runs.
+
+## Actors (the playable astronaut)
+Code `Scripts/Actors/`, menu glue `Tools/SimMenuActors.cs`, setup `Editor/AstronautSetup.cs` (menu `SimFlake > Actors > Set Up Astronaut`,
+or `-executeMethod SimFlake.EditorTools.AstronautSetup.SetUpFromCommandLine`: import settings, materials, prefab, and the instance in
+UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the code, not the prefab). Rules it serves: `claude/urc-rules.md`.
+- **Tab** (SimMenu) cycles rover -> each `Actor` -> rover; with no actor in the world, one is brought in from `Resources/Actors/Astronaut`
+  3 m right of the rover (any scene). The controlled actor owns the view camera and WASD/mouse; the rover keeps running (arrows, ROS).
+  V/T are the actor's while it is controlled. New kinds of actor (judge, setup crew): subclass `Actor`.
+- **Model:** Quaternius "Astronaut" (CC0, `ThirdParty/Quaternius/Astronaut/Spacesuit.fbx`, from poly.pizza; licence file next to it), generic
+  rig, 24 clips. Our suit colours (its own are linear values, muddy in this gamma project). Its helmet hoses shared the visor's black
+  material and read as hair: the setup splits them into their own submesh (`SplitHelmet`).
+- **`AstronautController`:** CharacterController (walk 1.4, run 3.2, crouch 0.7 m/s, jump 0.4 m), PlayableGraph blend of Idle / Walk / Run /
+  Run_Back / Run_Left / Run_Right on one shared phase (cycle rate from each clip's own ground speed, measured from the planted foot by the
+  setup: walk 1.34, run 3.08 m/s). No jump or crouch clips: done after the Animator by IK (hips lowered, two-bone leg IK onto the feet, which
+  also follow slopes; legs tucked in the air). Raised items pull both arms up with arm IK. Head/neck follow the look pitch.
+  First person: the body draws only as a shadow for the view camera (per camera, `Camera.onPreCull`), every other camera sees all of it.
+  Third person (V): over-shoulder camera, `thirdPersonOrbit` for other angles.
+- **Suit camera** (rule 1.e.iv): `RGBCameraCapture` on a child camera; mount Helmet (turns with the look) / Chest / Shoulder (M), P shows
+  it in a corner (rendered from the same camera).
+- **Hotbar** (`ActorHotbar`, 1-9 / scroll, LMB / RMB): items are `ActorItem` components on children of `Items`, in slot order. Each item
+  builds its own world model (seen by the rover's cameras, posed every frame from the body's hand) and view model (held by the
+  first-person gloves) in code. `CommandDeviceItem`: RMB picks FOLLOW/STAY/FETCH/COME/GIVE, LMB sends (`CommandDeviceItem.Sent` event + toast;
+  not on ROS yet). `SignItem`: LMB raises/lowers a 42 cm board with a 30 cm ArUco 4x4_50 tag (RMB next id, textures from `Resources/Textures/Aruco`).
+- **`FirstPersonHands`:** procedural gloves (jointed fingers, curl to grip, thumb presses the device button), bob with the walk phase, lag
+  the mouse, dip on landing and while switching items. Drawn only by the view camera.
+- **`Footprints`:** each foot that comes down presses a boot print (31 x 12 cm, tread lugs, rim) into the soil grid with the soil's own
+  Bekker numbers (100 kg, 1.2 g walking, 2.2 g landing): 34 mm walking / 59 mm landing in wash sand, none on hardpack (its crust carries it).
+  Wheels feel the prints. Needs a `SoilWorld` with ruts on; while an astronaut is controlled the `SoilRenderer` window follows it.
+- **Test:** `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --actor-shots <dir>` (windowed, like `--sim-menu-shots`):
+  takes control, walks, runs, strafes, crouches, jumps, raises the sign, walks on the nearest sand and looks at the prints, each suit camera
+  mount, back to the rover; PNGs + log lines `[ActorShots]` / `[Footprints]`.
+- **Not done:** ROS for the device (and voice / gesture commands, 1.e.vi), the beckoning gesture (the model has a Wave clip), picking things
+  up (Fetch/Give belong to the rover), more actors. The walk clip puts the feet nearly in one line, so prints are close to single file.
 
 ## Drive physics (drivetrain model)
 Code in `Scripts/Robot/Drivetrain/`, data in `Assets/Robots/Drivetrain/`, setup in `Editor/DrivetrainSetup.cs`.

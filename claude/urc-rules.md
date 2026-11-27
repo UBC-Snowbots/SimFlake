@@ -93,7 +93,7 @@ clear of stones and shrubs (`keepClear`, 4 m). Coordinates are listed in `rover_
 
 | Item | Where (world x, z) | Rule | What it is |
 |---|---|---|---|
-| Astronaut | (-537, 545) | 1.e.v | **A static figure, no script.** Children of `Generated World/Site (C2, start gate, astronaut)/Astronaut (GNSS point, 1.e.v)`: capsule torso, legs and arms, sphere helmet, gold visor, life-support box. White suit, about 1.86 m tall, facing the mission start. Primitive colliders (all but the visor), so lidar and cameras see it. |
+| Astronaut | (-537, 545) | 1.e.iv-v | **Playable** (since 2026-11-27): `Resources/Actors/Astronaut.prefab`, root object `Astronaut` outside `Generated World` (placed by `AstronautSetup` from waypoints.csv, facing the mission start). Tab takes control. Suit camera on `/astronaut/camera/image_raw`, hotbar with the command device and an ArUco sign, boot prints in soft soil. Lidar sees its CharacterController capsule. See CLAUDE.md "Actors". |
 | "Follow me" destination | (-500, 505), about 54 m from the astronaut | 1.e.vi | Orange flag. The csv notes that the figure doesn't walk there. |
 | Rock pick hammer | (-514, 554) | 1.e.viii | `Rigidbody` 0.65 kg, about 33 cm: blue handle cylinder and steel head. The real one is an Amazon-linked rock pick (the PDF only gives the link). |
 | C2 station + 3 m mast | (-608, 588) | 2.c.iv, 1.e.xvi | Canopy, tables, laptops. The mast is what the T2 line-of-sight check uses. |
@@ -104,15 +104,15 @@ clear of stones and shrubs (`keepClear`, 4 m). Coordinates are listed in `rover_
 Everything in the table above was made up following the rules. URC publishes the real targets at the competition.
 
 **Not done (rules-related):**
-- The astronaut doesn't move, so Follow, Stay, Come and the walk away for Stay can't be tested.
-- No command input: no device, sign, voice or gesture.
-- No suit camera or microphone.
+- The astronaut walks only when someone plays it; there is no scripted walk (e.g. to `FollowTo`) for repeatable headless Follow/Stay tests.
+- Commands: the device and the sign exist in the sim, but the device isn't on ROS yet; no voice and no beckoning gesture (the model has a Wave clip).
+- No suit microphone.
 - No rover LED (1.e.ii); the sim has no topic for it yet.
 - Fetch and Give need the arm on the rover (`--rover-config arm`). Picking up the hammer has never been tried in this scene.
 - The delivery, equipment-servicing and astrobiology missions have no scenes. The URC North site in the same lidar tile is the obvious
   place for a delivery course.
 
-## Notes for the playable astronaut (planning input, nothing built yet)
+## Notes for the playable astronaut (written before it was built; built: walking, sign, device, suit camera, hotbar, input modes)
 
 What the rules imply the character needs, roughly in order of points:
 - **Walking** on the terrain: a CharacterController or a kinematic capsule that follows `Terrain.SampleHeight`. The site is real

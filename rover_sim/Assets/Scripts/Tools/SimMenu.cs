@@ -37,12 +37,13 @@ public partial class SimMenu : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Create()
     {
-        string shots = Arg("--sim-menu-shots");
-        if ((Application.isBatchMode && shots == null) || Instance != null) return;
+        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots");
+        if ((Application.isBatchMode && shots == null && actorShots == null) || Instance != null) return;
         var go = new GameObject("SimFlake Menu");
         DontDestroyOnLoad(go);
         var menu = go.AddComponent<SimMenu>();
         if (shots != null) menu.StartCoroutine(menu.Shots(shots));
+        else if (actorShots != null) menu.StartCoroutine(menu.ActorShots(actorShots));
     }
 
     static string Arg(string n) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
@@ -331,6 +332,7 @@ public partial class SimMenu : MonoBehaviour
     {
         DrawRover();
         DrawArmStatus();
+        DrawActors();
         DrawEnvironment();
         Section("WORLDS IN THIS BUILD");
         int n = SceneManager.sceneCountInBuildSettings;
@@ -384,6 +386,7 @@ public partial class SimMenu : MonoBehaviour
         ApplyPendingConfig();
         UpdateRos();
         KeyboardDrive();
+        UpdateActors();
         if (Input.GetKeyDown(menuKey)) SetOpen(!open);
         if (open && GUIUtility.keyboardControl != 0) { } // typing into a field (advanced menu): no hotkeys
         else if (open)
@@ -396,8 +399,9 @@ public partial class SimMenu : MonoBehaviour
         }
         else
         {
-            if (Input.GetKeyDown(followKey)) SetFollow(!following);
-            if (following && Input.GetKeyDown(nextRoverKey)) NextRover();
+            // while an actor is controlled, V / T are its keys (first / third person)
+            if (Actor.Current == null && Input.GetKeyDown(followKey)) SetFollow(!following);
+            if (Actor.Current == null && following && Input.GetKeyDown(nextRoverKey)) NextRover();
         }
 
         // Follow target vanished (rover respawned/destroyed): fall back to free camera.
@@ -715,7 +719,8 @@ public partial class SimMenu : MonoBehaviour
         bool shot = shotPath != null && Event.current.type == EventType.Repaint;
         if (shot) BeginShot();
         bool showToast = toast != null && Time.unscaledTime < toastUntil;
-        if (!open && !showToast) { if (shot) EndShot(); return; }
+        bool actorHud = !open && Actor.Current != null;
+        if (!open && !showToast && !actorHud) { if (shot) EndShot(); return; }
         if (!themeReady) BuildTheme();
 
         GUI.depth = -100;
@@ -725,6 +730,7 @@ public partial class SimMenu : MonoBehaviour
         GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1));
 
         if (open) DrawMenu();
+        if (actorHud) DrawActorHud();
         if (showToast)
         {
             var c = new GUIContent(toast);
@@ -845,6 +851,7 @@ public partial class SimMenu : MonoBehaviour
                 new Hotkey { keys = "LEFT / RIGHT", action = "Turn on the spot (or while driving)", available = rovers.Count > 0 && keyboardDrive },
                 new Hotkey { keys = "SHIFT", action = "Twice as fast", available = rovers.Count > 0 && keyboardDrive },
             }),
+            ("ASTRONAUT", ActorHotkeys()),
             ("ORBIT CAMERA (SAMPLESCENE)", new List<Hotkey>
             {
                 new Hotkey { keys = "ARROWS", action = "Orbit (when arrow-key driving is off)", available = orbitOn && !keyboardDrive },
