@@ -29,19 +29,19 @@ public class RoverArmPose : ActorPose
 
     public override void Targets(AstronautController b, ref ActorItem.HandTarget right, ref ActorItem.HandTarget left)
     {
-        // right: wrist up at shoulder height in front, elbow straight below it, fist hanging forward-down
+        // right: wrist at chin height a forearm in front of the face, elbow forward and down, fist hanging forward-down
         right = new ActorItem.HandTarget
         {
             active = true, ik = true, grip = 1f,
-            position = P(b, 0.15f, 1.53f, 0.24f),
-            fingers = D(b, 0f, -1f, 0.5f), thumb = D(b, -1f, 0f, 0f),
-            hasPole = true, pole = P(b, 0.2f, 0.9f, 0.4f),
+            position = P(b, 0.17f, 1.47f, 0.38f),
+            fingers = D(b, 0f, -1f, 0.6f), thumb = D(b, -1f, 0f, 0f),
+            hasPole = true, pole = P(b, 0.25f, 0.95f, 0.55f),
         };
         // left: forearm across the belly, flat hand under the right elbow, palm down, fingers to the right
         left = new ActorItem.HandTarget
         {
             active = true, ik = true, grip = 0.1f,
-            position = P(b, 0.05f, 1.2f, 0.25f),
+            position = P(b, 0.06f, 1.17f, 0.33f),
             fingers = D(b, 1f, 0f, 0.1f), thumb = D(b, 0f, 0f, -1f),
             hasPole = true, pole = P(b, -0.45f, 1.0f, 0.1f),
         };

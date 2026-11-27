@@ -353,7 +353,10 @@ public partial class SimMenu
         a.thirdPersonOrbit = 90;
         yield return Wait(0.2f);
         yield return Grab(dir, "tp_side_pose");
-        a.thirdPersonOrbit = 200; a.thirdPersonDistance = 2f;
+        a.thirdPersonOrbit = 110; a.thirdPersonDistance = 1.5f; a.scriptPitch = 12;
+        yield return Wait(0.2f);
+        yield return Grab(dir, "tp_side_close_pose");
+        a.thirdPersonOrbit = 200; a.thirdPersonDistance = 2f; a.scriptPitch = 5;
         yield return Wait(0.2f);
         yield return Grab(dir, "tp_close_pose");
         a.SetView(AstronautController.ViewMode.FirstPerson); a.scriptPitch = 45;
