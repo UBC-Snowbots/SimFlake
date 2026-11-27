@@ -15,7 +15,7 @@ MonoBehaviour:
   notes: "chassis_2024 drive: maxon ECXFL42M KL A HTQ 24V + GPX42 C 26:1 (part B84441BAF7EF,
     datasheet 06.05.2026).\nMotor/gearhead values are from the datasheet. ESTIMATES:
     currentLimit 20 A (controller peak, unknown), maxWheelAcceleration 50 rad/s\xB2
-    (RoverFlake2 drive_control MAX_ACCEL_RADS), speedLoopGain."
+    (RoverFlake2 drive_control MAX_ACCEL_RADS), speedLoopGain.\nAcoustics: ESTIMATES. Pole pairs 8 and inductance 0.15 mH not checked against the datasheet; PWM 25 kHz (Phidget DCC1100 BLDC controller, which drives these on the rover: frequency not published, Phidgets' DC controllers use 25 kHz, inaudible); GPX42 26:1 = 2 planetary stages, sun teeth 12, backlash 0.8 deg (maxon's typical GPX figure); the three noise efficiencies are set so the motor sounds at typical maxon/gearhead levels (about 50 dB at 1 m cruising)."
   nominalVoltage: 24
   noLoadSpeedRpm: 8050
   noLoadCurrent: 0.363
@@ -37,3 +37,15 @@ MonoBehaviour:
   supplyVoltage: 24
   maxWheelAcceleration: 50
   speedLoopGain: 40
+  brushless: 1
+  polePairs: 8
+  commutatorSegments: 0
+  terminalInductance: 0.15
+  pwmFrequency: 25000
+  gearStages: 2
+  sunTeeth: 12
+  planets: 3
+  backlashDeg: 0.8
+  electromagneticNoise: 2e-06
+  mechanicalNoise: 1.5e-08
+  gearNoise: 5e-07

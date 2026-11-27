@@ -47,6 +47,16 @@ public class StepperMotorSpec : ScriptableObject
     [Tooltip("Damping of the drive as a fraction of critical (motor + structure).")]
     [Range(0f, 2f)] public float dampingRatio = 0.6f;
 
+    [Header("Acoustics (sound model)")]
+    [Tooltip("Driver microsteps per full step. More = smoother torque = quieter step whine (the full-step rate stays in the sound)")]
+    public int microsteps = 16;
+    [Tooltip("Acoustic efficiency of the torque ripple's power (ripple x torque x speed): the stepper's singing whine")]
+    public float stepNoise = 8e-7f;
+    [Tooltip("Acoustic efficiency of the gearbox losses (gear mesh whine)")]
+    public float gearNoise = 2e-6f;
+    [Tooltip("Planetary stages (0 = estimate from the ratio)")]
+    public int gearStages = 0;
+
     [TextArea(2, 6)] public string notes;
 
     // ---- derived (output side) ----

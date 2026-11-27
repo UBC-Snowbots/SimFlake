@@ -235,7 +235,11 @@ public class ArmController : MonoBehaviour
             drives[i].powered = Powered(i);
             drives[i].Step(v * Mathf.Deg2Rad, dt);
         }
+        Stepped?.Invoke(this);
     }
+
+    /// <summary>After the steppers stepped (every physics step). For the sound model.</summary>
+    public static event Action<ArmController> Stepped;
 
     void SetVelocity(int i, double v) { mode[i] = Mode.Velocity; velCmd[i] = v; }
 

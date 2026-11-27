@@ -32,3 +32,6 @@ MonoBehaviour:
   roughnessFine: 0.0015
   roughnessCoarse: 0.02
   disturbedDarkening: 0
+  grainSize: 0
+  rollingNoise: 3e-06
+  slipNoise: 3e-05

@@ -18,7 +18,7 @@ MonoBehaviour:
     are DERIVED from those output figures with an ASSUMED 70 % gear efficiency (stall
     2.45/(100x0.7) = 0.035 N\xB7m, kt = 0.035/5 = 7 mN\xB7m/A, R = 12 V/5 A = 2.4
     \u03A9). ESTIMATES: thermal values (none published; a generic 34 mm can), gearhead
-    limit 3 N\xB7m, controller current limit 5 A, acceleration (firmware unknown)."
+    limit 3 N\xB7m, controller current limit 5 A, acceleration (firmware unknown).\nAcoustics: PWM 1 kHz = ESP32 Arduino analogWrite default (RoverFlake2 FirmFlake Mini_Rover_Firmware_ESP32_FreeRTOS; the STM32 firmware in progress sets up 244 Hz timers): an audible whine. ESTIMATES: 5 commutator segments, 0.8 mH, 3 stages, backlash 2.5 deg, noise efficiencies (a cheap brushed gearmotor: louder brushes and gears than the maxon)."
   nominalVoltage: 12
   noLoadSpeedRpm: 9500
   noLoadCurrent: 0.45
@@ -40,3 +40,15 @@ MonoBehaviour:
   supplyVoltage: 12
   maxWheelAcceleration: 30
   speedLoopGain: 2
+  brushless: 0
+  polePairs: 1
+  commutatorSegments: 5
+  terminalInductance: 0.8
+  pwmFrequency: 1000
+  gearStages: 3
+  sunTeeth: 12
+  planets: 3
+  backlashDeg: 2.5
+  electromagneticNoise: 5e-07
+  mechanicalNoise: 8e-07
+  gearNoise: 4e-06

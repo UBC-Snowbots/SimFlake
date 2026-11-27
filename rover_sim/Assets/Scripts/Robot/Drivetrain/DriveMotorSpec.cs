@@ -68,6 +68,33 @@ public class DriveMotorSpec : ScriptableObject
              "3-4 N·m per wheel of internal fighting on flat ground, vs 1.4 P-only). With P only the rover still holds on 30 deg.")]
     public float speedLoopIntegralTime = 0f;
 
+    [Header("Acoustics (sound model, Scripts/Audio; the notes say which values are estimates)")]
+    [Tooltip("Brushless (electronically commutated, six-step from hall sensors) or brushed (commutator + brushes)")]
+    public bool brushless = true;
+    [Tooltip("Rotor magnet pole pairs. Electrical frequency = pole pairs x shaft frequency (brushless whine)")]
+    public int polePairs = 8;
+    [Tooltip("Brushed only: commutator segments. Torque ripple and brush ticks at 2 x segments per revolution")]
+    public int commutatorSegments = 5;
+    [Tooltip("mH, terminal inductance. With the PWM frequency it sets the current ripple (PWM whine)")]
+    public float terminalInductance = 0.1f;
+    [Tooltip("Hz, the controller's PWM switching frequency. Above ~20 kHz it is inaudible (most BLDC controllers); " +
+             "hobby drivers at 1-8 kHz whine loudly, most at half throttle")]
+    public float pwmFrequency = 25000f;
+    [Tooltip("Planetary stages in the gearhead (0 = estimate from the ratio, about 6:1 per stage)")]
+    public int gearStages = 0;
+    [Tooltip("Sun gear teeth per stage: gear mesh frequency = teeth x (sun - carrier) speed")]
+    public int sunTeeth = 12;
+    [Tooltip("Planets per stage: modulates the mesh whine (sidebands at planets x carrier speed)")]
+    public int planets = 3;
+    [Tooltip("deg at the output, gearhead backlash. Torque reversals knock across it")]
+    public float backlashDeg = 1f;
+    [Tooltip("Acoustic efficiency of the copper loss (I² R): sound power / loss. Magnetic forces on the stator: whine that grows with load")]
+    public float electromagneticNoise = 2e-6f;
+    [Tooltip("Acoustic efficiency of the motor's own friction loss (no-load current x kt x speed): bearings, and brushes on a brushed motor")]
+    public float mechanicalNoise = 2e-8f;
+    [Tooltip("Acoustic efficiency of the gearhead's losses (load loss from the efficiency + no-load churning): gear mesh whine")]
+    public float gearNoise = 5e-7f;
+
     // ---- derived (all at the wheel unless noted) ----
     public float NoLoadMotorSpeedRad => noLoadSpeedRpm * Mathf.PI / 30f * (supplyVoltage / Mathf.Max(nominalVoltage, 1e-3f));
     public float NoLoadWheelSpeed => NoLoadMotorSpeedRad / gearRatio;                                                  // rad/s

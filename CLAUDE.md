@@ -103,7 +103,7 @@ Scenes/        scenes (TaskWorlds/ for competition-style worlds, Tests/DriveTest
 Worlds/        per-world data: Badlands/, UrcSite/Generated/ and ChassisPlayground/Generated/ are builder output (wiped on
                rebuild), UrcSite/Source/ is the processed real-world data the URC site is built from (keep),
                <Scene>/Terrain.asset are hand-made terrains, Skies/ the sky materials
-Scripts/       Actors/ (astronaut, hotbar items, footprints), Ros/ (bridge client), Robot/ (motor/arm control; Arm/ = steppers, breakage), Soil/ (deformable ground + wheel-soil model), Sensors/,
+Scripts/       Actors/ (astronaut, hotbar items, footprints), Audio/ (sound model), Ros/ (bridge client), Robot/ (motor/arm control; Arm/ = steppers, breakage), Soil/ (deformable ground + wheel-soil model), Sensors/,
                Environment/ (sky, ArUco), Tools/ (cameras, FPS, test node, bench), Editor/ (builders, SimFlakeTools)
 Materials/, Shaders/, Resources/   ours
 ThirdParty/    Asset Store / downloaded packs, unchanged (HQ Rocks, klen, TerrainSampleAssets, ...)
@@ -333,7 +333,7 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
   Rules-related gaps (astronaut doesn't move or take commands, no LED, other missions' scenes): `claude/urc-rules.md`.
 
 ## In-game menu and cameras
-`Scripts/Tools/SimMenu.cs`: **Esc** in Play / a player opens a menu with five tabs plus ADVANCED. Tab switches to the astronaut (see Actors). CONTROLS lists every hotkey except the menu's own
+`Scripts/Tools/SimMenu.cs`: **Esc** in Play / a player opens a menu with six tabs plus ADVANCED. Tab switches to the astronaut (see Actors). CONTROLS lists every hotkey except the menu's own
 (Esc, Q/E) and greys out the ones the scene lacks; add new hotkeys to `SimMenu.Hotkeys()`. CAMERA has free/follow camera, Unity quality level, AA,
 shadows, terrain detail, frame cap and the rover cameras' ROS resolution/rate/JPEG. SOIL has quality, ruts and soil ms/step. ROVER AND WORLD swaps the rover (ROVER > MODEL), shows the arm, has an ENVIRONMENT section
 (the scene's `SkyEnvironment` time of day and weather, no hotkeys on purpose) and loads another scene of the build. ROS (`Tools/SimMenuRos.cs`)
@@ -343,6 +343,7 @@ and each node's last output lines. Commands that need a terminal (teleop_twist_k
 (~20 Hz: `coalesce_interval` 50 ms + `autorepeat_rate` 20): joy_linux's default publishes on every stick event (~1 kHz), the chain
 triples it, rosbridge falls behind and the rover replays old commands ("phantom" driving; claude/rosbridge-camera-starvation.md, "Joysticks").
 `MotorController` only subscribes to the current DRIVE INPUT's topics, and `Ros` unsubscribes on rosbridge when a topic's last local subscriber goes.
+AUDIO (`Tools/SimMenuAudio.cs`) has master volume, mute and a volume per part of the sound model (see Sound model).
   Before loading a scene it calls `RosConnection.ResetForSceneChange()`: subscriptions and camera sockets belong to the old scene's
   objects, but the connection is `DontDestroyOnLoad`. rosbridge stays up. Scenes load by build index, so list them in the build.
 - Rover swap (`Scripts/Robot/RoverCatalog.cs`): the list is `Resources/RoverCatalog.asset` (label + prefab; being in Resources puts
@@ -659,6 +660,53 @@ physics + breakage strengths and the chassis_2024 mount). Tests: `tools/arm_test
   `/arm/moteus_feedback`; arm vs its own rover's body is not a break cause tested yet. `MotorController` finds wheels with a global
   `GameObject.Find` (two chassis_2024 in one frame pick up each other's wheels; RoverSwap deactivates the old one first).
 
+## Sound model (all synthesised from the physics)
+Code `Scripts/Audio/`, no audio assets. Not in `-batchmode` (benches unaffected) and not with `--no-audio`. Volumes: Esc > AUDIO (runtime only).
+- **Engine:** `ProcSynth`: sine partials (`Tone`), band-passed noise (`Band`), banks of decaying resonances hit by impulses (`Ring`:
+  Poisson grains, a pulse train, single hits). Targets are physical (Hz, Pa at 1 m), set by the main thread every physics step, interpolated
+  over each audio buffer. Each source is a `SoundEmitter` (AudioSource looping a clip of 1.0, Unity spatialises it, `OnAudioFilterRead`
+  multiplies in the synth: so Unity's 1/r rolloff from `minDistance` 1 m makes the levels physical). `SimAudio.FullScalePa` (0.4 Pa = 86 dB)
+  is digital full scale. Pitch follows the simulation speed (time scale, a sim that can't keep up). If a scene has no AudioListener, one is
+  added to the main camera.
+- **Levels = acoustic efficiency x a power the physics already has** (sound power -> Pa at 1 m). Efficiencies are fields on the spec assets
+  (Acoustics headers; **all estimates**, set so levels land in the range of real machines, nothing measured on our rovers):
+  | Part (menu) | Source and pitch | Power it comes from |
+  |---|---|---|
+  | DRIVE MOTORS | BLDC six-step: 6 and 12 x electrical frequency (pole pairs x shaft); brushed: 2 x segments x shaft + brush ticks; PWM tone (+2x, 3x) if < 20 kHz; bearing hiss | `electromagneticNoise` x I²R; PWM: L/R current ripple at the duty cycle; `mechanicalNoise` x friction loss (I0 kt w) |
+  | GEARHEADS | per planetary stage: sun teeth x relative speed, 2x/3x, planet-pass sidebands; knock when the torque reverses (only while turning) | `gearNoise` x (load loss from the efficiency + churning); knock = torque x `backlashDeg` |
+  | TYRES ON GROUND | grain clicks at the rate the tread crosses grains of `grainSize` (1-cycle clicks: crunch, not tones), sand hiss, lug slap at lugs x wheel speed on rock | `rollingNoise` x rolling loss |
+  | SLIP AND SCRUB | scrub noise, stick-slip squeal on rock (slide 1-60 cm/s, good grip), soil shear grains | `slipNoise` x slip loss |
+  | IMPACTS AND RATTLE | wheel/hub thump; frame hits; suspension at its stops; loose parts rattling above 0.8 g | ½ m Δv² of the hub (> 6 g over 10 ms); J²/2m of a body collision; ½ I Δw² at a joint limit |
+  | ARM STEPPERS | full-step rate (and harmonics, a quarter of it), gear mesh, a knock per lost pole (stall = buzz), crash when a link breaks | `stepNoise` x ripple x torque x speed (ripple from `microsteps`); pole slip = 2 T / rotor teeth |
+  | FOOTSTEPS | heel strike, crunch/hiss of the ground under the boot (`Footprints.Planted`) | ½ m v² of the heel (0.4 m/s walking, landing speed); print work x `rollingNoise` |
+- **Rolling vs slip loss on soil** come from the soil model's energy balance: the ground absorbs D = -(F.v + T.w) (whole force, hub velocity
+  over 4 steps, axle torque); with net traction F = H - R and slip speed vs, D = H vs + R v + side scrub gives the rolling resistance R
+  (`WheelSound.RollingResistanceN`; mini rover: sand and bentonite ~0.12 x load, slickrock ~0). On PhysX contacts: rolling-resistance torque x
+  speed and traction x slip speed + friction x side speed. Don't project the soil force onto the contact plane: its backward tilt is R.
+- **Real hardware it is based on:** mini rover PWM = 1 kHz (ESP32 Arduino `analogWrite` in RoverFlake2's `Mini_Rover_Firmware_ESP32_FreeRTOS`):
+  an audible whine, even parked (the speed loop holds a little current). chassis_2024's Phidget DCC1100 BLDC controllers: PWM not published,
+  25 kHz assumed (inaudible). Pole pairs, inductances, stages, teeth, backlash: estimates (asset notes say so).
+- **Measured** (`--audio-record`, microphone 3 m beside the rover, dB SPL): chassis_2024 on CustomDirt 59 at 0.5 m/s, 64 at 1.5 m/s, 69 in a
+  point turn (scrub); URC site 58 / 63 at 0.5 / 1 m/s; mini rover 56-61 at 0.26 m/s, motors + gearheads dominate (cheap brushed gearmotors), tyres
+  slickrock 33 < sand 43 < hardpack 46 < bentonite 51 < gravel 52-57. Footsteps 55-66 at the head. Spectra match the physics: chassis_2024 at
+  3049 rpm has its stage-1 mesh at 501 Hz (12 x 50.8 Hz x (1 - 1/5.1) = 490), mini rover commutator ripple 1345 Hz (10 x 131), lugs 31.5 Hz.
+  Synth cost ~7 ms per second of audio per wheel (Mono), on the audio thread.
+- **Why it is built this way (measured, don't undo):** impacts are not taken from load jumps (rigid PhysX contacts move ±50 % of the load
+  between wheels every step) nor from the hub's step-to-step acceleration (soil contacts buzz at 100 Hz with 4-15 g on the URC site; 1167
+  false hits in 6 s): velocities over 2 steps (10 ms, what a tyre smooths) and > 6 g. Backlash knocks use the torque smoothed over 40 ms and
+  only while the drive turns (holding still, the P loop dithers the torque sign). Grain arrivals are timed in mean gaps (a fixed-time schedule
+  fired huge clicks when the rate dropped) and at least 30/s. Six identical wheels landing together added up in phase: modes are detuned per wheel.
+- **Tools:** `<player> -batchmode -nographics --audio-record <dir> [--audio-scene SoilYard] [--audio-record-at x,z --audio-record-heading 0]
+  [--audio-record-speeds 0.3,0.6] [--audio-mic-distance 3] [--audio-trace]` drives the scene's rover (settle, slow, stop, point turn, fast, brake,
+  reverse) or the arm's axes (+ a gripper stall), renders every source offline in sim time: `mix.wav`, `stem_<part>.wav`, `segments.csv`
+  (physics + dB per part), `trace.csv` (wheel 0 per step), log lines `[AudioRecorder]`. `--audio-capture <dir>` does the same drive through
+  Unity's real audio (windowed; checks spatialisation: within 3 dB of offline = Unity's centre pan law). `--audio-listen <dir>` records the
+  listener during any run (e.g. `--actor-shots`). Windowed runs make sound: route them to a null sink
+  (`pactl load-module module-null-sink sink_name=x`, run with `PULSE_SINK=x`, unload after).
+- **Not done:** the astronaut's breathing, the command device's beep, wind/ambience (no wind model), Doppler, air absorption, reflections
+  (open desert anyway), rocks hit by tyres use the generic wheel thump. Efficiencies are not calibrated against recordings of our rovers: record
+  the real one at 3 m on a phone (same drive as `--audio-record`), compare dB per segment and spectra, then tune the Acoustics fields.
+
 ## Importing URDFs
 Package `com.unity.robotics.urdf-importer` v0.5.2 (git URL in `Packages/manifest.json`, downloads automatically).
 Copy the ROS description package into `Assets/Robots/Descriptions/`, right-click the `.urdf` and choose **Import Robot from Selected URDF
@@ -679,6 +727,7 @@ $U -batchmode -nographics -projectPath rover_sim -executeMethod SimFlake.EditorT
 python3 tools/sim_check.py --drive          # topic rates + drives the rover (cmd_vel at 20 Hz) and checks odom/GPS/IMU agree
                                              # (player needs --drive-input cmdvel, or --ros-run "ros2 run drive_control wheel_speed_node")
 tools/drive_bench.sh                         # drivetrain test bench (no ROS), see Drive physics and Soil model
+/tmp/simbuild/rover_sim.x86_64 -batchmode -nographics --audio-record <dir>   # sound model: wavs + dB per part (see Sound model)
 /tmp/simbuild/rover_sim.x86_64 -batchmode --play-shots <dir> [--play-shots-drive 1.0] [--play-shots-seconds 12] \
    [--play-shots-at x,z] [--play-shots-heading 135]   # any scene in Play (needs graphics): the rover drives straight, the log
                                              # gets speed made good + ride roughness, <dir> gets pictures (Tools/PlayShots.cs):

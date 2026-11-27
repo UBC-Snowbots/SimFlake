@@ -23,3 +23,6 @@ MonoBehaviour:
   frictionAngle: 28
   shearModulus: 0.0254
   deformable: 0
+  grainSize: 0
+  rollingNoise: 4e-06
+  slipNoise: 3e-05

@@ -65,6 +65,17 @@ public class GroundSpec : ScriptableObject
     [Tooltip("0..1. How much darker freshly disturbed soil looks (broken crust, turned-over soil).")]
     [Range(0, 1)] public float disturbedDarkening = 0.25f;
 
+    [Header("Acoustics (sound model)")]
+    [Tooltip("m, typical size of the loose particles the tread rolls over and crunches (sand 0.0003, crust fragments 0.003, " +
+             "gravel 0.01, talus 0.04). 0 = solid surface (rock, asphalt): tread and texture noise only.")]
+    public float grainSize = 0.004f;
+    [Tooltip("Acoustic efficiency of rolling: sound power / power lost rolling over this ground (compaction, rolling " +
+             "resistance). Gravel crunches (high), sand is soft (low).")]
+    public float rollingNoise = 5e-6f;
+    [Tooltip("Acoustic efficiency of sliding: sound power / friction power of a slipping or scrubbing tyre (skid-steer turns). " +
+             "Rubber on rock squeals and scrapes (high), on soil it shears grains (lower).")]
+    public float slipNoise = 1e-5f;
+
     // ---- derived, SI ----
     /// <summary>Pa per m^n for a contact of width b (m).</summary>
     public float Stiffness(float b) => (kc / Mathf.Max(b, 0.01f) + kphi) * 1000f;

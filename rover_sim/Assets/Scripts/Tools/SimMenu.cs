@@ -7,7 +7,8 @@ using UnityEngine.SceneManagement;
 /// In-game menu ("field PDA"), Esc in Play mode or a player build. Tabs: CONTROLS (every hotkey, greyed out when the
 /// scene doesn't have that feature), CAMERA (free / follow camera, view graphics quality, rover sensor camera resolution),
 /// SOIL (soil model quality, ruts), ROVER AND WORLD (swap the rover for another kind, arm, environment: time of day and weather,
-/// load another scene of the build), ROS (drive input, start/stop ROS nodes: SimMenuRos.cs). V toggles the follow camera without opening the menu.
+/// load another scene of the build), ROS (drive input, start/stop ROS nodes: SimMenuRos.cs), AUDIO (volume of each part
+/// of the sound model: SimMenuAudio.cs). V toggles the follow camera without opening the menu.
 ///
 /// Nothing to add to scenes: it creates itself after the first scene loads (not in -batchmode, so benches, PlayShots
 /// and the soil demo are unaffected). Settings are runtime only; in the editor, graphics quality settings are put back
@@ -148,7 +149,7 @@ public partial class SimMenu : MonoBehaviour
     // ---------------------------------------------------------------- state
     bool open;
     int tab;
-    static readonly string[] Tabs = { "CONTROLS", "CAMERA", "SOIL", "ROVER AND WORLD", "ROS" };
+    static readonly string[] Tabs = { "CONTROLS", "CAMERA", "SOIL", "ROVER AND WORLD", "ROS", "AUDIO" };
     Vector2 scroll;
     string toast; float toastUntil;
 
@@ -777,7 +778,7 @@ public partial class SimMenu : MonoBehaviour
         float tabX = x0;
         for (int i = 0; i < Tabs.Length; i++)
         {
-            float tabW = Mathf.Max(140, sTabOff.CalcSize(new GUIContent(Tabs[i])).x + 28);
+            float tabW = Mathf.Max(112, sTabOff.CalcSize(new GUIContent(Tabs[i])).x + 28);
             if (GUI.Button(new Rect(tabX, tabY, tabW, 32), Tabs[i], i == tab ? sTabOn : sTabOff)) { tab = i; scroll = Vector2.zero; }
             tabX += tabW + 6;
         }
@@ -795,6 +796,7 @@ public partial class SimMenu : MonoBehaviour
             case 2: DrawSoil(); break;
             case 3: DrawWorld(); break;
             case 4: DrawRos(); break;
+            case 5: DrawAudio(); break;
         }
         GUILayout.EndScrollView();
         GUILayout.EndArea();

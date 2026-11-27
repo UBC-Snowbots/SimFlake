@@ -31,6 +31,12 @@ public class Footprints : MonoBehaviour
     float landBoostUntil;
     readonly SoilField.Patch patch = new SoilField.Patch();
 
+    float landSpeed;
+
+    /// <summary>A foot came down: sole centre, load (N), print depth (m, 0 = no print), heel speed (m/s: 0.4 walking, the
+    /// landing speed after a jump). For the sound model.</summary>
+    public static event System.Action<Footprints, Vector3, float, float, float> Planted;
+
     public int PrintCount { get; private set; }
     public float LastDepth { get; private set; }
 
@@ -42,7 +48,7 @@ public class Footprints : MonoBehaviour
             if (t.name == "Foot.L") footL = t; else if (t.name == "Foot.R") footR = t;
             else if (t.name == "Foot.L_end") toeL = t; else if (t.name == "Foot.R_end") toeR = t;
         }
-        if (body != null) body.Landed += v => { if (v > 1f) landBoostUntil = Time.time + 0.15f; };
+        if (body != null) body.Landed += v => { if (v > 1f) { landBoostUntil = Time.time + 0.15f; landSpeed = v; } };
     }
 
     void LateUpdate()
@@ -70,6 +76,7 @@ public class Footprints : MonoBehaviour
             Vector3 c = p + fwd * (bootLength * 0.5f - 0.1f);
             float pressure = body.mass * 9.81f * load / (bootLength * bootWidth * 0.85f);
             float depth = Stamp(c, fwd, pressure);
+            Planted?.Invoke(this, c, body.mass * 9.81f * load, Mathf.Max(depth, 0), Time.time < landBoostUntil ? landSpeed : 0.4f);
             if (depth >= 0) { PrintCount++; LastDepth = depth; if (logPrints) Debug.Log($"[Footprints] {(i == 0 ? "L" : "R")} {depth * 1000:0.0} mm at {c:F2} ({pressure / 1000:0} kPa)"); }
             lastPrint[i] = p;
         }

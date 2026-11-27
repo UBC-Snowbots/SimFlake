@@ -25,25 +25,17 @@ Pick the astronaut's look before playing, and keep it between runs.
     `ThirdParty/Quaternius/UltimateModularMen/LICENSE.txt`). Check first whether their skeletons match the men's 62 bones
     (bone names and order); if not, a part needs its own skeleton or retargeting, and the IK bone names may differ.
 
-## Sound
+## Sound (the rest)
 
-There is no sound yet (no AudioSources; cameras have AudioListeners). Wanted: realistic tyres, motors, etc.
+The sound model is done for the rover, arm and footsteps (CLAUDE.md, "Sound model"). Still wanted:
 
-- **Rover:** per wheel the drivetrain already knows what a sound model needs: `DriveWheel` motor speed and current, torque,
-  slip ratio/angle, normal load, the ground's `GroundSpec` (sand vs rock), and on soil the sinkage. Ideas:
-  - Motor + gearhead whine: pitch from motor rpm (`DriveMotorSpec`, chassis_2024's maxon spins ~10k rpm), volume from current;
-    procedural (a few harmonics through `OnAudioFilterRead`) avoids assets and follows rpm exactly.
-  - Tyre noise: a crunch/gravel loop per `GroundSpec` scaled by speed and load, a scrub layer from slip (skid-steer turns
-    are loud on rock), stones popping (`StoneField` loose stones being hit).
-  - Arm: stepper whine per `StepperDrive` (step rate = pitch; lost steps = a buzz/knock).
-  - Suspension knocks from `RockerDifferential` / bogie limit hits.
-- **Astronaut:** footsteps from `Footprints` plant events (sand crunch vs hardpack scuff by `GroundSpec`), breathing inside
-  the helmet in first person, the device's beep. The URC suit needs a microphone the C2 can monitor (rule 1.e.iv), and
-  voice commands are worth 10 points (1.e.vi): a sound pipeline would be the base for both.
-- **Assets:** only CC0 / clearly licensed (freesound.org filtered to CC0, Sonniss GDC bundles have a royalty-free licence),
-  committed under `Assets/ThirdParty/` with a licence file. Keep the total small.
-- **Mind:** headless benches and `-batchmode` runs must not care; the time scale changes (ADVANCED > PHYSICS) should bend
-  the pitch or mute; several rovers or astronauts = 3D sound with sensible rolloff.
+- **Astronaut:** breathing inside the helmet in first person, the command device's beep. The URC suit needs a microphone the C2 can
+  monitor (rule 1.e.iv), and voice commands are worth 10 points (1.e.vi): a capture pipeline (`ListenerCapture` in
+  `Tools/AudioRecorder.cs` already records the listener) would be the base for both.
+- **Calibration:** record the real rovers at 3 m (phone, the same drive as `--audio-record`: idle, slow, stop, point turn, fast, brake,
+  reverse) and tune the Acoustics fields on the motor, ground and stepper specs to match dB per segment and the spectra.
+- **Ambience:** wind (would need a wind model; SkyEnvironment's weather could drive it), distant sounds at the C2.
+- If assets are ever added: only CC0 / clearly licensed, under `Assets/ThirdParty/` with a licence file. Keep the total small.
 
 ## Astronaut lie-down pose
 
