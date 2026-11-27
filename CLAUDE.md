@@ -407,11 +407,16 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
 - **Suit camera** (rule 1.e.iv): `RGBCameraCapture` on a child camera; mount Helmet (turns with the look) / Chest / Shoulder (M), P shows
   it in a corner (rendered from the same camera).
 - **Hotbar** (`ActorHotbar`, 1-9 / scroll, LMB / RMB): items are `ActorItem` components on children of `Items`, in slot order. Each item
-  builds its own world model (seen by the rover's cameras, posed every frame from the body's hand) and view model (held by the
-  first-person gloves) in code. `CommandDeviceItem`: RMB picks FOLLOW/STAY/FETCH/COME/GIVE, LMB sends (`CommandDeviceItem.Sent` event + toast;
-  not on ROS yet). `SignItem`: LMB raises/lowers a 42 cm board with a 30 cm ArUco 4x4_50 tag (RMB next id, textures from `Resources/Textures/Aruco`).
-- **`FirstPersonHands`:** procedural hands in the body's skin / sleeve materials (jointed fingers, curl to grip, thumb presses the device button), bob with the walk phase, lag
-  the mouse, dip on landing and while switching items. Drawn only by the view camera.
+  builds its model in code and says where the body's hands go (`ArmTargets`: wrist position, finger and thumb direction, grip, IK or
+  fingers only); `PoseWorld` puts the model in the hand. `CommandDeviceItem`: held out in the right fist in front of the chest, following
+  the look (look up = arm up), RMB picks FOLLOW/STAY/FETCH/COME/GIVE, LMB sends with a little jab (`CommandDeviceItem.Sent` event + toast;
+  not on ROS yet). `SignItem`: carried by the handle; LMB raises a 42 cm board with a 30 cm ArUco 4x4_50 tag in front of the chest, both
+  hands on its edges (RMB next id, textures from `Resources/Textures/Aruco`).
+- **True first person (no separate hands):** the camera rides in the body's own head (`Look` follows the head bone, smoothed), and the
+  items move the body's real arms by two-bone IK, turn the wrists and close the fingers (`AimHand`, `Curl`: about the hand's own flexion
+  axis, so it works whatever the bone axes are). So the player and every other camera (the rover's) see the same arms: the rover can tell
+  whether the hands are up. Only the view camera leaves out what is around the eyes (`CharacterLook.HeadObjects`: head, fishbowl,
+  hose, shoulder straps; the camera taped on the helmet), keeping their shadows. Switching items drops the arm and brings it back.
 - **`Footprints`:** each foot that comes down presses a boot print (31 x 12 cm, tread lugs, rim) into the soil grid with the soil's own
   Bekker numbers (100 kg, 1.2 g walking, 2.2 g landing): 34 mm walking / 59 mm landing in wash sand, none on hardpack (its crust carries it).
   Wheels feel the prints. Needs a `SoilWorld` with ruts on; while an astronaut is controlled the `SoilRenderer` window follows it.

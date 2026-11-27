@@ -37,6 +37,10 @@ public class CharacterLook : MonoBehaviour
     public Material SleeveMaterial { get; private set; }
     public Material HandMaterial { get; private set; }
 
+    /// <summary>What sits right around the eyes (head, helmet, hose, the shoulder straps): first person leaves these out
+    /// of the player's own view (they would fill the screen); every other camera sees them.</summary>
+    public readonly List<GameObject> HeadObjects = new List<GameObject>();
+
     [SerializeField, HideInInspector] List<GameObject> built = new List<GameObject>();
     Dictionary<string, Transform> bones;
 
@@ -48,6 +52,7 @@ public class CharacterLook : MonoBehaviour
         if (skeleton == null) { var a = GetComponentInChildren<Animator>(); skeleton = a != null ? a.transform : transform; }
         foreach (var g in built) if (g != null) DestroyObj(g);
         built.Clear();
+        HeadObjects.Clear();
         bones = new Dictionary<string, Transform>();
         foreach (var t in skeleton.GetComponentsInChildren<Transform>(true)) if (!bones.ContainsKey(t.name)) bones[t.name] = t;
         // the model's own meshes stand down, the chosen parts take over
@@ -88,6 +93,7 @@ public class CharacterLook : MonoBehaviour
         smr.rootBone = root;
         smr.updateWhenOffscreen = true;
         built.Add(go);
+        if (slot == CharacterParts.Slot.Head) HeadObjects.Add(go);
         return p;
     }
 
@@ -127,6 +133,7 @@ public class CharacterLook : MonoBehaviour
             Prim(PrimitiveType.Cylinder, holder, "collar", c - up * 0.2f, rot, new Vector3(0.3f, 0.025f, 0.3f), tape);
             Prim(PrimitiveType.Cube, holder, "tape", c - up * 0.17f + fwd * 0.13f, rot * Quaternion.Euler(-35, 0, 0), new Vector3(0.12f, 0.05f, 0.004f), tape);
             built.Add(holder.gameObject);
+            HeadObjects.Add(holder.gameObject);
         }
         if (boxBackpack && chest != null)
         {
@@ -140,11 +147,11 @@ public class CharacterLook : MonoBehaviour
             {
                 // over the shoulder and down the front
                 Vector3 top = c + up * 0.22f + right * s * 0.13f + fwd * 0.12f, front = chest.position + up * -0.05f + right * s * 0.13f + fwd * 0.15f;
-                Prim(PrimitiveType.Cube, holder, "strap top", top + fwd * 0.07f + up * 0.02f, rot * Quaternion.Euler(-12, 0, 0), new Vector3(0.06f, 0.01f, 0.22f), tape);
-                Prim(PrimitiveType.Cube, holder, "strap front", front, rot * Quaternion.Euler(8, 0, 0), new Vector3(0.06f, 0.36f, 0.01f), tape);
+                HeadObjects.Add(Prim(PrimitiveType.Cube, holder, "strap top", top + fwd * 0.07f + up * 0.02f, rot * Quaternion.Euler(-12, 0, 0), new Vector3(0.06f, 0.01f, 0.22f), tape));
+                HeadObjects.Add(Prim(PrimitiveType.Cube, holder, "strap front", front, rot * Quaternion.Euler(8, 0, 0), new Vector3(0.06f, 0.36f, 0.01f), tape));
             }
             Vector3 h0 = c + up * 0.2f + right * 0.12f - fwd * 0.05f, h1 = (headB != null ? headB.position : c + up * 0.5f) + right * 0.12f - fwd * 0.08f;
-            Prim(PrimitiveType.Cylinder, holder, "hose", (h0 + h1) / 2, Quaternion.FromToRotation(Vector3.up, h1 - h0), new Vector3(0.035f, (h1 - h0).magnitude / 2, 0.035f), gadget);
+            HeadObjects.Add(Prim(PrimitiveType.Cylinder, holder, "hose", (h0 + h1) / 2, Quaternion.FromToRotation(Vector3.up, h1 - h0), new Vector3(0.035f, (h1 - h0).magnitude / 2, 0.035f), gadget));
             built.Add(holder.gameObject);
         }
         var ctl = GetComponent<AstronautController>();

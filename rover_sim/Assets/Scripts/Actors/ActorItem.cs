@@ -4,9 +4,9 @@ using UnityEngine;
 /// One hotbar item an actor carries (<see cref="ActorHotbar"/>). Items are components on children of the actor, in
 /// hotbar order (sibling order). To add an item: subclass this, put it on a new child of the actor prefab.
 ///
-/// An item has two looks, both built in code so items need no art assets:
-///   world model   what other cameras (the rover's) see: placed every frame relative to the body (<see cref="PoseWorld"/>)
-///   view model    what the player sees in first person, held by the procedural hands (<see cref="BuildViewModel"/>)
+/// The item's model is built in code (no art assets) and held in the body's hands: <see cref="ArmTargets"/> says where
+/// the hands go (the body's arms follow by IK), <see cref="PoseWorld"/> places the model in the hand. There is no separate
+/// first-person model: the player sees the same body and item the rover's cameras see.
 /// </summary>
 public abstract class ActorItem : MonoBehaviour
 {
@@ -26,28 +26,26 @@ public abstract class ActorItem : MonoBehaviour
     /// <summary>Right mouse button pressed.</summary>
     public virtual void Secondary() { }
 
-    /// <summary>True while the item wants both arms up in front of the chest (a raised sign).</summary>
-    public virtual bool RaisedInFront => false;
-    /// <summary>World position + rotation of the item, given the body. Called after the animation each frame.</summary>
-    public abstract void PoseWorld(AstronautController body, Transform rightHand, Transform leftHand);
-    /// <summary>Build the first-person model under <paramref name="grip"/> (the right glove's grip point).</summary>
-    public abstract GameObject BuildViewModel(Transform grip);
-    /// <summary>Where the first-person right hand should be (camera space) and how far its fingers close (0..1).</summary>
-    public virtual void ViewPose(out Vector3 rightHand, out Vector3 leftHand, out float grip, out bool leftHolds)
+    /// <summary>Where one of the body's hands should go while the item is held. The body's own arms do it (inverse
+    /// kinematics), so the player in first person and every other camera (the rover's) see the same pose.</summary>
+    public struct HandTarget
     {
-        rightHand = new Vector3(0.22f, -0.24f, 0.45f); leftHand = new Vector3(-0.25f, -0.27f, 0.45f); grip = 0.9f; leftHolds = false;
+        public bool active;        // this hand does something for the item
+        public bool ik;            // move the arm (else only close the fingers, the arm keeps its animation)
+        public Vector3 position;   // wrist, world
+        public Vector3 fingers;    // direction the fingers point, world
+        public Vector3 thumb;      // direction the thumb points, world
+        public float grip;         // 0 open .. 1 fist
     }
+
+    /// <summary>Fill in what the hands should do this frame (called after the body's animation, before
+    /// <see cref="PoseWorld"/>). Default: nothing, the arms swing with the walk.</summary>
+    public virtual void ArmTargets(AstronautController body, ref HandTarget right, ref HandTarget left) { }
+
+    /// <summary>Place the item in the world (it is held by the body's hand: use <see cref="AstronautController.HandFrame"/>).</summary>
+    public abstract void PoseWorld(AstronautController body);
 
     protected GameObject worldModel;
-
-    Renderer[] worldRenderers;
-    /// <summary>Show / hide the world model for the camera about to render (the first-person view uses the view model).</summary>
-    public void SetWorldVisible(bool v)
-    {
-        if (worldModel == null) return;
-        if (worldRenderers == null) worldRenderers = worldModel.GetComponentsInChildren<Renderer>(true);
-        foreach (var r in worldRenderers) if (r != null) r.forceRenderingOff = !v;
-    }
 
     internal void SetSelected(bool s)
     {

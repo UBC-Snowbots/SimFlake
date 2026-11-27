@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
@@ -100,10 +101,16 @@ public class AstronautController : Actor
     Leg legL, legR;
     Arm armL, armR;
     Renderer[] bodyRenderers;
-    FirstPersonHands hands;
 
     class Leg { public Transform upper, lower, end, foot, toe; public float offset; public Vector3 animFoot; }
-    class Arm { public Transform upper, lower, wrist, finger; }
+    class Arm
+    {
+        public Transform upper, lower, wrist, finger, thumb;
+        public Transform[][] fingers;   // index, middle, ring, pinky: segments 2..4
+        public Transform[] thumbs;      // thumb segments 2..3
+        public float weight;
+        public ActorItem.HandTarget last;
+    }
 
     float savedNear; Transform cameraHome;
     RenderTexture pipRT;
@@ -163,8 +170,13 @@ public class AstronautController : Actor
         bodyBone = B("Body"); neck = B("Neck"); head = B("Head"); chest = B("Chest");
         legL = new Leg { upper = B("UpperLeg.L"), lower = B("LowerLeg.L"), end = B("LowerLeg.L_end"), foot = B("Foot.L"), toe = B("Foot.L_end") };
         legR = new Leg { upper = B("UpperLeg.R"), lower = B("LowerLeg.R"), end = B("LowerLeg.R_end"), foot = B("Foot.R"), toe = B("Foot.R_end") };
-        armL = new Arm { upper = B("UpperArm.L"), lower = B("LowerArm.L"), wrist = B("Wrist.L"), finger = B("Middle2.L") };
-        armR = new Arm { upper = B("UpperArm.R"), lower = B("LowerArm.R"), wrist = B("Wrist.R"), finger = B("Middle2.R") };
+        Arm MakeArm(string s) => new Arm
+        {
+            upper = B("UpperArm." + s), lower = B("LowerArm." + s), wrist = B("Wrist." + s), finger = B("Middle2." + s), thumb = B("Thumb2." + s),
+            fingers = new[] { "Index", "Middle", "Ring", "Pinky" }.Select(f => new[] { B($"{f}2.{s}"), B($"{f}3.{s}"), B($"{f}4.{s}"), B($"{f}4.{s}_end") }).ToArray(),
+            thumbs = new[] { B("Thumb2." + s), B("Thumb3." + s), B($"Thumb3.{s}_end") },
+        };
+        armL = MakeArm("L"); armR = MakeArm("R");
         CollectBodyRenderers();
         if (TryGetComponent(out CharacterLook look)) look.Changed += CollectBodyRenderers;
         if (bodyBone == null || legL.upper == null || legL.end == null) Debug.LogWarning($"[{name}] astronaut rig bones not found: IK off");
@@ -180,6 +192,11 @@ public class AstronautController : Actor
             list.Add(r); modes.Add(r.shadowCastingMode == ShadowCastingMode.ShadowsOnly ? ShadowCastingMode.On : r.shadowCastingMode);
         }
         bodyRenderers = list.ToArray(); bodyShadowModes = list.Count > 0 ? modes.ToArray() : new ShadowCastingMode[0];
+        headRenderers.Clear(); suitCamRenderers.Clear();
+        if (TryGetComponent(out CharacterLook look))
+            foreach (var g in look.HeadObjects) if (g != null) foreach (var r in g.GetComponentsInChildren<Renderer>(true)) headRenderers.Add(r);
+        if (head != null) foreach (var r in GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (r.name.Contains("Head")) headRenderers.Add(r);
+        if (suitCamera != null) foreach (var r in suitCamera.GetComponentsInChildren<Renderer>(true)) suitCamRenderers.Add(r);
     }
     ShadowCastingMode[] bodyShadowModes = new ShadowCastingMode[0];
 
@@ -214,13 +231,6 @@ public class AstronautController : Actor
         if (cam.transform.parent != null) cam.transform.SetParent(null, true);
         cam.nearClipPlane = view == ViewMode.FirstPerson ? firstPersonNearClip : 0.1f;
         yaw = transform.eulerAngles.y;
-        if (hands == null)
-        {
-            hands = new GameObject("First Person Hands").AddComponent<FirstPersonHands>();
-            hands.Init(this);
-        }
-        hands.Attach(cam.transform);
-        hands.gameObject.SetActive(view == ViewMode.FirstPerson);
         var soil = FindObjectOfType<SoilRenderer>();
         if (soil != null) { soilTargetBefore = soil.target; soil.target = transform; }
     }
@@ -233,7 +243,6 @@ public class AstronautController : Actor
             View.nearClipPlane = savedNear > 0 ? savedNear : 0.3f;
             if (cameraHome != null) View.transform.SetParent(cameraHome, true);
         }
-        if (hands != null) hands.gameObject.SetActive(false);
         var soil = FindObjectOfType<SoilRenderer>();
         if (soil != null && soil.target == transform) soil.target = soilTargetBefore;
         planarVel = Vector3.zero;
@@ -243,7 +252,6 @@ public class AstronautController : Actor
     {
         view = m;
         if (View != null) View.nearClipPlane = m == ViewMode.FirstPerson ? firstPersonNearClip : 0.1f;
-        if (hands != null) hands.gameObject.SetActive(IsControlled && m == ViewMode.FirstPerson);
     }
 
     public void SetSuitCameraMount(SuitCameraMount m) { suitCameraMount = m; PlaceSuitCamera(); }
@@ -310,8 +318,7 @@ public class AstronautController : Actor
         Crouch = Mathf.MoveTowards(Crouch, targetCrouch, Time.deltaTime * 4f);
         float h = Mathf.Lerp(standHeight, crouchHeight, Crouch);
         cc.height = h; cc.center = new Vector3(0, h / 2 + cc.skinWidth, 0);
-        Look.localPosition = new Vector3(0, Mathf.Lerp(eyeHeight, crouchEyeHeight, Crouch), Mathf.Lerp(0.1f, 0.2f, Crouch));
-        Look.localRotation = Quaternion.Euler(pitch, 0, 0);
+        Look.localRotation = Quaternion.Euler(pitch, 0, 0);   // position: follows the head, LateUpdate
 
         // horizontal velocity
         float speed = Crouch > 0.5f ? crouchSpeed : runKey ? runSpeed : walkSpeed;
@@ -423,18 +430,6 @@ public class AstronautController : Actor
             }
         }
 
-        var item = Hotbar != null ? Hotbar.Current : null;
-        if (item != null && item.RaisedInFront && armR.upper != null)
-        {
-            Vector3 c = transform.position + Vector3.up * (1.28f - Crouch * crouchHipDrop) + transform.forward * 0.42f;
-            foreach (var (arm, side) in new[] { (armR, 1f), (armL, -1f) })
-            {
-                Vector3 tgt = c + transform.right * side * 0.2f - transform.forward * 0.04f;
-                Vector3 pole = arm.lower.position - up_() * 0.3f + transform.right * side * 0.3f - transform.forward * 0.2f;
-                TwoBoneIK(arm.upper, arm.lower, arm.wrist, tgt, pole);
-            }
-        }
-
         // head and neck share the pitch (others see where the astronaut looks)
         if (neck != null && head != null)
         {
@@ -442,15 +437,105 @@ public class AstronautController : Actor
             neck.rotation = q * neck.rotation;
             head.rotation = q * head.rotation;
         }
+        FollowHead();
 
-        if (item != null) item.PoseWorld(this, armR.wrist, armL.wrist);
-        if (logArms && item != null && item.RaisedInFront && armR.wrist != null)
+        // the item's hands: the body's own arms (everyone, the rover included, sees what the player sees)
+        var item = Hotbar != null ? Hotbar.Current : null;
+        var rt = new ActorItem.HandTarget(); var lt = new ActorItem.HandTarget();
+        if (item != null) item.ArmTargets(this, ref rt, ref lt);
+        float sinceSwitch = Hotbar != null ? Time.time - Hotbar.SwitchedAt : 10f;
+        float dip = sinceSwitch < 0.4f ? Mathf.Sin(sinceSwitch / 0.4f * Mathf.PI) : 0f;   // hand drops while switching
+        ApplyArm(armR, 1f, rt, dip);
+        ApplyArm(armL, -1f, lt, dip);
+
+        if (item != null) item.PoseWorld(this);
+        if (logArms && armR.finger != null)
+        {
+            Vector3 f = (armR.finger.position - armR.wrist.position).normalized, th = (armR.thumb.position - armR.wrist.position).normalized;
+            Vector3 tip = armR.fingers[1][3].position - armR.fingers[1][0].position;
+            UnityEngine.Debug.Log($"[Astronaut] right hand: fingers {f:F2} thumb {th:F2} cross(f,th) {Vector3.Cross(f, th).normalized:F2} middle 2->tip {tip:F3} (|{tip.magnitude:F3}|), " +
+                                  $"tip along fingers {Vector3.Dot(tip, f):F3}, look fwd {Look.forward:F2}");
+        }
+        if (logArms && armR.wrist != null)
             UnityEngine.Debug.Log($"[Astronaut] arms: wrist R {armR.wrist.position:F2} L {armL.wrist.position:F2}, root {transform.position:F2}, fwd {transform.forward:F2}");
         if (IsControlled) PlaceViewCamera();
         RenderSuitCameraPreview();
     }
 
-    Vector3 up_() => transform.up;
+    // The eye point (Look) rides on the head bone, smoothed a little, so first person sits in the body: crouching,
+    // landing and the walk move the view the way they move the head.
+    Vector3 eyeSmooth; bool eyeInit;
+    void FollowHead()
+    {
+        Vector3 want;
+        if (head != null)
+        {
+            Vector3 lookFwd = transform.rotation * Quaternion.Euler(pitch, 0, 0) * Vector3.forward;
+            want = transform.InverseTransformPoint(head.position + transform.up * 0.1f + lookFwd * 0.09f);
+        }
+        else want = new Vector3(0, Mathf.Lerp(eyeHeight, crouchEyeHeight, Crouch), 0.1f);
+        eyeSmooth = eyeInit ? Vector3.Lerp(eyeSmooth, want, 1 - Mathf.Exp(-Time.deltaTime * 14f)) : want;
+        eyeInit = true;
+        Look.localPosition = eyeSmooth;
+    }
+
+    void ApplyArm(Arm arm, float side, ActorItem.HandTarget t, float dip)
+    {
+        if (arm.upper == null || arm.wrist == null) return;
+        if (t.active) arm.last = t;
+        arm.weight = Mathf.MoveTowards(arm.weight, t.active ? 1f - dip : 0f, Time.deltaTime * 6f);
+        float w = arm.weight;
+        if (w < 1e-3f) return;
+        var h = t.active ? t : arm.last;
+        if (h.ik)
+        {
+            Vector3 target = Vector3.Lerp(arm.wrist.position, h.position, w);
+            Vector3 pole = arm.lower.position - transform.up * 0.3f + transform.right * side * 0.25f - transform.forward * 0.1f;
+            TwoBoneIK(arm.upper, arm.lower, arm.wrist, target, pole);
+            AimHand(arm, h.fingers, h.thumb, w);
+        }
+        Curl(arm, side, h.grip * w);
+    }
+
+    // Turn the wrist so the fingers point along 'fingers' and the thumb towards 'thumb'.
+    static void AimHand(Arm arm, Vector3 fingers, Vector3 thumb, float w)
+    {
+        if (arm.finger == null || fingers.sqrMagnitude < 1e-6f) return;
+        Vector3 fc = arm.finger.position - arm.wrist.position;
+        arm.wrist.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(fc, fingers), w) * arm.wrist.rotation;
+        if (arm.thumb == null || thumb.sqrMagnitude < 1e-6f) return;
+        fc = (arm.finger.position - arm.wrist.position).normalized;
+        Vector3 a = Vector3.ProjectOnPlane(arm.thumb.position - arm.wrist.position, fc), b = Vector3.ProjectOnPlane(thumb, fc);
+        if (a.sqrMagnitude < 1e-8f || b.sqrMagnitude < 1e-8f) return;
+        arm.wrist.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(a, b), w) * arm.wrist.rotation;
+    }
+
+    // Close the fingers (and a little the thumb) towards the palm. Palm side from the hand's own finger and thumb
+    // directions, so it works whatever the bones' axes are.
+    static readonly float[] curlDeg = { 55f, 85f, 65f };
+    static void Curl(Arm arm, float side, float grip)
+    {
+        if (grip < 1e-3f || arm.finger == null || arm.thumb == null) return;
+        Vector3 f = (arm.finger.position - arm.wrist.position).normalized, th = (arm.thumb.position - arm.wrist.position).normalized;
+        Vector3 palm = side > 0 ? Vector3.Cross(f, th) : Vector3.Cross(th, f);
+        if (palm.sqrMagnitude < 1e-6f) return;
+        palm.Normalize();
+        // flexion axis across the knuckles; signed so that a positive angle turns the fingers towards the palm. Every
+        // joint turns about it (joints add up: a full grip ends with the fingertips back at the palm).
+        Vector3 axis = Vector3.Cross(f, palm).normalized;
+        if (Vector3.Dot(Quaternion.AngleAxis(10f, axis) * f, palm) < 0) axis = -axis;
+        foreach (var chain in arm.fingers)
+            for (int k = 0; k < 3; k++)
+            {
+                if (chain[k] == null) break;
+                chain[k].rotation = Quaternion.AngleAxis(curlDeg[k] * grip, axis) * chain[k].rotation;
+            }
+        // thumb: folds across the front of the fingers
+        Vector3 taxis = Vector3.Cross(th, palm).normalized;
+        if (Vector3.Dot(Quaternion.AngleAxis(10f, taxis) * th, palm) < 0) taxis = -taxis;
+        for (int k = 0; k < 2; k++)
+            if (arm.thumbs[k] != null) arm.thumbs[k].rotation = Quaternion.AngleAxis(20f * grip, taxis) * arm.thumbs[k].rotation;
+    }
 
     readonly RaycastHit[] hits = new RaycastHit[8];
     float GroundOffset(Vector3 foot, float rootY)
@@ -494,11 +579,8 @@ public class AstronautController : Actor
         if (cam == null) return;
         if (view == ViewMode.FirstPerson)
         {
-            // gentle head bob from the walk phase (the model's own head bob would be too much on screen)
-            float bob = Grounded ? MoveBlend * Mathf.Min(Velocity.magnitude / runSpeed, 1) : 0;
-            Vector3 off = new Vector3(Mathf.Sin(Phase * Mathf.PI * 2) * 0.012f, Mathf.Abs(Mathf.Cos(Phase * Mathf.PI * 2)) * 0.025f - 0.0125f, 0) * bob;
-            off.y -= LandImpact * 0.03f;
-            cam.transform.SetPositionAndRotation(Look.TransformPoint(off), Look.rotation);
+            // in the body's head (Look follows the head bone): the walk, crouch and landings move the view
+            cam.transform.SetPositionAndRotation(Look.position, Look.rotation);
         }
         else
         {
@@ -523,8 +605,8 @@ public class AstronautController : Actor
         suitCamera.targetTexture = prev;
     }
 
-    // Each camera sees: the view camera in first person -> body only as a shadow (it would fill the screen), the
-    // hands; every other camera (the rover's, the suit camera, third person) -> the whole body, no hands.
+    // Every camera sees the same body. Only the view camera in first person leaves out what is around the eye (the
+    // head, the helmet and its hose, the camera taped to the helmet), keeping their shadows.
     void PerCamera(Camera cam)
     {
         bool fpView = IsControlled && view == ViewMode.FirstPerson && cam == View;
@@ -533,13 +615,12 @@ public class AstronautController : Actor
             var r = bodyRenderers[i];
             if (r == null) continue;
             var normal = bodyShadowModes[i];
-            // first person: body only as a shadow (things that cast none, like the glass helmet, not at all)
-            if (fpView) { r.shadowCastingMode = ShadowCastingMode.ShadowsOnly; r.forceRenderingOff = normal == ShadowCastingMode.Off; }
+            bool hide = fpView && (headRenderers.Contains(r) || suitCameraMount == SuitCameraMount.Helmet && suitCamRenderers.Contains(r));
+            if (hide) { r.shadowCastingMode = normal == ShadowCastingMode.Off ? ShadowCastingMode.Off : ShadowCastingMode.ShadowsOnly; r.forceRenderingOff = normal == ShadowCastingMode.Off; }
             else { r.shadowCastingMode = normal; r.forceRenderingOff = false; }
         }
-        if (Hotbar != null) foreach (var it in Hotbar.items) it.SetWorldVisible(!fpView);
-        if (hands != null) hands.SetVisible(fpView);
     }
+    readonly HashSet<Renderer> headRenderers = new HashSet<Renderer>(), suitCamRenderers = new HashSet<Renderer>();
 
     public override Vector3 Focus => transform.position + Vector3.up * 1.2f;
 
@@ -558,7 +639,9 @@ public class AstronautController : Actor
         var arm = right ? armR : armL;
         if (arm.wrist == null) { pos = transform.position + Vector3.up; rot = transform.rotation; return; }
         Vector3 fingers = arm.finger != null ? arm.finger.position - arm.wrist.position : -transform.up;
-        pos = arm.wrist.position + fingers * 0.6f;
-        rot = Quaternion.LookRotation(fingers.normalized, transform.forward);
+        Vector3 thumb = arm.thumb != null ? arm.thumb.position - arm.wrist.position : transform.forward;
+        Vector3 palm = right ? Vector3.Cross(fingers, thumb) : Vector3.Cross(thumb, fingers);
+        pos = arm.wrist.position + fingers * 0.6f + palm.normalized * 0.02f;
+        rot = Quaternion.LookRotation(fingers.normalized, Vector3.ProjectOnPlane(thumb, fingers).normalized);
     }
 }

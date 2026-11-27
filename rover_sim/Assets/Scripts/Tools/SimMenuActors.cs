@@ -227,6 +227,7 @@ public partial class SimMenu
         if (prints != null) prints.logPrints = true;
         yield return Wait(1f);
         Debug.Log($"[ActorShots] astronaut at {a.transform.position:F2}, grounded {a.Grounded}");
+        a.logArms = true; yield return null; a.logArms = false;
         yield return Grab(dir, "fp_idle_device");
 
         // first person: walk, device, sign

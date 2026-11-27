@@ -15,7 +15,6 @@ public class SignItem : ActorItem
     public float tagSize = 0.3f;
 
     public bool raised;
-    public override bool RaisedInFront => raised;
 
     Material tagMat;
     Transform worldBoard;
@@ -89,38 +88,44 @@ public class SignItem : ActorItem
 
     void Update() { raisedT = Mathf.MoveTowards(raisedT, raised ? 1 : 0, Time.deltaTime * 4f); }
 
-    public override void PoseWorld(AstronautController body, Transform rightHand, Transform leftHand)
+    Vector3 RaisedCentre(AstronautController body) =>
+        body.transform.position + Vector3.up * (1.28f - body.Crouch * body.crouchHipDrop) + body.transform.forward * 0.42f;
+
+    // Lowered: carried in the right hand (fingers closed round the handle, the arm swings with the walk).
+    // Raised: both hands grip the board's sides in front of the chest.
+    public override void ArmTargets(AstronautController body, ref HandTarget right, ref HandTarget left)
+    {
+        var t = body.transform;
+        if (!raised)
+        {
+            right.active = true; right.ik = false; right.grip = 0.95f;
+            return;
+        }
+        Vector3 c = RaisedCentre(body);
+        foreach (var side in new[] { 1f, -1f })
+        {
+            var h = new HandTarget
+            {
+                active = true, ik = true, grip = 0.85f,
+                position = c + t.right * side * (boardSize / 2 + 0.02f) - t.forward * 0.03f,
+                fingers = -t.right * side + t.forward * 0.3f, thumb = t.up,
+            };
+            if (side > 0) right = h; else left = h;
+        }
+    }
+
+    public override void PoseWorld(AstronautController body)
     {
         if (worldModel == null) return;
         var t = body.transform;
-        float crouchDrop = body.Crouch * body.crouchHipDrop;
-        // lowered: hanging from the right hand, board facing sideways out; raised: centred in front of the chest
-        body.HandFrame(true, out var hp, out _);
+        body.HandFrame(true, out var hp, out var hr);
+        // lowered: the handle in the fist, board hanging below it, flat to the leg; raised: centred in front of the chest
         Vector3 lowP = hp + Vector3.down * 0.02f;
-        Quaternion lowR = Quaternion.LookRotation(t.right, Vector3.up) * Quaternion.Euler(0, 0, 0);
-        Vector3 upP = t.position + Vector3.up * (1.28f - crouchDrop - 0.16f - boardSize / 2) + t.forward * 0.42f;
+        Quaternion lowR = Quaternion.LookRotation(t.right, Vector3.up) * Quaternion.Euler(0, 0, 180);
+        Vector3 upP = RaisedCentre(body) - Vector3.up * (0.16f + boardSize / 2);
         Quaternion upR = Quaternion.LookRotation(t.forward, Vector3.up);
         float k = Mathf.SmoothStep(0, 1, raisedT);
-        // lowered upside down: handle in the hand, board below it
-        Quaternion lowFlip = lowR * Quaternion.Euler(0, 0, 180);
-        worldModel.transform.SetPositionAndRotation(Vector3.Lerp(lowP, upP, k), Quaternion.Slerp(lowFlip, upR, k));
-    }
-
-    public override GameObject BuildViewModel(Transform grip)
-    {
-        var g = Build(grip, out _);
-        g.transform.localPosition = Vector3.zero;
-        g.transform.localRotation = Quaternion.identity;
-        return g;
-    }
-
-    public override void ViewPose(out Vector3 rightHand, out Vector3 leftHand, out float grip, out bool leftHolds)
-    {
-        float k = Mathf.SmoothStep(0, 1, raisedT);
-        // lowered: carried low on the right; raised: held up in front (you see the back of the board)
-        rightHand = Vector3.Lerp(new Vector3(0.26f, -0.42f, 0.46f), new Vector3(0.1f, -0.74f, 0.72f), k);
-        leftHand = Vector3.Lerp(new Vector3(-0.25f, -0.27f, 0.45f), new Vector3(-0.2f, -0.36f, 0.58f), k);
-        grip = 1f; leftHolds = k > 0.5f;
+        worldModel.transform.SetPositionAndRotation(Vector3.Lerp(lowP, upP, k), Quaternion.Slerp(lowR, upR, k));
     }
 
     public float RaisedAmount => Mathf.SmoothStep(0, 1, raisedT);

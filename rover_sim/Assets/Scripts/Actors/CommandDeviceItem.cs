@@ -82,28 +82,24 @@ public class CommandDeviceItem : ActorItem
         if (viewScreen != null) viewScreen.sharedMaterial = m;
     }
 
-    public override void PoseWorld(AstronautController body, Transform rightHand, Transform leftHand)
+    // Held out in the right hand in front of the chest, following the look (raise it by looking up), screen towards
+    // the face; a button press is a little jab.
+    public override void ArmTargets(AstronautController body, ref HandTarget right, ref HandTarget left)
+    {
+        var L = body.Look;
+        float p = Pressed;
+        right.active = right.ik = true;
+        right.position = L.TransformPoint(new Vector3(0.15f, -0.15f + p * 0.015f, 0.31f + p * 0.03f));
+        right.fingers = L.TransformDirection(new Vector3(-0.12f, -0.1f, 1f));
+        right.thumb = L.up;
+        right.grip = 0.9f;
+    }
+
+    public override void PoseWorld(AstronautController body)
     {
         if (worldModel == null) return;
         body.HandFrame(true, out var p, out var r);
-        // along the fingers, screen facing forward-up
-        worldModel.transform.SetPositionAndRotation(p, r * Quaternion.Euler(0, 0, 0));
-    }
-
-    public override GameObject BuildViewModel(Transform grip)
-    {
-        var g = Build(grip, out viewScreen);
-        // held upright in the fist, screen towards the eye
-        g.transform.localPosition = new Vector3(0, 0.0f, 0.0f);
-        g.transform.localRotation = Quaternion.Euler(-60, 0, 0);
-        return g;
-    }
-
-    public override void ViewPose(out Vector3 rightHand, out Vector3 leftHand, out float grip, out bool leftHolds)
-    {
-        float p = Pressed;
-        rightHand = new Vector3(0.18f, -0.21f + p * 0.02f, 0.46f);
-        leftHand = new Vector3(-0.25f, -0.27f, 0.45f);
-        grip = 0.85f; leftHolds = false;
+        // in the fist: top (antenna) along the thumb, screen towards the wrist (the face, when held up)
+        worldModel.transform.SetPositionAndRotation(p, r * Quaternion.Euler(-90, 0, 0));
     }
 }
