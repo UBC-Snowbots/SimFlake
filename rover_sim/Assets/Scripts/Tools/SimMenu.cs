@@ -38,13 +38,14 @@ public partial class SimMenu : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Create()
     {
-        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots");
-        if ((Application.isBatchMode && shots == null && actorShots == null) || Instance != null) return;
+        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots"), gunShots = Arg("--shotgun-shots");
+        if ((Application.isBatchMode && shots == null && actorShots == null && gunShots == null) || Instance != null) return;
         var go = new GameObject("SimFlake Menu");
         DontDestroyOnLoad(go);
         var menu = go.AddComponent<SimMenu>();
         if (shots != null) menu.StartCoroutine(menu.Shots(shots));
         else if (actorShots != null) menu.StartCoroutine(menu.ActorShots(actorShots));
+        else if (gunShots != null) menu.StartCoroutine(menu.ShotgunShots(gunShots));
     }
 
     static string Arg(string n) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
@@ -333,6 +334,7 @@ public partial class SimMenu : MonoBehaviour
     {
         DrawRover();
         DrawArmStatus();
+        DrawDamageStatus();
         DrawActors();
         DrawEnvironment();
         Section("WORLDS IN THIS BUILD");

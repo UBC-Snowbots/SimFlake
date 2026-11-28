@@ -96,17 +96,18 @@ Ros.Subscribe<geometry_msgs.msg.Twist>("/cmd_vel", msg => { ... });       // cal
 Robots/        Chassis/ (one prefab per chassis: chassis_2024.prefab, mini_rover.prefab, chassis_2026.prefab), Arm/ (Arm.prefab, Motors/ stepper specs,
                GripperPad material), Descriptions/ (URDF packages),
                Drivetrain/ (Motors/, Wheels/, Grounds/ spec assets, see Drive physics)
-Actors/        Characters/ (washed-out pack materials, accessory materials, split space suit helmet: made by AstronautSetup);
+Actors/        Characters/ (washed-out pack materials, accessory materials, split space suit helmet: made by AstronautSetup), Items/ (shotgun materials);
                prefab Resources/Actors/Astronaut.prefab, part library Resources/Actors/CharacterParts.asset
 Prefabs/Props/ props we place in worlds (ArucoMarker_75cm)
 Scenes/        scenes (TaskWorlds/ for competition-style worlds, Tests/DriveTest = drivetrain test bench, SoilYard = soil lanes)
 Worlds/        per-world data: Badlands/, UrcSite/Generated/ and ChassisPlayground/Generated/ are builder output (wiped on
                rebuild), UrcSite/Source/ is the processed real-world data the URC site is built from (keep),
                <Scene>/Terrain.asset are hand-made terrains, Skies/ the sky materials
-Scripts/       Actors/ (astronaut, hotbar items, footprints), Audio/ (sound model), Ros/ (bridge client), Robot/ (motor/arm control; Arm/ = steppers, breakage), Soil/ (deformable ground + wheel-soil model), Sensors/,
+Scripts/       Actors/ (astronaut, hotbar items, footprints), Audio/ (sound model), Ros/ (bridge client), Robot/ (motor/arm control; Arm/ = steppers, breakage; Damage/ = shotgun damage), Soil/ (deformable ground + wheel-soil model), Sensors/,
                Environment/ (sky, ArUco), Tools/ (cameras, FPS, test node, bench), Editor/ (builders, SimFlakeTools)
 Materials/, Shaders/, Resources/   ours
-ThirdParty/    Asset Store / downloaded packs, unchanged (HQ Rocks, klen, TerrainSampleAssets, ...)
+ThirdParty/    Asset Store / downloaded packs, unchanged (HQ Rocks, klen, TerrainSampleAssets, ...; OpenGameArt/DoubleBarrelShotgun is
+               prepared by tools/shotgun/prepare_shotgun.py, see Robot damage)
 TextMesh Pro/  stays at the root (TMP expects it there)
 ```
 Builders and `SimFlakeTools.PathLoadedAssets()` load some assets by path; grep for `"Assets/` before moving things.
@@ -412,7 +413,8 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   fingers only); `PoseWorld` puts the model in the hand. `CommandDeviceItem`: held out in the right fist in front of the chest, following
   the look (look up = arm up), RMB picks FOLLOW/STAY/FETCH/COME/GIVE, LMB sends with a little jab (`CommandDeviceItem.Sent` event + toast;
   not on ROS yet). `SignItem`: carried by the handle; LMB raises a 42 cm board with a 30 cm ArUco 4x4_50 tag in front of the chest, both
-  hands on its edges (RMB next id, textures from `Resources/Textures/Aruco`).
+  hands on its edges (RMB next id, textures from `Resources/Textures/Aruco`). `ShotgunItem` (slot 3): a sawn-off double-barrel held low in
+  both hands, LMB fires a barrel, RMB breaks it open and reloads (spent cases are Rigidbodies); it damages robots, see Robot damage.
 - **Empty slots and poses:** hotbar slots after the items are empty (empty hands). **Hold T** = pose wheel (`SimMenuActors.UpdatePoseWheel`:
   8 places, the mouse flicks instead of turning, release to do it; tap T = stop). Poses are `ActorPose`s (`Scripts/Actors/ActorPose.cs`,
   list `ActorPose.All`), which fill the same hand targets as items (with an elbow `pole`), so the rover sees them; legs keep walking.
@@ -431,6 +433,39 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   mount, every outfit from the front (`look_*.png`), back to the rover; PNGs + log lines `[ActorShots]` / `[Footprints]`.
 - **Not done:** ROS for the device (and voice / gesture commands, 1.e.vi), the beckoning gesture (the model has a Wave clip), picking things
   up (Fetch/Give belong to the rover), more actors, the character creator screen (CharacterLook is ready for it). The walk clip puts the feet nearly in one line, so prints are close to single file.
+
+## Robot damage (the astronaut's shotgun)
+Code `Scripts/Robot/Damage/` (`Damageable`, `RobotDamage`, `DamageEffects`), the gun `Scripts/Actors/ShotgunItem.cs`, menu glue
+`Tools/SimMenuDamage.cs`, setup `Editor/ShotgunSetup.cs` (menu `SimFlake > Actors > Set Up Shotgun`, or `-executeMethod
+SimFlake.EditorTools.ShotgunSetup.SetUpFromCommandLine`, ~1 min: model import, materials, `Resources/Actors/Shotgun.prefab`,
+`Resources/Effects/Particle*.mat`, and the item in the astronaut prefab; `AstronautSetup` adds the item on a rebuild too).
+- **Model:** "Double Barrel Shotgun" by Jean PFP, CC0, OpenGameArt (`ThirdParty/OpenGameArt/DoubleBarrelShotgun`, LICENSE.txt there): the
+  ~4.5k-triangle OBJ with 2k maps (the pack's 22k "high" version is only a .blend; no Blender here). `tools/shotgun/prepare_shotgun.py` turns
+  the pack's baked Blender maps (near-black diffuse, roughness, gloss, AO) into Standard-shader maps, one set per OBJ material (Wood,
+  _Metal: their UV islands overlap, so a single map with a metal mask put wood grain on the receiver), and triangulates the 16/17-gon caps
+  (Unity drops them as "self-intersecting"). Without the .mtl Unity merges everything into one submesh. Prefab: origin = right-hand grip,
+  +z = out of the muzzle, children `Muzzle`, `Forend`, 0.66 m long.
+- **Ballistics:** 9 pellets (00 buck) per shell, each a ray in a 1.2 deg cone (cylinder bore ~1 inch per yard), converging on where the eyes
+  look (first and third person: from the eyes, so an orbiting camera doesn't swing the gun). 25 hp per pellet up to 10 m, nothing at 40 m.
+  Each pellet pushes what it hits (1.2 N·s, articulation bodies and rigidbodies). Sparks + a pellet mark on robots, dust on the ground.
+- **Parts** (`RobotDamage.EnsureAll`, run when the shotgun is selected / fired: added at runtime to every `MotorController` and
+  `ArmBreakage`, so prefabs and scenes carry nothing). Health in `RobotDamage` statics:
+  | Part | hp | destroyed = |
+  |---|---|---|
+  | camera, IMU, GPS, lidar | 40 / 40 / 50 / 70 | its scripts (`RGBCameraCapture`, `ImuSensor`, ...) disabled: the topic stops ("offline") |
+  | drive motor (hit on the wheel) | 110 | `DriveWheel.failed`: no torque, the wheel coasts |
+  | electronics bay (hits on the root body's own colliders, not rockers) | 800 | power lost: every motor coasts, every sensor and `MotorController` (odom) off, arm limp; fire |
+  | arm link | 60 + 0.6 x its breakage moment | hits lower `ArmBreakage.Link.integrity` (strengths x 0.25-1); below half the joint's stepper dies (`ArmController.SetMotorDead`); at 0 the link comes off (`ArmBreakage.Break`) |
+  Smoke below half health, dark smoke + shorting sparks when destroyed. Hit test: the part's colliders (nearest `Damageable` parent), or a
+  box (`Damageable.box`) for sensors without colliders or with tiny ones (chassis_2024's camera collider is 3 x 3 x 4 cm; boxes are at least
+  ~6 cm). The IMU on chassis_link sits inside the body, so pellets reach it only through the electronics. Nothing adds colliders to the robot.
+- **Menu:** toast per destroyed part; ROVER AND WORLD > DAMAGE lists what is broken and has REPAIR ROVER (fixes everything; the arm comes
+  back via `ArmBreakage.Repair`). Sounds (shot, metal tink, pop) are synthesised once into AudioClips, at the master volume.
+- **Test:** `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --rover-config arm --shotgun-shots <dir>` (windowed, in
+  UrcAutonomySite): shoots the camera, a motor, the forearm, then the electronics, repairs, logs `[ShotgunShots]` (checks that the scripts
+  are off / the wheel failed / the link broke / everything is back) and saves PNGs. The first spot can have a start-gate post in the way.
+- **Not done:** other actors and props take no damage (pellets just push them); no `/diagnostics` for dead parts (a real driver would report
+  them); destroyed cameras stop rather than show noise; no armour / materials per part (all metal).
 
 ## Drive physics (drivetrain model)
 Code in `Scripts/Robot/Drivetrain/`, data in `Assets/Robots/Drivetrain/`, setup in `Editor/DrivetrainSetup.cs`.

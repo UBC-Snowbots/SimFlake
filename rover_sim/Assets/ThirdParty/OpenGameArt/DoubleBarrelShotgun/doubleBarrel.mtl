@@ -1,0 +1,6 @@
+# Only the names matter: Unity's ShotgunSetup remaps them to Shotgun_Wood / Shotgun_Steel
+newmtl Wood
+Kd 0.47 0.24 0.12
+
+newmtl _Metal
+Kd 0.7 0.7 0.72

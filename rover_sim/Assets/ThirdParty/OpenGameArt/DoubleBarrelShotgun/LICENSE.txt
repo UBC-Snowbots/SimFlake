@@ -1,0 +1,7 @@
+Double Barrel Shotgun by Jean PFP (rareboygames)
+Source: https://opengameart.org/content/double-barrel-shotgun (Shotgun_1.zip, posted 2019-04-17)
+License: CC0 1.0 (public domain dedication), https://creativecommons.org/publicdomain/zero/1.0/
+
+Changed for SimFlake by tools/shotgun/prepare_shotgun.py: the low-poly OBJ (big polygons triangulated, a minimal .mtl) and the pack's
+baked maps (diffuse, roughness, gloss, AO) turned into Unity Standard-shader maps (albedo, metallic + smoothness,
+occlusion). The pack's .blend files (incl. the 22k-triangle high-poly version) are not included.

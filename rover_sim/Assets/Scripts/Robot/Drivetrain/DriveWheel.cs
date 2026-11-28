@@ -50,6 +50,8 @@ public class DriveWheel : MonoBehaviour
 
     /// <summary>Speed target from the drive controller, rad/s in joint space.</summary>
     [NonSerialized] public float TargetSpeed;
+    /// <summary>Motor or controller destroyed (shot, <see cref="Damageable"/>): no torque, the wheel coasts.</summary>
+    [NonSerialized] public bool failed;
 
     // ---- state (read-only, for the HUD / odometry / ROS) ----
     public float SetpointSpeed { get; private set; }     // rad/s, after the acceleration ramp
@@ -226,6 +228,15 @@ public class DriveWheel : MonoBehaviour
         if (!settled)
         {
             SetpointSpeed = Speed; integral = 0; TorqueAvailable = 0; Saturated = false;
+            SetDrive(0, 0, 0);
+            ApplyGroundForces(dt);
+            Stepped?.Invoke(this);
+            return;
+        }
+
+        if (failed)
+        {
+            SetpointSpeed = Speed; integral = 0; TorqueAvailable = 0; Saturated = false; MotorCurrent = 0;
             SetDrive(0, 0, 0);
             ApplyGroundForces(dt);
             Stepped?.Invoke(this);

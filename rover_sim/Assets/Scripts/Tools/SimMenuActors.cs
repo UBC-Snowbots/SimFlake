@@ -338,7 +338,7 @@ public partial class SimMenu
         // empty hands, then the rover arm pose (front, side, first person), and the wheel
         a.SetView(AstronautController.ViewMode.ThirdPerson);
         a.thirdPersonOrbit = 160; a.thirdPersonDistance = 3.2f; a.scriptPitch = 5;
-        a.Hotbar.Select(2);
+        a.Hotbar.Select(a.Hotbar.items.Count);   // the first empty slot
         yield return Wait(0.6f);
         yield return Grab(dir, "tp_front_empty_hands");
         a.Pose = ActorPose.All[0];

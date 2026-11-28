@@ -40,6 +40,8 @@ public class ArmBreakage : MonoBehaviour
         /// <summary>Filtered force (N) and moment (N·m) now, load = largest fraction of the limits, peak = highest load so far.</summary>
         [NonSerialized] public float force, moment, load, peak, peakForce, peakMoment;
         [NonSerialized] public string brokeBecause;
+        /// <summary>1 = sound, less after damage (shot): the strengths are multiplied by it.</summary>
+        [NonSerialized] public float integrity = 1f;
     }
 
     [Tooltip("Off = nothing breaks (loads are still measured).")]
@@ -226,7 +228,7 @@ public class ArmBreakage : MonoBehaviour
             }
             l.force += (f - l.force) * blend;
             l.moment += (m - l.moment) * blend;
-            float scale = Mathf.Max(strengthScale, 1e-3f);
+            float scale = Mathf.Max(strengthScale * l.integrity, 1e-3f);
             l.load = Mathf.Max(l.force / Mathf.Max(l.maxForce * scale, 1e-3f), l.moment / Mathf.Max(l.maxMoment * scale, 1e-3f));
             if (armed) { l.peak = Mathf.Max(l.peak, l.load); l.peakForce = Mathf.Max(l.peakForce, l.force); l.peakMoment = Mathf.Max(l.peakMoment, l.moment); }
             if (armed && breakable && !l.fixedToWorld && l.load > 1f && (toBreak == null || l.load > toBreak.load)) toBreak = l;
@@ -265,8 +267,8 @@ public class ArmBreakage : MonoBehaviour
     public void Break(Link l)
     {
         if (l == null || l.broken || l.body == null || l.fixedToWorld) return;
-        float scale = Mathf.Max(strengthScale, 1e-3f);
-        l.brokeBecause = l.force / (l.maxForce * scale) >= l.moment / (l.maxMoment * scale)
+        float scale = Mathf.Max(strengthScale * l.integrity, 1e-3f);
+        l.brokeBecause = l.integrity <= 0 ? "shot through" : l.force / (l.maxForce * scale) >= l.moment / (l.maxMoment * scale)
             ? $"{l.force:0} N > {l.maxForce * scale:0} N"
             : $"{l.moment:0} N·m bending > {l.maxMoment * scale:0} N·m";
         l.broken = true;

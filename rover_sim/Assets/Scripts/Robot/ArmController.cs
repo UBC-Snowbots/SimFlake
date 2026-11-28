@@ -215,9 +215,25 @@ public class ArmController : MonoBehaviour
     /// <summary>Axis position (deg, command frame: same sign and zero as /arm/command).</summary>
     public double Reading(int i) => drives[i] != null ? drives[i].Position * Mathf.Rad2Deg - zeroDeg[i] : 0;
 
-    /// <summary>False once the axis' motor or anything between it and the rover broke off.</summary>
+    readonly bool[] motorDead = new bool[NUM_CMD];
+
+    /// <summary>Kill (or revive) an axis' stepper or its driver board (shot, <see cref="Damageable"/>): unpowered, it goes limp.</summary>
+    public void SetMotorDead(int i, bool dead) { if (i >= 0 && i < NUM_CMD) motorDead[i] = dead; }
+    public bool MotorDead(int i) => i >= 0 && i < NUM_CMD && motorDead[i];
+
+    /// <summary>The axis whose motor drives this link's joint, or -1 (the gripper motor drives both fingers).</summary>
+    public int AxisOf(ArticulationBody b)
+    {
+        if (b == null) return -1;
+        for (int i = 0; i < NUM_AXES; i++) if (armJoints[i] == b) return i;
+        if (b == endEffectorLeftJoint || b == endEffectorRightJoint) return EE;
+        return -1;
+    }
+
+    /// <summary>False once the axis' motor is dead or anything between it and the rover broke off.</summary>
     public bool Powered(int i)
     {
+        if (motorDead[i]) return false;
         if (breakage == null || drives[i] == null) return drives[i] != null;
         foreach (var o in drives[i].outputs) if (!breakage.Intact(o.body)) return false;
         return true;
