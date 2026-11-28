@@ -18,7 +18,7 @@ public class RobotDamage : MonoBehaviour
 {
     // Health points. A pellet does up to ShotgunItem.pelletDamage (25) at close range; a 12-gauge 00 buck shell has 9.
     /// <summary>What a shot drive motor does (power loss leaves every motor <see cref="DriveWheel.Failure.Open"/>).</summary>
-    public static DriveWheel.Failure ShotMotorFailure = DriveWheel.Failure.Shorted;
+    public static DriveWheel.Failure ShotMotorFailure = DriveWheel.Failure.Seized;
     public static float CameraHealth = 40, ImuHealth = 40, GpsHealth = 50, LidarHealth = 70, MotorHealth = 110, ElectronicsHealth = 800;
 
     public readonly List<Damageable> parts = new List<Damageable>();

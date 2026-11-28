@@ -1517,6 +1517,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   itemName: SIGN
+  secret: 0
   tagId: 0
   boardSize: 0.42
   tagSize: 0.3
@@ -2004,6 +2005,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   itemName: SHOTGUN
+  secret: 1
   pelletsPerShell: 9
   spreadDeg: 3.2
   pelletDamage: 25
@@ -2178,6 +2180,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   itemName: COMMAND DEVICE
+  secret: 0
   commands:
   - FOLLOW
   - STAY

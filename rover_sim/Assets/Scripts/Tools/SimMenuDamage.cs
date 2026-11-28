@@ -38,7 +38,7 @@ public partial class SimMenu
     {
         var rd = CurrentRobotDamage();
         var arm = rd != null ? rd.GetComponentsInChildren<RobotDamage>().FirstOrDefault(r => r.IsArm) : null;
-        if (rd == null) return;   // nobody has picked up the shotgun yet
+        if (rd == null || !ActorItem.AnySecretCarried) return;   // secret: only while someone carries the shotgun (or another secret item)
         Section("DAMAGE");
         var broken = rd.DestroyedParts.Concat(arm != null ? arm.DestroyedParts : Enumerable.Empty<Damageable>()).Select(p => p.label).ToArray();
         var hurt = rd.parts.Concat(arm != null ? arm.parts : Enumerable.Empty<Damageable>()).Count(p => p != null && !p.Destroyed && p.Fraction < 1f);
@@ -58,8 +58,8 @@ public partial class SimMenu
         }
         EndRow();
         Hint("A dead motor is still geared to its wheel. OPEN: terminals open, the wheel only backdrives the gearhead's friction " +
-             "(nearly free-rolling, like a rover with its power off). SHORTED (default for a shot motor): the windings brake like a " +
-             "generator into their own resistance, n² kt² / R. SEIZED: the gearhead is jammed and the wheel locked.");
+             "(nearly free-rolling, like a rover with its power off). SHORTED: the windings brake like a generator into their own " +
+             "resistance, n² kt² / R. SEIZED (default): the gearhead is jammed and the wheel locked.");
         Hint("The astronaut's shotgun (hotbar slot 3) damages the rover: a camera, the IMU, GPS or lidar shot to pieces goes offline " +
              "(its topic stops), a drive motor dies (the wheel coasts), the electronics bay in the body takes all power, arm links " +
              "weaken, their stepper dies, then they come off. REPAIR ROVER fixes all of it (the arm comes back in its home pose).");
@@ -128,6 +128,8 @@ public partial class SimMenu
         var a = Actor.Current as AstronautController;
         if (a == null) { Debug.LogError("[ShotgunShots] no astronaut"); Application.Quit(1); yield break; }
         a.scripted = true;
+        yield return null;   // an astronaut brought in just now fills its hotbar in Start
+        if (a.Hotbar.items.Count == 0) a.Hotbar.Refresh();
         var gunIndex = a.Hotbar.items.FindIndex(it => it is ShotgunItem);
         if (gunIndex < 0) { Debug.LogError("[ShotgunShots] the astronaut has no shotgun"); Application.Quit(1); yield break; }
         a.Hotbar.Select(gunIndex);

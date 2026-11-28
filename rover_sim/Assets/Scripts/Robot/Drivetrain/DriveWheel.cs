@@ -64,7 +64,7 @@ public class DriveWheel : MonoBehaviour
         /// <summary>Gearhead jammed (debris, bent shaft): the wheel is locked up to the gearhead's breaking torque.</summary>
         Seized,
     }
-    [NonSerialized] public Failure failure = Failure.Shorted;
+    [NonSerialized] public Failure failure = Failure.Seized;
 
     /// <summary>Backdrive friction at the wheel (N·m): the motor's no-load friction torque, through the gearhead the wrong
     /// way (efficiency divides instead of multiplies).</summary>

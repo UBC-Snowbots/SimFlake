@@ -11,6 +11,20 @@ using UnityEngine;
 public abstract class ActorItem : MonoBehaviour
 {
     public string itemName = "ITEM";
+    [Tooltip("Secret item (the shotgun): while any actor carries one, the Esc menu shows the secret settings (ROVER AND WORLD > DAMAGE).")]
+    public bool secret;
+
+    /// <summary>True while any actor in the world carries a secret item.</summary>
+    public static bool AnySecretCarried
+    {
+        get
+        {
+            foreach (var a in Actor.All)
+                if (a != null)
+                    foreach (var it in a.GetComponentsInChildren<ActorItem>(true)) if (it.secret) return true;
+            return false;
+        }
+    }
 
     /// <summary>The actor carrying it (set by the hotbar).</summary>
     public AstronautController Owner { get; internal set; }

@@ -184,7 +184,15 @@ namespace SimFlake.EditorTools
             var root = PrefabUtility.LoadPrefabContents(prefabPath);
             try
             {
-                if (root.GetComponentInChildren<ShotgunItem>(true) != null) return;
+                var existing = root.GetComponentInChildren<ShotgunItem>(true);
+                if (existing != null)
+                {
+                    if (existing.secret) return;
+                    existing.secret = true;
+                    PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                    Debug.Log("[ShotgunSetup] marked the shotgun secret in " + prefabPath);
+                    return;
+                }
                 var items = root.transform.Find("Items");
                 if (items == null) { Debug.LogError("[ShotgunSetup] astronaut prefab has no Items"); return; }
                 AddItem(items);
@@ -199,6 +207,7 @@ namespace SimFlake.EditorTools
             var gun = new GameObject("Shotgun").AddComponent<ShotgunItem>();
             gun.transform.SetParent(items, false);
             gun.itemName = "SHOTGUN";
+            gun.secret = true;
             return gun;
         }
     }

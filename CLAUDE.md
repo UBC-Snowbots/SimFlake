@@ -453,7 +453,7 @@ SimFlake.EditorTools.ShotgunSetup.SetUpFromCommandLine`, ~1 min: model import, m
   | Part | hp | destroyed = |
   |---|---|---|
   | camera, IMU, GPS, lidar | 40 / 40 / 50 / 70 | its scripts (`RGBCameraCapture`, `ImuSensor`, ...) disabled: the topic stops ("offline") |
-  | drive motor (hit on the wheel) | 110 | `DriveWheel.failed` with `RobotDamage.ShotMotorFailure` (menu SHOT MOTORS): Shorted (default) = generator brake n² kt² / R at the wheel (chassis_2024: ~3 N·m per rad/s, more than the grip at speed), Seized = locked up to 3x the gearhead rating, Open = backdrive friction only (kt I0 n / eta, ~0.3 N·m) |
+  | drive motor (hit on the wheel) | 110 | `DriveWheel.failed` with `RobotDamage.ShotMotorFailure` (menu SHOT MOTORS): Seized (default) = locked up to 3x the gearhead rating, Shorted = generator brake n² kt² / R at the wheel (chassis_2024: ~3 N·m per rad/s, more than the grip at speed), Open = backdrive friction only (kt I0 n / eta, ~0.3 N·m) |
   | electronics bay (hits on the root body's own colliders, not rockers) | 800 | power lost: every motor Open (coasts on its gearhead friction), every sensor and `MotorController` (odom) off, arm limp; fire |
   | arm link | 60 + 0.6 x its breakage moment | hits lower `ArmBreakage.Link.integrity` (strengths x 0.25-1); below half the joint's stepper dies (`ArmController.SetMotorDead`); at 0 the link comes off (`ArmBreakage.Break`) |
   Smoke below half health, dark smoke + shorting sparks when destroyed. Hit test: the part's colliders (nearest `Damageable` parent), or a
@@ -465,7 +465,9 @@ SimFlake.EditorTools.ShotgunSetup.SetUpFromCommandLine`, ~1 min: model import, m
   x half track ~5 N·m, is far below what static friction on the six wheels resists, and rigid contacts have no lateral creep; a real rubber
   tyre's slip angles would give a few degrees), 47-60 deg on hardpack and 115-150 on sand (the soil model's shear does creep). The mini rover
   turns 110-130 deg either way (0.35 tread friction, weak drive).
-- **Menu:** toast per destroyed part; ROVER AND WORLD > DAMAGE lists what is broken and has REPAIR ROVER (fixes everything; the arm comes
+- **Secret:** the shotgun is a secret item (`ActorItem.secret`, set by ShotgunSetup). The DAMAGE menu section exists only while some actor
+  carries a secret item (`ActorItem.AnySecretCarried`); mark future secret items the same way.
+- **Menu:** toast per destroyed part; ROVER AND WORLD > DAMAGE (secret) lists what is broken, SHOT MOTORS picks the failure mode, REPAIR ROVER (fixes everything; the arm comes
   back via `ArmBreakage.Repair`). Sounds (shot, metal tink, pop) are synthesised once into AudioClips, at the master volume.
 - **Test:** `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --rover-config arm --shotgun-shots <dir>` (windowed, in
   UrcAutonomySite): shoots the camera, a motor, the forearm, then the electronics, repairs, logs `[ShotgunShots]` (checks that the scripts
