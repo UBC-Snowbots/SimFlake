@@ -74,7 +74,7 @@ public class GroundSpec : ScriptableObject
     public float rollingNoise = 5e-6f;
     [Tooltip("Acoustic efficiency of sliding: sound power / friction power of a slipping or scrubbing tyre (skid-steer turns). " +
              "Rubber on rock squeals and scrapes (high), on soil it shears grains (lower).")]
-    public float slipNoise = 1e-5f;
+    public float slipNoise = 2.5e-6f;
 
     // ---- derived, SI ----
     /// <summary>Pa per m^n for a contact of width b (m).</summary>

@@ -43,7 +43,10 @@ public sealed class ProcSynth
         public int part;
         public float freq = 1000, q = 1, rms; // targets: centre Hz, Q, Pa RMS at 1 m
         public float modDepth, modRate = 5;   // slow random amplitude modulation (texture)
-        internal float curF = 1000, curQ = 1, curR, ic1, ic2, mod, modTarget, modTimer, norm = 1, normF = -1, normQ = -1;
+        /// <summary>Hz, an extra one-pole low-pass after the band-pass (0 = none): the band-pass alone falls only 6 dB per
+        /// octave above its centre, and white noise's top octaves then hiss ("fizz"). The level stays the target RMS.</summary>
+        public float lowpass;
+        internal float curF = 1000, curQ = 1, curR, ic1, ic2, lp, mod, modTarget, modTimer, norm = 1, normF = -1, normQ = -1, normL = -1;
     }
 
     public sealed class Ring
@@ -200,18 +203,20 @@ public sealed class ProcSynth
         // TPT state-variable filter (Simper), band-pass normalised to unity peak gain
         float g = (float)Math.Tan(Math.PI * f / sr), kq = 1f / q;
         float c1 = 1f / (1f + g * (g + kq)), c2 = g * c1, c3 = g * c2;
+        float fl = b.lowpass > 0 ? Math.Min(b.lowpass * pitch, nyq) : 0, al = fl > 0 ? 1f - (float)Math.Exp(-2 * Math.PI * fl / sr) : 1f;
         // white noise of variance 1/3 (uniform) through the band-pass: RMS = sqrt(sum h² / 3) from the filter's own impulse
         // response (exact, also where the bilinear transform squeezes broad high bands); recomputed when f or Q move
-        if (Math.Abs(f - b.normF) > 0.01f * f || Math.Abs(q - b.normQ) > 0.01f * q)
+        if (Math.Abs(f - b.normF) > 0.01f * f || Math.Abs(q - b.normQ) > 0.01f * q || Math.Abs(fl - b.normL) > 0.01f * (fl + 1))
         {
-            double e = 0; float s1 = 0, s2 = 0;
-            for (int i = 0; i < 2048; i++)
+            double e = 0; float s1 = 0, s2 = 0, l = 0;
+            for (int i = 0; i < 4096; i++)
             {
                 float v0 = i == 0 ? 1 : 0, v3 = v0 - s2, v1 = c1 * s1 + c2 * v3, v2 = s2 + c2 * s1 + c3 * v3;
                 s1 = 2 * v1 - s1; s2 = 2 * v2 - s2;
-                e += (v1 * kq) * (v1 * kq);
+                l += (v1 * kq - l) * al;
+                e += l * l;
             }
-            b.norm = 1f / (float)Math.Sqrt(Math.Max(e / 3.0, 1e-12)); b.normF = f; b.normQ = q;
+            b.norm = 1f / (float)Math.Sqrt(Math.Max(e / 3.0, 1e-12)); b.normF = f; b.normQ = q; b.normL = fl;
         }
         float norm = b.norm;
         // slow random modulation of the level
@@ -223,7 +228,7 @@ public sealed class ProcSynth
         float m0 = b.mod, m1 = b.modDepth > 0 ? b.mod + (b.modTarget - b.mod) * Math.Min(1f, n / sr * b.modRate * 2f) : 0;
         float a0 = r0 * norm * (1f + b.modDepth * m0 * 0.8f), a1 = r1 * norm * (1f + b.modDepth * m1 * 0.8f);
         float da = (a1 - a0) * inv, a = a0;
-        float ic1 = b.ic1, ic2 = b.ic2;
+        float ic1 = b.ic1, ic2 = b.ic2, lpv = b.lp;
         float[] stem = stems?[b.part];
         for (int i = 0; i < n; i++)
         {
@@ -231,12 +236,13 @@ public sealed class ProcSynth
             float v0 = RandPm();
             float v3 = v0 - ic2, v1 = c1 * ic1 + c2 * v3, v2 = ic2 + c2 * ic1 + c3 * v3;
             ic1 = 2 * v1 - ic1; ic2 = 2 * v2 - ic2;
-            float s = v1 * kq * a;
+            lpv += (v1 * kq - lpv) * al;
+            float s = lpv * a;
             mix[i] += s;
             if (stem != null) stem[i] += s;
         }
-        if (float.IsNaN(ic1) || float.IsNaN(ic2)) { ic1 = ic2 = 0; }
-        b.ic1 = ic1; b.ic2 = ic2; b.mod = m1; b.curR = r1;
+        if (float.IsNaN(ic1) || float.IsNaN(ic2) || float.IsNaN(lpv)) { ic1 = ic2 = lpv = 0; }
+        b.ic1 = ic1; b.ic2 = ic2; b.lp = lpv; b.mod = m1; b.curR = r1;
     }
 
     void RenderRing(Ring r, float[] mix, int n, float sr, float inv, float nyq, float pitch, float[][] stems)

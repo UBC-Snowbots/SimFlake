@@ -41,7 +41,7 @@ public class WheelSound : SoundEmitter
     ProcSynth.Ring brushTicks, backlash, lugs, grains, stones, slipGrains, thump;
 
     DriveWheel wheel;
-    float torqueSign, torqueLp, lastKnock = -1, impactQuiet, groundLoss, sideLoss, lastGrounded = -1, grainSizeSet = -1, squealHz, tyreShore = 50, clickHzSet = -1, slipClickHzSet = -1;
+    float torqueSign, torqueLp, lastKnock = -1, impactQuiet, groundLoss, sideLoss, lastGrounded = -1, grainSizeSet = -1, squealHz, tyreShore = 50, clickHzSet = -1, slipClickHzSet = -1, moveLp, spinLp;
     readonly Vector3[] hubHist = new Vector3[5];
     int hubCount;
     /// <summary>Events so far (recorder log).</summary>
@@ -67,12 +67,12 @@ public class WheelSound : SoundEmitter
         for (int i = 0; i < gear.Length; i++) { gear[i] = synth.AddTone(g); gear[i].jitter = 0.003f; gear[i].flutter = 0.12f; }
         gearHiss = synth.AddBand(g, 800, 3f); gearHiss.modDepth = 0.3f;
         backlash = synth.AddRing(g, 1900, 0.012f, 1, 4300, 0.006f, 0.6f, 650, 0.02f, 0.5f);
-        rollHiss = synth.AddBand(t, 1200, 0.7f); rollHiss.modDepth = 0.4f; rollHiss.modRate = 6;
+        rollHiss = synth.AddBand(t, 1200, 0.7f); rollHiss.modDepth = 0.15f; rollHiss.modRate = 10;
         lugs = synth.AddRing(t, 550, 0.006f, 1, 1500, 0.003f, 0.5f);
         grains = synth.AddRing(t, 3000, 0.004f, 1, 5500, 0.0025f, 0.6f, 1650, 0.006f, 0.4f);
         stones = synth.AddRing(t, 3000, 0.004f, 1, 5500, 0.0025f, 0.6f, 1650, 0.006f, 0.4f);
         for (int i = 0; i < squeal.Length; i++) { squeal[i] = synth.AddTone(s); squeal[i].jitter = 0.02f; squeal[i].flutter = 0.6f; }
-        scrub = synth.AddBand(s, 1800, 1f); scrub.modDepth = 0.6f; scrub.modRate = 12;
+        scrub = synth.AddBand(s, 1800, 1f); scrub.modDepth = 0.2f; scrub.modRate = 15;
         slipGrains = synth.AddRing(s, 3000, 0.004f, 1, 5500, 0.0025f, 0.6f, 1650, 0.006f, 0.4f);
         // smaller wheels ring higher; no two wheels ring at quite the same pitch (else six landing together add up in phase)
         float k = Mathf.Sqrt(0.1f / Mathf.Max(w.Radius, 0.03f)) * (0.92f + 0.16f * Hash(w, 1));
@@ -136,6 +136,9 @@ public class WheelSound : SoundEmitter
 
         // bearings / brushes from the motor's own friction loss
         float Pf = m.torqueConstant * m.noLoadCurrent * wM;
+        // parked, the solver jitters the wheel by fractions of a degree: no real commutator crossing, no ticks
+        spinLp += (wW - spinLp) * Mathf.Clamp01(Time.fixedDeltaTime / 0.05f);
+        bool spinning = spinLp > 0.1f;
         float Wm = Finite(m.mechanicalNoise * Pf);
         if (m.brushless)
         {
@@ -146,7 +149,7 @@ public class WheelSound : SoundEmitter
         {
             bearing.rms = 0;
             Set(brushHiss, 4500, Wm * 0.45f);
-            Pulse(brushTicks, 2 * Mathf.Max(m.commutatorSegments, 1) * fM, Wm * 0.45f);
+            Pulse(brushTicks, 2 * Mathf.Max(m.commutatorSegments, 1) * fM, spinning ? Wm * 0.45f : 0);
             Set(shaft, fM, Wm * 0.1f);
         }
 
@@ -220,7 +223,7 @@ public class WheelSound : SoundEmitter
             return;
         }
         float v = Mathf.Abs(c.longitudinalVelocity);
-        float d = g != null ? g.grainSize : 0.004f, etaR = g != null ? g.rollingNoise : 5e-6f, etaS = g != null ? g.slipNoise : 1e-5f;
+        float d = g != null ? g.grainSize : 0.004f, etaR = g != null ? g.rollingNoise : 5e-6f, etaS = g != null ? g.slipNoise : 2.5e-6f;
         float width = soil ? Mathf.Max(w.Soil.patchWidth, 0.01f) : (w.wheel != null && w.wheel.width > 0 ? w.wheel.width : r * 0.7f);
 
         // Losses in the contact: rolling (compaction, rolling resistance) and slip (shear along the tread, side scrub).
@@ -261,8 +264,13 @@ public class WheelSound : SoundEmitter
             GroundLossW = Proll + Pslip; RollingResistanceN = w.RollingResistanceTorque / r; SlipLossW = Pslip;
         }
         float mu2 = g != null ? (g.deformable ? Mathf.Min(g.TanPhi, g.rubberFriction) : g.rubberFriction) : 0.6f;   // squeal needs grip
-        float Wr = Finite(etaR * Proll);
-        float Ws = Finite(etaS * Pslip);
+        // nothing rolls or slides when parked: the contact solver still trades sub-millimetre jitter and some "loss" with it,
+        // which came out as sparse clicks (a rattle while sitting still). Moving under ~1 cm/s (over 50 ms) = silent.
+        float vMove = Mathf.Max(Mathf.Max(v, Mathf.Abs(c.surfaceSpeed)), vSide);
+        moveLp += (vMove - moveLp) * Mathf.Clamp01(dt / 0.05f);
+        float gate = Mathf.Clamp01((moveLp - 0.01f) / 0.03f);
+        float Wr = Finite(etaR * Proll) * gate;
+        float Ws = Finite(etaS * Pslip) * gate;
 
         bool rigid = d <= 0, sand = !rigid && d < 0.001f;
         if (d != grainSizeSet || rigid != rigidSet) { SetGrainModes(stones, GrainHz(d > 0 ? d : 0.003f)); SetLugModes(rigid); grainSizeSet = d; rigidSet = rigid; }
@@ -277,26 +285,28 @@ public class WheelSound : SoundEmitter
 
         if (rigid)
         {
-            Set(rollHiss, 700f + 300f * Mathf.Min(v, 3f), Wr * (lugCount > 0 ? 0.5f : 1f)); rollHiss.q = 0.8f;
+            Set(rollHiss, 700f + 300f * Mathf.Min(v, 3f), Wr * (lugCount > 0 ? 0.5f : 1f)); rollHiss.q = 0.8f; rollHiss.lowpass = rollHiss.freq * 1.5f;
             Pulse(lugs, fLug, lugCount > 0 ? Wr * 0.5f : 0);
             grains.rate = 0; stones.rate = 0;
         }
         else if (sand)
         {
-            Set(rollHiss, 1000f, Wr * 0.85f); rollHiss.q = 0.5f;
-            Pulse(lugs, fLug, lugCount > 0 ? Wr * 0.15f : 0);
-            Grains(grains, Mathf.Min(width * v / 0.003f / 0.003f * 0.02f, 400f), lugCount > 0 ? 0 : Wr * 0.15f);
-            stones.rate = 0;
+            // millions of grains a second: no clicks at all, a smooth low hush; lugs pushing in are dull thuds
+            Set(rollHiss, 700f, Wr * (lugCount > 0 ? 0.9f : 1f)); rollHiss.q = 0.6f; rollHiss.lowpass = 1100f;
+            Pulse(lugs, fLug, lugCount > 0 ? Wr * 0.1f : 0);
+            grains.rate = 0; stones.rate = 0;
         }
         else
         {
             // the tread crosses about width x v / d² grains a second; about half click. On coarse ground part of the
             // energy goes into stones shifting and knocking each other (gravel 20 %, talus 50 %): hard clicks
-            float rate = Mathf.Clamp(width * v / (d * d) * 0.5f, 0, 2500f);
-            float knock = Mathf.Clamp01((d - 0.004f) / 0.02f) * 0.5f;
-            Grains(grains, rate, Wr * 0.7f * (1 - knock));
+            // Above ~600 a second the ear stops hearing separate clicks: that share is smooth noise of the same pitch
+            // (packed dirt at 0.5 m/s: ~2800/s, nearly all noise; gravel ~170/s: crunch)
+            float rate = Mathf.Clamp(width * v / (d * d) * 0.5f, 0, 4000f);
+            float knock = Mathf.Clamp01((d - 0.004f) / 0.02f) * 0.5f, blur = Blur(rate);
+            Grains(grains, rate, Wr * 0.7f * (1 - knock) * (1 - blur));
             Grains(stones, rate * 0.5f, Wr * 0.7f * knock);
-            Set(rollHiss, fClick * 0.8f, Wr * 0.3f); rollHiss.q = 0.7f;
+            Set(rollHiss, fClick * 0.8f, Wr * (0.3f + 0.7f * (1 - knock) * blur)); rollHiss.q = 0.7f; rollHiss.lowpass = fClick * 1.5f;
             lugs.pulseAmp = 0;
         }
 
@@ -308,19 +318,24 @@ public class WheelSound : SoundEmitter
             float Wsq = Ws * 0.35f * window;
             Set(squeal[0], squealHz, Wsq * 0.7f); Set(squeal[1], squealHz * 2.03f, Wsq * 0.3f);
             // scrub: rubber sliding over the rock's texture (~1 mm), so its pitch rises with the slide speed
-            Set(scrub, Mathf.Clamp(vs / 0.001f, 250f, 2000f), Ws - Wsq); scrub.q = 0.8f;
+            Set(scrub, Mathf.Clamp(vs / 0.001f, 250f, 2000f), Ws - Wsq); scrub.q = 0.8f; scrub.lowpass = scrub.freq * 1.5f;
             slipGrains.rate = 0;
         }
         else
         {
             foreach (var t in squeal) t.amp = 0;
             float dd = dSlip, vs = vSlide;
-            Grains(slipGrains, Mathf.Clamp(width * vs / (dd * dd) * 0.3f, 0, 2500f), Ws * 0.6f);
-            Set(scrub, fSlipClick * 0.7f, Ws * 0.4f); scrub.q = 0.6f;
+            float rate = Mathf.Clamp(width * vs / (dd * dd) * 0.3f, 0, 4000f), blur = sand ? 1 : Blur(rate);
+            Grains(slipGrains, rate, Ws * 0.6f * (1 - blur));
+            float fs = sand ? 800f : fSlipClick * 0.7f;
+            Set(scrub, fs, Ws * (0.4f + 0.6f * blur)); scrub.q = 0.6f; scrub.lowpass = fs * 1.5f;
         }
         SoundWatts[(int)Part.Tyres] = Wr;
         SoundWatts[(int)Part.Slip] = Ws;
     }
+
+    /// <summary>Share of grain clicks heard as noise: separate below ~600 a second, a blur above ~3000.</summary>
+    static float Blur(float rate) => Mathf.Clamp01((rate - 600f) / 2400f);
 
     static float Hash(Object o, int salt) => Mathf.Repeat((o.GetInstanceID() * 0.6180339f + salt * 0.381966f) * 7.31f, 1f);
 
@@ -339,7 +354,7 @@ public class WheelSound : SoundEmitter
         float E = 0.0981f * (56f + 7.62336f * S) / (0.137505f * (254f - 2.54f * S)) * 1e6f, Es = E / 0.75f;
         float a = Mathf.Max(d, 1e-4f) * 0.5f, m = 2650f * 4.18879f * a * a * a;
         float tc = 2.87f * Mathf.Pow(m * m / (a * Es * Es * Mathf.Max(vn, 1e-3f)), 0.2f);
-        return Mathf.Clamp(1f / tc, 150f, 4000f);
+        return Mathf.Clamp(1f / tc, 150f, 2500f);
     }
 
     public static void SetGrainModes(ProcSynth.Ring ring, float f)

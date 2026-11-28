@@ -25,4 +25,4 @@ MonoBehaviour:
   deformable: 1
   grainSize: 0.003
   rollingNoise: 6e-06
-  slipNoise: 1e-05
+  slipNoise: 2.5e-06

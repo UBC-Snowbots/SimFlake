@@ -34,4 +34,4 @@ MonoBehaviour:
   disturbedDarkening: 0.14
   grainSize: 0.0003
   rollingNoise: 1.5e-06
-  slipNoise: 3e-06
+  slipNoise: 7.5e-07
