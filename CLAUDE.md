@@ -705,6 +705,9 @@ Code `Scripts/Audio/`, no audio assets. Not in `-batchmode` (benches unaffected)
   that came out as sparse clicks); noise bands get a low-pass above their centre (`Band.lowpass`: a band-pass alone leaves white noise's
   top octaves = fizz); random level wobble on bands and tones cut (it sounded "glorpy"); slipNoise x 0.25 on every ground (turns were
   +10 dB over straight driving); DSP buffer 1024 -> 512 samples (ProjectSettings/AudioManager: physics reaches the sound ~11 ms sooner).
+  Third round: soil slip is smooth noise except stones on gravel/talus (a few cm/s of slip on hardpack gave sparse clicks); backlash knocks
+  need a reversal over 20 % of peak torque held 30 ms (the six P loops trading torque knocked ~10/s) and ring duller (900 Hz); footsteps
+  use the same rubber-contact pitch and blur as tyres, with a noise burst (`FootstepSound.hush`) instead of up to 120 clicks (sand = hush only).
 - **Tools:** `<player> -batchmode -nographics --audio-record <dir> [--audio-scene SoilYard] [--audio-record-at x,z --audio-record-heading 0]
   [--audio-record-speeds 0.3,0.6] [--audio-mic-distance 3] [--audio-trace]` drives the scene's rover (settle, slow, stop, point turn, fast, brake,
   reverse) or the arm's axes (+ a gripper stall), renders every source offline in sim time (add `--rosbridge-url ws://192.0.2.1:9`: a

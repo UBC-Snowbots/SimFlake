@@ -41,7 +41,7 @@ public class WheelSound : SoundEmitter
     ProcSynth.Ring brushTicks, backlash, lugs, grains, stones, slipGrains, thump;
 
     DriveWheel wheel;
-    float torqueSign, torqueLp, lastKnock = -1, impactQuiet, groundLoss, sideLoss, lastGrounded = -1, grainSizeSet = -1, squealHz, tyreShore = 50, clickHzSet = -1, slipClickHzSet = -1, moveLp, spinLp;
+    float torqueSign, torqueLp, lastKnock = -1, impactQuiet, groundLoss, sideLoss, lastGrounded = -1, grainSizeSet = -1, squealHz, tyreShore = 50, clickHzSet = -1, slipClickHzSet = -1, moveLp, spinLp, reverseT;
     readonly Vector3[] hubHist = new Vector3[5];
     int hubCount;
     /// <summary>Events so far (recorder log).</summary>
@@ -66,7 +66,8 @@ public class WheelSound : SoundEmitter
         brushTicks.pulseJitter = 0.3f;
         for (int i = 0; i < gear.Length; i++) { gear[i] = synth.AddTone(g); gear[i].jitter = 0.003f; gear[i].flutter = 0.12f; }
         gearHiss = synth.AddBand(g, 800, 3f); gearHiss.modDepth = 0.3f;
-        backlash = synth.AddRing(g, 1900, 0.012f, 1, 4300, 0.006f, 0.6f, 650, 0.02f, 0.5f);
+        // teeth meeting across the gap ring the gear and housing: a dull clunk (steel gears in a grease-filled housing)
+        backlash = synth.AddRing(g, 900, 0.01f, 1, 2100, 0.004f, 0.4f, 380, 0.02f, 0.6f);
         rollHiss = synth.AddBand(t, 1200, 0.7f); rollHiss.modDepth = 0.15f; rollHiss.modRate = 10;
         lugs = synth.AddRing(t, 550, 0.006f, 1, 1500, 0.003f, 0.5f);
         grains = synth.AddRing(t, 3000, 0.004f, 1, 5500, 0.0025f, 0.6f, 1650, 0.006f, 0.4f);
@@ -165,11 +166,14 @@ public class WheelSound : SoundEmitter
         // backlash: the torque changed direction: the teeth cross the gap and knock. On the torque smoothed over ~40 ms
         // (the gear train's own compliance; PhysX's speed loop dithers step to step), with 10 % hysteresis.
         torqueLp += (w.OutputTorque - torqueLp) * Mathf.Clamp01(Time.fixedDeltaTime / 0.04f);
-        float Tq = torqueLp, thr = 0.1f * Mathf.Max(m.PeakWheelTorque, 0.1f);
+        // The teeth only cross the gap if the reversed torque is real: over 20 % of peak and held for 30 ms (time to take
+        // up the backlash). Brief reversals are the sim's six P loops trading torque, which knocked ~10 times a second.
+        float Tq = torqueLp, thr = 0.2f * Mathf.Max(m.PeakWheelTorque, 0.1f);
         // only while the drive turns: holding still, PhysX's speed loop dithers the torque sign, real gears stay put
         bool moving = wW > 0.3f || Mathf.Abs(w.SetpointSpeed) > 0.3f;
-        if (Tq > thr) { if (torqueSign < 0 && moving) Knock(Tq, m); torqueSign = 1; }
-        else if (Tq < -thr) { if (torqueSign > 0 && moving) Knock(Tq, m); torqueSign = -1; }
+        int side = Tq > thr ? 1 : Tq < -thr ? -1 : 0;
+        if (side != 0 && side != torqueSign) { reverseT += Time.fixedDeltaTime; if (reverseT >= 0.03f) { if (torqueSign != 0 && moving) Knock(Tq, m); torqueSign = side; reverseT = 0; } }
+        else reverseT = 0;
 
         SoundWatts[(int)Part.Motors] = Wem + Wpwm + Wm;
         SoundWatts[(int)Part.Gearboxes] = Wg;
@@ -325,7 +329,10 @@ public class WheelSound : SoundEmitter
         {
             foreach (var t in squeal) t.amp = 0;
             float dd = dSlip, vs = vSlide;
-            float rate = Mathf.Clamp(width * vs / (dd * dd) * 0.3f, 0, 4000f), blur = sand ? 1 : Blur(rate);
+            // rubber shearing soil is a smooth process: only stones (gravel, talus) knock while the tyre slides over them.
+            // Fine soil sliding by a few cm/s gave a few clicks a second: crackle on hardpack
+            float knock = Mathf.Clamp01((d - 0.004f) / 0.02f) * 0.5f;
+            float rate = Mathf.Clamp(width * vs / (dd * dd) * 0.3f, 0, 4000f), blur = sand ? 1 : 1 - knock * (1 - Blur(rate));
             Grains(slipGrains, rate, Ws * 0.6f * (1 - blur));
             float fs = sand ? 800f : fSlipClick * 0.7f;
             Set(scrub, fs, Ws * (0.4f + 0.6f * blur)); scrub.q = 0.6f; scrub.lowpass = fs * 1.5f;
@@ -335,7 +342,7 @@ public class WheelSound : SoundEmitter
     }
 
     /// <summary>Share of grain clicks heard as noise: separate below ~600 a second, a blur above ~3000.</summary>
-    static float Blur(float rate) => Mathf.Clamp01((rate - 600f) / 2400f);
+    public static float Blur(float rate) => Mathf.Clamp01((rate - 600f) / 2400f);
 
     static float Hash(Object o, int salt) => Mathf.Repeat((o.GetInstanceID() * 0.6180339f + salt * 0.381966f) * 7.31f, 1f);
 
