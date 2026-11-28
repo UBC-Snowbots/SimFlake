@@ -453,12 +453,18 @@ SimFlake.EditorTools.ShotgunSetup.SetUpFromCommandLine`, ~1 min: model import, m
   | Part | hp | destroyed = |
   |---|---|---|
   | camera, IMU, GPS, lidar | 40 / 40 / 50 / 70 | its scripts (`RGBCameraCapture`, `ImuSensor`, ...) disabled: the topic stops ("offline") |
-  | drive motor (hit on the wheel) | 110 | `DriveWheel.failed`: no torque, the wheel coasts |
-  | electronics bay (hits on the root body's own colliders, not rockers) | 800 | power lost: every motor coasts, every sensor and `MotorController` (odom) off, arm limp; fire |
+  | drive motor (hit on the wheel) | 110 | `DriveWheel.failed` with `RobotDamage.ShotMotorFailure` (menu SHOT MOTORS): Shorted (default) = generator brake n² kt² / R at the wheel (chassis_2024: ~3 N·m per rad/s, more than the grip at speed), Seized = locked up to 3x the gearhead rating, Open = backdrive friction only (kt I0 n / eta, ~0.3 N·m) |
+  | electronics bay (hits on the root body's own colliders, not rockers) | 800 | power lost: every motor Open (coasts on its gearhead friction), every sensor and `MotorController` (odom) off, arm limp; fire |
   | arm link | 60 + 0.6 x its breakage moment | hits lower `ArmBreakage.Link.integrity` (strengths x 0.25-1); below half the joint's stepper dies (`ArmController.SetMotorDead`); at 0 the link comes off (`ArmBreakage.Break`) |
   Smoke below half health, dark smoke + shorting sparks when destroyed. Hit test: the part's colliders (nearest `Damageable` parent), or a
   box (`Damageable.box`) for sensors without colliders or with tiny ones (chassis_2024's camera collider is 3 x 3 x 4 cm; boxes are at least
   ~6 cm). The IMU on chassis_link sits inside the body, so pellets reach it only through the electronics. Nothing adds colliders to the robot.
+- **One side dead** (bench test `deadside`: 2.5 s straight at 1 m/s, then the right motors fail, still commanded straight for 6 s; nothing
+  steers, the heading change is only the wheel forces): Shorted / Seized spin chassis_2024 and chassis_2026 round the dead side
+  (-190..-300 deg, 0.7-1 rad/s) on every ground. Open: exactly straight on PhysX grounds (rigid Coulomb contacts: the yaw moment, ~left traction
+  x half track ~5 N·m, is far below what static friction on the six wheels resists, and rigid contacts have no lateral creep; a real rubber
+  tyre's slip angles would give a few degrees), 47-60 deg on hardpack and 115-150 on sand (the soil model's shear does creep). The mini rover
+  turns 110-130 deg either way (0.35 tread friction, weak drive).
 - **Menu:** toast per destroyed part; ROVER AND WORLD > DAMAGE lists what is broken and has REPAIR ROVER (fixes everything; the arm comes
   back via `ArmBreakage.Repair`). Sounds (shot, metal tink, pop) are synthesised once into AudioClips, at the master volume.
 - **Test:** `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --rover-config arm --shotgun-shots <dir>` (windowed, in
@@ -490,7 +496,7 @@ Code in `Scripts/Robot/Drivetrain/`, data in `Assets/Robots/Drivetrain/`, setup 
   `CustomDirt` is 0.6/0.5 (it was 0.03 static / 0.4), `Asphalt` 0.8/0.7. Tread material `RoverTread` = 1.0, Multiply.
 - **HUD:** F8 in Play shows per-wheel setpoint, speed, torque, current, winding temperature, load, slip, ground.
 - **Test bench:** `tools/drive_bench.sh [--setup] [-- <flags>]` builds `Scenes/Tests/DriveTest` and runs it headless (no ROS):
-  per rover x ground, accel/cruise, top speed, point turn, arc, command timeout, 10/20/30 deg climbs + hold, perf. Table
+  per rover x ground, accel/cruise, top speed, point turn, arc, one side dead (`deadside`, see Robot damage), command timeout, 10/20/30 deg climbs + hold, perf. Table
   + JSON. Flags for experiments (no rebuild): `--drive-test-trace` (per-wheel state), `--fixed-dt`, `--turnslip`,
   `--speed-gain`, `--integral-time`, `--legacy-drive`, `--solver-iterations p,v`, `--contact-offset`, `--bogie-damping`,
   `--ground-shape box|terrain`, `--drive-test-rovers/-grounds/-only`. Open the scene and press Play to watch it.
@@ -510,6 +516,9 @@ Code in `Scripts/Robot/Drivetrain/`, data in `Assets/Robots/Drivetrain/`, setup 
     The cost: a sphere is 2 x radius wide, so side contact with rocks/walls starts ~75 mm early on chassis_2024.
   - Speed loop is P only by default: with rigid (no tyre compliance) contacts, six wheel integrators fight each other
     (3-4 N·m per wheel of internal torque on flat ground). P only still holds 30 deg slopes (< 1 cm creep).
+  - No velocity damping on the rover: `RobotPhysicsSetup` and `DriveWheel` zero Unity's default 0.05 /s linear/angular damping
+    (a drag with no physical source that also resisted yaw). Nothing else acts on the rover besides joint drives (motors, rocker
+    differential) and contact forces (PhysX, or the soil model's forces applied at each wheel); `turnSlipFactor` only mixes commands.
   - `ArticulationBody.velocity` reads several % high with TGS (1.05 m/s reported at 0.99 true). Angular velocity is fine.
     Use position differences for linear speed (DriveWheel, HUD, bench do; the IMU already did).
 - **Start-up:** for up to 1.5 s after start (until all six wheels carry load) the motors are off and, on soil, the tyres

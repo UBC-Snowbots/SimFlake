@@ -506,6 +506,43 @@ public class DriveTestRunner : MonoBehaviour
             Despawn(r);
         }
 
+        // ---- one side dead: drive straight, then the right side's motors fail (each failure mode), keep commanding straight.
+        // Nothing steers: the heading change comes only from the wheel forces (left drives, right drags / brakes / locks).
+        if (Want("deadside"))
+        {
+            var modes = new[] { DriveWheel.Failure.Open, DriveWheel.Failure.Shorted, DriveWheel.Failure.Seized };
+            for (int m = 0; m < modes.Length; m++)
+            {
+                yield return Spawn(rc, new Vector3(-180 - 40 * m, 0, -150), x => r = x);
+                var d = NewResult(rc, g, "deadside_" + modes[m].ToString().ToLowerInvariant());
+                float v = rc.testSpeed;
+                yield return Drive(r, v, 0, 2.5f, null);
+                float v0 = r.Speed, yaw0 = r.YawCcw; Vector3 p0 = r.Pos, f0 = r.Fwd;
+                var right = r.wheels.Where(w => Vector3.Dot(w.HubWorld - r.root.worldCenterOfMass, r.root.transform.right) > 0).ToArray();
+                foreach (var w in right) { w.failure = modes[m]; w.failed = true; }
+                float yawAcc = 0, last = yaw0, peakRate = 0; var st = new Stats(); float brakeT = 0; int nb = 0;
+                yield return Drive(r, v, 0, 6f, t =>
+                {
+                    yawAcc += Mathf.DeltaAngle(last * Mathf.Rad2Deg, r.YawCcw * Mathf.Rad2Deg); last = r.YawCcw;
+                    peakRate = Mathf.Max(peakRate, Mathf.Abs(r.YawRateCcw)); st.Add(r);
+                    foreach (var w in right) { brakeT += Mathf.Abs(w.OutputTorque); nb++; }
+                });
+                Vector3 dp = r.Pos - p0;
+                d["dead_side"] = "right"; d["cmd_speed"] = v; d["speed_before"] = v0;
+                d["heading_change_deg"] = yawAcc;                          // + = turned left, - = towards the dead right side
+                d["peak_yaw_rate"] = peakRate;
+                d["forward_m"] = Vector3.Dot(dp, f0);
+                d["sideways_m"] = Vector3.Dot(dp, Vector3.Cross(Vector3.up, f0));   // + = left
+                d["dead_wheel_torque_Nm"] = nb > 0 ? brakeT / nb : 0;
+                d["backdrive_friction_Nm"] = right.Length > 0 ? right[0].BackdriveFrictionTorque : 0;
+                d["short_brake_Nm_per_rads"] = right.Length > 0 ? right[0].ShortCircuitDamping : 0;
+                st.Into(d);
+                Debug.Log($"[DriveTest] {rc.label} {g.name} right side {modes[m]}: heading {yawAcc:+0.0;-0.0} deg in 6 s, peak yaw rate {peakRate:0.00} rad/s, " +
+                          $"forward {Vector3.Dot(dp, f0):0.00} m, sideways {Vector3.Dot(dp, Vector3.Cross(Vector3.up, f0)):+0.00;-0.00} m, dead wheel torque {(nb > 0 ? brakeT / nb : 0):0.0} N·m");
+                Despawn(r);
+            }
+        }
+
         // ---- command timeout: commands stop, wheels must stop by themselves
         if (Want("stop"))
         {

@@ -49,6 +49,17 @@ public partial class SimMenu
         GUILayout.Space(12);
         if (GUILayout.Button("REPAIR ROVER", sSegOff, GUILayout.Width(150), GUILayout.Height(28))) { rd.RepairAll(); Toast("ROVER REPAIRED"); }
         EndRow();
+        Row("SHOT MOTORS");
+        int fm = Seg((int)RobotDamage.ShotMotorFailure, new[] { "OPEN", "SHORTED", "SEIZED" });
+        if (fm != (int)RobotDamage.ShotMotorFailure)
+        {
+            RobotDamage.ShotMotorFailure = (DriveWheel.Failure)fm;
+            foreach (var r in FindObjectsOfType<RobotDamage>()) r.Apply();
+        }
+        EndRow();
+        Hint("A dead motor is still geared to its wheel. OPEN: terminals open, the wheel only backdrives the gearhead's friction " +
+             "(nearly free-rolling, like a rover with its power off). SHORTED (default for a shot motor): the windings brake like a " +
+             "generator into their own resistance, n² kt² / R. SEIZED: the gearhead is jammed and the wheel locked.");
         Hint("The astronaut's shotgun (hotbar slot 3) damages the rover: a camera, the IMU, GPS or lidar shot to pieces goes offline " +
              "(its topic stops), a drive motor dies (the wheel coasts), the electronics bay in the body takes all power, arm links " +
              "weaken, their stepper dies, then they come off. REPAIR ROVER fixes all of it (the arm comes back in its home pose).");

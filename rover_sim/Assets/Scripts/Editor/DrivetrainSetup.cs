@@ -327,7 +327,7 @@ namespace SimFlake.EditorTools
                 d.driveType = ArticulationDriveType.Force;   // Velocity/Target types ignore damping (Unity computes its own gains)
                 d.stiffness = 0; d.damping = motor.speedLoopGain; d.forceLimit = motor.PeakWheelTorque;
                 w.xDrive = d;
-                w.jointFriction = 0; w.angularDamping = 0.05f;
+                w.jointFriction = 0; w.angularDamping = 0f; w.linearDamping = 0f;
             }
             if (robot.GetComponent<DrivetrainHud>() == null) robot.AddComponent<DrivetrainHud>();
             try { TreadBaker.BakeInto(spec, wheels.ToList()); }

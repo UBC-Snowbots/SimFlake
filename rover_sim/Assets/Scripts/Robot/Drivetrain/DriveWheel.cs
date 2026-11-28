@@ -50,8 +50,30 @@ public class DriveWheel : MonoBehaviour
 
     /// <summary>Speed target from the drive controller, rad/s in joint space.</summary>
     [NonSerialized] public float TargetSpeed;
-    /// <summary>Motor or controller destroyed (shot, <see cref="Damageable"/>): no torque, the wheel coasts.</summary>
+    /// <summary>Motor or controller dead (shot, power lost: <see cref="Damageable"/>). What the wheel then does is
+    /// <see cref="failure"/>: the motor is still geared to the wheel, so the wheel has to backdrive it.</summary>
     [NonSerialized] public bool failed;
+    public enum Failure
+    {
+        /// <summary>Terminals open (controller unpowered): the wheel backdrives the gearhead and rotor against their
+        /// friction only (no-load current x kt at the motor, through the gearhead backwards). Nearly free-rolling.</summary>
+        Open,
+        /// <summary>Windings / driver shorted (a pellet through them, MOSFETs failed short): the motor is a generator into
+        /// its own resistance, a viscous brake n² kt² / R at the wheel (+ friction). At speed it is stronger than the grip.</summary>
+        Shorted,
+        /// <summary>Gearhead jammed (debris, bent shaft): the wheel is locked up to the gearhead's breaking torque.</summary>
+        Seized,
+    }
+    [NonSerialized] public Failure failure = Failure.Shorted;
+
+    /// <summary>Backdrive friction at the wheel (N·m): the motor's no-load friction torque, through the gearhead the wrong
+    /// way (efficiency divides instead of multiplies).</summary>
+    public float BackdriveFrictionTorque => motor == null ? 0 : motor.torqueConstant * motor.noLoadCurrent * motor.gearRatio / Mathf.Max(motor.gearEfficiency, 0.1f);
+    /// <summary>Shorted-winding brake at the wheel, N·m per rad/s: torque at the motor kt·I with I = kt·ω_m / R, ω_m = n ω.</summary>
+    public float ShortCircuitDamping => motor == null ? 0 :
+        motor.gearRatio * motor.gearRatio * motor.torqueConstant * motor.torqueConstant / Mathf.Max(motor.terminalResistance, 1e-3f) / Mathf.Max(motor.gearEfficiency, 0.1f);
+    /// <summary>Torque at which a jammed / braking gearhead breaks (N·m): a few times its rated continuous torque.</summary>
+    float GearheadBreakTorque => motor == null ? 50f : motor.gearheadMaxTorque * 3f;
 
     // ---- state (read-only, for the HUD / odometry / ROS) ----
     public float SetpointSpeed { get; private set; }     // rad/s, after the acceleration ramp
@@ -127,7 +149,8 @@ public class DriveWheel : MonoBehaviour
     {
         Radius = wheel != null && wheel.radius > 0 ? wheel.radius : MeasureRadius();
         body.jointFriction = 0;          // losses are modelled explicitly
-        body.angularDamping = 0.05f;
+        body.angularDamping = 0f;        // no made-up velocity damping (Unity's default 0.05 also damps the rover's yaw)
+        body.linearDamping = 0f;
         if (balanceWheel) Balance();
         if (motor != null)
         {
@@ -236,8 +259,27 @@ public class DriveWheel : MonoBehaviour
 
         if (failed)
         {
-            SetpointSpeed = Speed; integral = 0; TorqueAvailable = 0; Saturated = false; MotorCurrent = 0;
-            SetDrive(0, 0, 0);
+            // The dead motor is still geared to the wheel: the joint drive (target speed 0) is the reaction of whatever is
+            // left in it. Implicit in PhysX, so a stiff brake / lock stays stable.
+            SetpointSpeed = Speed; integral = 0; TorqueAvailable = 0; Saturated = false;
+            float fric = BackdriveFrictionTorque;
+            switch (failure)
+            {
+                case Failure.Open:
+                    // Coulomb friction: a stiff drive towards 0 that can give at most the friction torque
+                    SetDrive(0, Mathf.Max(fric / 0.05f, 1f), fric);
+                    MotorCurrent = 0;
+                    break;
+                case Failure.Shorted:
+                    // viscous brake + friction (the friction as extra damping near standstill), capped at the gearhead's strength
+                    SetDrive(0, ShortCircuitDamping + fric / Mathf.Max(Mathf.Abs(Speed), 0.5f), GearheadBreakTorque);
+                    MotorCurrent = motor != null ? Mathf.Abs(motor.torqueConstant * Speed * motor.gearRatio / Mathf.Max(motor.terminalResistance, 1e-3f)) : 0;
+                    break;
+                default:
+                    SetDrive(0, 1e4f, GearheadBreakTorque);
+                    MotorCurrent = 0;
+                    break;
+            }
             ApplyGroundForces(dt);
             Stepped?.Invoke(this);
             return;

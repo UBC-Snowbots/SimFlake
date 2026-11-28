@@ -17,6 +17,8 @@ using UnityEngine;
 public class RobotDamage : MonoBehaviour
 {
     // Health points. A pellet does up to ShotgunItem.pelletDamage (25) at close range; a 12-gauge 00 buck shell has 9.
+    /// <summary>What a shot drive motor does (power loss leaves every motor <see cref="DriveWheel.Failure.Open"/>).</summary>
+    public static DriveWheel.Failure ShotMotorFailure = DriveWheel.Failure.Shorted;
     public static float CameraHealth = 40, ImuHealth = 40, GpsHealth = 50, LidarHealth = 70, MotorHealth = 110, ElectronicsHealth = 800;
 
     public readonly List<Damageable> parts = new List<Damageable>();
@@ -171,7 +173,12 @@ public class RobotDamage : MonoBehaviour
         bool power = !PowerLost;
         foreach (var s in sensors)
             foreach (var b in s.scripts) if (b != null) b.enabled = power && !s.part.Destroyed;
-        foreach (var w in wheels) if (w.wheel != null) w.wheel.failed = !power || w.part.Destroyed;
+        foreach (var w in wheels)
+        {
+            if (w.wheel == null) continue;
+            w.wheel.failed = !power || w.part.Destroyed;
+            w.wheel.failure = w.part.Destroyed ? ShotMotorFailure : DriveWheel.Failure.Open;   // unpowered = open terminals
+        }
         if (motorController != null) motorController.enabled = power;
         if (armController != null)
             for (int i = 0; i < ArmController.NUM_CMD; i++)

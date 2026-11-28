@@ -15,6 +15,8 @@ public class RobotPhysicsSetup : MonoBehaviour
     public int solverIterations = 30;
     public int solverVelocityIterations = 20;
     public bool ignoreSelfCollisions = true;
+    [Tooltip("Zero Unity's default 0.05 /s velocity damping on the rover's bodies (no physical source).")]
+    public bool removeDefaultDamping = true;
 
     void Awake()
     {
@@ -24,6 +26,11 @@ public class RobotPhysicsSetup : MonoBehaviour
             root.solverIterations = solverIterations;
             root.solverVelocityIterations = solverVelocityIterations;
         }
+        // Ground up: no velocity damping on the rover's bodies (Unity defaults every ArticulationBody to 0.05 /s linear and
+        // angular, a drag force with no physical source that also resists yaw). Losses come from the drivetrain and contacts.
+        if (removeDefaultDamping)
+            foreach (var b in GetComponentsInChildren<ArticulationBody>())
+                if (b.GetComponentInParent<ArmController>() == null) { b.linearDamping = 0; b.angularDamping = 0; }
     }
 
     void Start()
