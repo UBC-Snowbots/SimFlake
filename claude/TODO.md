@@ -27,7 +27,8 @@ Pick the astronaut's look before playing, and keep it between runs.
 
 ## Sound (the rest)
 
-The sound model is done for the rover, arm and footsteps (CLAUDE.md, "Sound model"). Still wanted:
+The sound model is done for the rover, arm and footsteps (CLAUDE.md, "Sound model"; details and known issues in `claude/sound-model.md`,
+section 11: hardpack still a bit crackly, mini rover motor pitch a bit low). Still wanted:
 
 - **Astronaut:** breathing inside the helmet in first person, the command device's beep. The URC suit needs a microphone the C2 can
   monitor (rule 1.e.iv), and voice commands are worth 10 points (1.e.vi): a capture pipeline (`ListenerCapture` in

@@ -698,16 +698,8 @@ Code `Scripts/Audio/`, no audio assets. Not in `-batchmode` (benches unaffected)
   false hits in 6 s): velocities over 2 steps (10 ms, what a tyre smooths) and > 6 g. Backlash knocks use the torque smoothed over 40 ms and
   only while the drive turns (holding still, the P loop dithers the torque sign). Grain arrivals are timed in mean gaps (a fixed-time schedule
   fired huge clicks when the rate dropped) and at least 30/s. Six identical wheels landing together added up in phase: modes are detuned per wheel.
-  "Deep fried" (first version, team feedback): each source was soft-clipped at its 1 m level, so every loud wheel was squashed at any
-  distance; grain clicks were fixed 3-7 kHz ticks with exponential sizes (the odd grain 20 dB over the rest); the frame rattled off the
-  per-step contact buzz. Fixed by the limiter, Rubber contact pitch, Rayleigh grain sizes and 10 ms windows for the rattle.
-  Second round: ground and brush sounds are gated on real motion (> ~1 cm/s over 50 ms; parked, the solver's jitter "lost" a little power
-  that came out as sparse clicks); noise bands get a low-pass above their centre (`Band.lowpass`: a band-pass alone leaves white noise's
-  top octaves = fizz); random level wobble on bands and tones cut (it sounded "glorpy"); slipNoise x 0.25 on every ground (turns were
-  +10 dB over straight driving); DSP buffer 1024 -> 512 samples (ProjectSettings/AudioManager: physics reaches the sound ~11 ms sooner).
-  Third round: soil slip is smooth noise except stones on gravel/talus (a few cm/s of slip on hardpack gave sparse clicks); backlash knocks
-  need a reversal over 20 % of peak torque held 30 ms (the six P loops trading torque knocked ~10/s) and ring duller (900 Hz); footsteps
-  use the same rubber-contact pitch and blur as tyres, with a noise burst (`FootstepSound.hush`) instead of up to 120 clicks (sand = hush only).
+  Three rounds of team feedback ("deep fried", fizz, rattle when parked, crackle, glorpy arm, loud turns) and what fixed each:
+  **`claude/sound-model.md`** (all the details, formulas, constants, measured numbers, open issues; read it before changing `Scripts/Audio/`).
 - **Tools:** `<player> -batchmode -nographics --audio-record <dir> [--audio-scene SoilYard] [--audio-record-at x,z --audio-record-heading 0]
   [--audio-record-speeds 0.3,0.6] [--audio-mic-distance 3] [--audio-trace]` drives the scene's rover (settle, slow, stop, point turn, fast, brake,
   reverse) or the arm's axes (+ a gripper stall), renders every source offline in sim time (add `--rosbridge-url ws://192.0.2.1:9`: a
@@ -754,6 +746,7 @@ Detailed write-ups live in `claude/` (index: `claude/README.md`); add new ones t
 - `claude/TODO.md`: the team's wish list with notes (character creator + saving, sound, lie-down pose, more task worlds). Check it before starting new features.
 - `claude/urc-rules.md`: URC 2027 rules (source, summary, astronaut sub-mission), what the task worlds model.
 - `claude/rosbridge-camera-starvation.md`: fast `/cmd_vel` starved by camera streams; joystick-rate "phantom" driving.
+- `claude/sound-model.md`: the sound model in full (engine, every source's formulas and constants, tuning history from team feedback, metrics, open issues).
 
 ## Gotchas found during the Jazzy migration
 - rosbridge's JSON (ujson) escapes `/` as `\/`. Envelope strings go through `RosJson.Unquote`; JsonUtility handles it in bodies.
