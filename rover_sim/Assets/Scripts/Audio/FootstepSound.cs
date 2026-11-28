@@ -34,7 +34,8 @@ public class FootstepSound : SoundEmitter
         GroundSpec g = GroundAt(point);
         float d = g != null ? g.grainSize : 0.004f, eta = g != null ? g.rollingNoise : 5e-6f, n = g != null ? g.n : 1f;
         bool soft = g != null && g.deformable && depth > 0.002f;
-        if (d != lastD) { WheelSound.SetGrainModes(grains, d > 0 ? d : 0.002f); lastD = d; }
+        // grains under a rubber sole (Shore ~60) coming down at the heel speed: dull clicks, like under a tyre
+        if (d != lastD) { WheelSound.SetGrainModes(grains, WheelSound.RubberClickHz(d > 0 ? d : 0.002f, 60f, Mathf.Clamp(heelSpeed, 0.1f, 5f) * 0.3f)); lastD = d; }
 
         float v = Mathf.Clamp(heelSpeed, 0.1f, 5f);
         heel.HitEnergy(0.5f * FootMass * v * v * HeelEfficiency * (soft ? 0.15f : 1f));

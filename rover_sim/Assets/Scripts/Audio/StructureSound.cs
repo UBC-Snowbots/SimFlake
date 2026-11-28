@@ -14,14 +14,14 @@ using static SimAudio;
 public class StructureSound : SoundEmitter
 {
     public const float HitEfficiency = 1e-3f;
-    public const float RattleEfficiency = 1e-2f;   // light parts on metal radiate well
+    public const float RattleEfficiency = 5e-3f;   // light parts on metal radiate well
     const float LooseMass = 0.02f;                 // kg per loose part (estimate)
 
     ProcSynth.Ring frame, knock, rattle;
     ArticulationBody root;
     readonly List<ArticulationBody> joints = new List<ArticulationBody>();
     readonly List<float> lastVel = new List<float>();
-    Vector3 lastPos, lastVelBody; int samples;
+    readonly Vector3[] hist = new Vector3[5]; int samples;
     float energy;   // J of sound in the last step, for the log
 
     public float LastWatts { get; private set; }
@@ -32,7 +32,8 @@ public class StructureSound : SoundEmitter
         int im = (int)Part.Impacts;
         frame = synth.AddRing(im, 170, 0.12f, 1, 520, 0.08f, 0.6f, 1450, 0.04f, 0.4f, 3100, 0.02f, 0.25f);
         knock = synth.AddRing(im, 240, 0.04f, 1, 900, 0.02f, 0.5f, 2600, 0.008f, 0.3f);
-        rattle = synth.AddRing(im, 2300, 0.012f, 1, 4100, 0.008f, 0.6f, 1200, 0.015f, 0.4f);
+        // cable bundles, panels, fasteners on aluminium: dull clatter, not the ticks of 2-4 kHz it had
+        rattle = synth.AddRing(im, 1100, 0.012f, 1, 2400, 0.006f, 0.5f, 520, 0.02f, 0.5f);
         foreach (var b in root.GetComponentsInChildren<ArticulationBody>())
         {
             if (b.GetComponent<DriveWheel>() != null) continue;
@@ -43,7 +44,7 @@ public class StructureSound : SoundEmitter
                 joints.Add(b); lastVel.Add(0);
             }
         }
-        lastPos = root.worldCenterOfMass;
+        samples = 0;
     }
 
     internal void Hit(Collision c, ArticulationBody body)
@@ -82,11 +83,18 @@ public class StructureSound : SoundEmitter
             lastVel[i] = w;
         }
         // rattle from the frame's vertical acceleration (from positions: ArticulationBody velocities read high)
-        Vector3 p = root.worldCenterOfMass, v = (p - lastPos) / dt;
-        if ((p - lastPos).sqrMagnitude > 0.25f) { v = Vector3.zero; samples = 0; }   // teleport
-        Vector3 a = (v - lastVelBody) / dt;
-        lastPos = p; lastVelBody = v;
-        float excess = samples++ > 2 ? Mathf.Max(0, Mathf.Abs(Vector3.Dot(a, root.transform.up)) - 0.8f * 9.81f) : 0;
+        // over 10 ms windows, like the wheel impacts: step to step the contacts buzz at 100 Hz with several g that the
+        // frame's own compliance would not pass on (that buzz rattled the frame non-stop on rough ground)
+        Vector3 p = root.worldCenterOfMass;
+        if (samples > 0 && (p - hist[(samples - 1) % 5]).sqrMagnitude > 0.25f) samples = 0;   // teleport
+        hist[samples % 5] = p; samples++;
+        Vector3 a = Vector3.zero;
+        if (samples >= 5)
+        {
+            Vector3 h0 = hist[(samples - 5) % 5], h2 = hist[(samples - 3) % 5], h4 = hist[(samples - 1) % 5];
+            a = ((h4 - h2) - (h2 - h0)) / (4 * dt * dt);
+        }
+        float excess = samples >= 5 ? Mathf.Max(0, Mathf.Abs(Vector3.Dot(a, root.transform.up)) - 0.8f * 9.81f) : 0;
         if (excess > 0)
         {
             float rate = Mathf.Min(40f * excess / 9.81f, 300f);

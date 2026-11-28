@@ -80,6 +80,13 @@ public class DriveMotorSpec : ScriptableObject
     [Tooltip("Hz, the controller's PWM switching frequency. Above ~20 kHz it is inaudible (most BLDC controllers); " +
              "hobby drivers at 1-8 kHz whine loudly, most at half throttle")]
     public float pwmFrequency = 25000f;
+    [Tooltip("Controller's PWM off-time: false = slow decay (the winding sees +V and 0); true = fast decay (both switches off, the " +
+             "current returns through the diodes against the supply, the winding sees +V and -V: about twice the ripple, and " +
+             "it stops at zero instead of reversing). An L298 with PWM on its enable pin is fast decay")]
+    public bool fastDecay = false;
+    [Tooltip("The controller stops switching at a zero command (open-loop duty firmware with no speed loop): parked = silent, " +
+             "no PWM whine or holding current. The sim's speed loop still holds the wheel; only the sound follows the firmware")]
+    public bool coastAtZero = false;
     [Tooltip("Planetary stages in the gearhead (0 = estimate from the ratio, about 6:1 per stage)")]
     public int gearStages = 0;
     [Tooltip("Sun gear teeth per stage: gear mesh frequency = teeth x (sun - carrier) speed")]

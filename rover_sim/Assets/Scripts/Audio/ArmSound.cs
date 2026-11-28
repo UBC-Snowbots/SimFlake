@@ -42,8 +42,10 @@ public class ArmSound : MonoBehaviour
 
 /// <summary>
 /// One arm stepper + gearbox (<see cref="StepperMotorSpec"/> Acoustics):
-///   - step whine at the full-step rate (motor speed / step angle), its harmonics and the electrical frequency (a quarter
-///     of it); power = stepNoise x torque ripple x speed, ripple shrinking with microstepping;
+///   - step whine at the full-step rate (motor speed / step angle) and its harmonics (detent torque), and at the electrical
+///     frequency (a quarter of it) and 2x (phase current offset and the two phases' mismatch, which microstepping does not
+///     remove): power = stepNoise x torque ripple x speed, ripple shrinking with microstepping. The finer the microstepping, the
+///     more of what is left sits at the low electrical lines;
 ///   - gear mesh whine per stage, power = gearNoise x (load loss + churning);
 ///   - lost steps: each pole slip releases the stepper's energy barrier (2 x torque / rotor teeth) as a knock; a stalled
 ///     axis buzzes because it slips many times a second;
@@ -53,7 +55,7 @@ public class StepperSound : SoundEmitter
 {
     public const float SlipEfficiency = 2e-4f, CrashEfficiency = 1e-2f;
     const int MaxStages = 4;
-    ProcSynth.Tone[] step = new ProcSynth.Tone[5], gear = new ProcSynth.Tone[6 * MaxStages];
+    ProcSynth.Tone[] step = new ProcSynth.Tone[6], gear = new ProcSynth.Tone[6 * MaxStages];
     ProcSynth.Ring knock, crash;
     long lastLost = -1;
 
@@ -80,8 +82,11 @@ public class StepperSound : SoundEmitter
         float Tm = d.powered ? d.available / (G * eff) : 0;   // torque at the motor shaft now
         float ripple = 0.05f + 0.5f / Mathf.Max(s.microsteps, 1);
         float W = d.powered ? Finite(s.stepNoise * ripple * Tm * wM) : 0;
-        Set(step[0], stepsPerSec, W * 0.45f); Set(step[1], 2 * stepsPerSec, W * 0.2f); Set(step[2], 3 * stepsPerSec, W * 0.1f);
-        Set(step[3], 4 * stepsPerSec, W * 0.1f); Set(step[4], stepsPerSec / 4, W * 0.15f);
+        // share of the ripple at the electrical lines: none in full-step drive, ~half at 16 microsteps
+        float elec = Mathf.Clamp01(Mathf.Log(Mathf.Max(s.microsteps, 1), 2) / 8f);
+        float fe = stepsPerSec / 4, Wd = W * (1 - elec), We = W * elec;
+        Set(step[0], stepsPerSec, Wd * 0.55f); Set(step[1], 2 * stepsPerSec, Wd * 0.25f); Set(step[2], 3 * stepsPerSec, Wd * 0.1f);
+        Set(step[3], 4 * stepsPerSec, Wd * 0.1f); Set(step[4], 2 * fe, We * 0.6f); Set(step[5], fe, We * 0.4f);
 
         float Pg = Mathf.Abs(d.torque) * wOut * (1f / eff - 1f) + 0.03f * Tm * wM;
         float Wg = Finite(s.gearNoise * Pg);

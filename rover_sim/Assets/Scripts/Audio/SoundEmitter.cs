@@ -70,22 +70,17 @@ public abstract class SoundEmitter : MonoBehaviour
         if (mono.Length < n) mono = new float[n];
         synth.Render(mono, n, sampleRate);
         float g = gain;
+        // no clipping here: this is the level at 1 m, before Unity's distance rolloff (Unity mixes in float, values
+        // over 1 are fine). Clipping it here squashed every loud wheel even from 10 m away. The whole mix goes through
+        // SimAudioLimiter on the listener instead. The clamp only catches a runaway (NaN, a resonator gone unstable).
         for (int i = 0, j = 0; i < n; i++)
         {
-            float v = SoftClip(mono[i] * g);
+            float v = mono[i] * g;
+            if (!(v > -64f && v < 64f)) v = 0;
             for (int c = 0; c < channels; c++, j++) data[j] *= v;
         }
     }
 
     /// <summary>Recorder: <paramref name="n"/> samples (Pa at 1 m) into <paramref name="mix"/>, and per part into <paramref name="stems"/>.</summary>
     public void RenderOffline(float[] mix, int n, int sr, float[][] stems) => synth.Render(mix, n, sr, stems);
-
-    public static float SoftClip(float x)
-    {
-        // linear up to 0.7, then a smooth knee towards 1
-        float a = x < 0 ? -x : x;
-        if (a <= 0.7f) return x;
-        float y = 0.7f + 0.3f * (1f - Mathf.Exp(-(a - 0.7f) / 0.3f));
-        return x < 0 ? -y : y;
-    }
 }

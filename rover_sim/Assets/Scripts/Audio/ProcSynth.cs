@@ -271,9 +271,10 @@ public sealed class ProcSynth
             float gap = sr / rateAvg, t = r.nextGrain * gap;
             while (t < n)
             {
-                // grain sizes vary: exponential amplitudes (mean square = 2 x mean²) around the RMS
-                float e = -(float)Math.Log(1e-6 + Rand01());
-                exc[(int)t] += grainAvg * 0.7071f * e * (Rand01() < 0.5f ? -1f : 1f);
+                // grain sizes vary: Rayleigh amplitudes (mean square 1, so grainAmp stays the RMS). Not exponential: its
+                // long tail fired the odd grain 20 dB over the rest, which crackled like a clipping speaker
+                float e = (float)Math.Sqrt(-Math.Log(1e-6 + Rand01()));
+                exc[(int)t] += grainAvg * e * (Rand01() < 0.5f ? -1f : 1f);
                 t += gap * -(float)Math.Log(1e-6 + Rand01());
             }
             r.nextGrain = (t - n) / gap;

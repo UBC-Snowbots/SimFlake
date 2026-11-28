@@ -18,7 +18,7 @@ MonoBehaviour:
     are DERIVED from those output figures with an ASSUMED 70 % gear efficiency (stall
     2.45/(100x0.7) = 0.035 N\xB7m, kt = 0.035/5 = 7 mN\xB7m/A, R = 12 V/5 A = 2.4
     \u03A9). ESTIMATES: thermal values (none published; a generic 34 mm can), gearhead
-    limit 3 N\xB7m, controller current limit 5 A, acceleration (firmware unknown).\nAcoustics: PWM 1 kHz = ESP32 Arduino analogWrite default (RoverFlake2 FirmFlake Mini_Rover_Firmware_ESP32_FreeRTOS; the STM32 firmware in progress sets up 244 Hz timers): an audible whine. ESTIMATES: 5 commutator segments, 0.8 mH, 3 stages, backlash 2.5 deg, noise efficiencies (a cheap brushed gearmotor: louder brushes and gears than the maxon)."
+    limit 3 N\xB7m, controller current limit 5 A, acceleration (firmware unknown).\nAcoustics: firmware = FirmFlake mini_rover_stm32g431cbu6 (STM32G431, app_main.cpp): six motors on L298s, PWM on the enable pins from TIM1/TIM4 at 16 MHz / 16 / 1000 = 1 kHz (the CubeMX default of 244 Hz is overridden at start): an audible whine. PWM on EN = fast decay (fastDecay). Open loop: duty = command, no speed loop, 0 = coast (coastAtZero: parked is silent). ESTIMATES: 5 commutator segments, 0.8 mH, 3 stages, backlash 2.5 deg, noise efficiencies (a cheap brushed gearmotor: louder brushes and gears than the maxon)."
   nominalVoltage: 12
   noLoadSpeedRpm: 9500
   noLoadCurrent: 0.45
@@ -45,6 +45,8 @@ MonoBehaviour:
   commutatorSegments: 5
   terminalInductance: 0.8
   pwmFrequency: 1000
+  fastDecay: 1
+  coastAtZero: 1
   gearStages: 3
   sunTeeth: 12
   planets: 3

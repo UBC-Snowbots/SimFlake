@@ -666,7 +666,8 @@ Code `Scripts/Audio/`, no audio assets. Not in `-batchmode` (benches unaffected)
   Poisson grains, a pulse train, single hits). Targets are physical (Hz, Pa at 1 m), set by the main thread every physics step, interpolated
   over each audio buffer. Each source is a `SoundEmitter` (AudioSource looping a clip of 1.0, Unity spatialises it, `OnAudioFilterRead`
   multiplies in the synth: so Unity's 1/r rolloff from `minDistance` 1 m makes the levels physical). `SimAudio.FullScalePa` (0.4 Pa = 86 dB)
-  is digital full scale. Pitch follows the simulation speed (time scale, a sim that can't keep up). If a scene has no AudioListener, one is
+  is digital full scale. Sources are not clipped (their signal is the level at 1 m, before the rolloff): the whole mix goes through
+  `SimAudioLimiter` on the AudioListener (1.5 ms look-ahead, -1 dBFS, only acts on rare peaks; the recorder uses the same `Limiter`). Pitch follows the simulation speed (time scale, a sim that can't keep up). If a scene has no AudioListener, one is
   added to the main camera.
 - **Levels = acoustic efficiency x a power the physics already has** (sound power -> Pa at 1 m). Efficiencies are fields on the spec assets
   (Acoustics headers; **all estimates**, set so levels land in the range of real machines, nothing measured on our rovers):
@@ -674,17 +675,18 @@ Code `Scripts/Audio/`, no audio assets. Not in `-batchmode` (benches unaffected)
   |---|---|---|
   | DRIVE MOTORS | BLDC six-step: 6 and 12 x electrical frequency (pole pairs x shaft); brushed: 2 x segments x shaft + brush ticks; PWM tone (+2x, 3x) if < 20 kHz; bearing hiss | `electromagneticNoise` x I²R; PWM: L/R current ripple at the duty cycle; `mechanicalNoise` x friction loss (I0 kt w) |
   | GEARHEADS | per planetary stage: sun teeth x relative speed, 2x/3x, planet-pass sidebands; knock when the torque reverses (only while turning) | `gearNoise` x (load loss from the efficiency + churning); knock = torque x `backlashDeg` |
-  | TYRES ON GROUND | grain clicks at the rate the tread crosses grains of `grainSize` (1-cycle clicks: crunch, not tones), sand hiss, lug slap at lugs x wheel speed on rock | `rollingNoise` x rolling loss |
-  | SLIP AND SCRUB | scrub noise, stick-slip squeal on rock (slide 1-60 cm/s, good grip), soil shear grains | `slipNoise` x slip loss |
+  | TYRES ON GROUND | grain clicks at the rate the tread crosses grains of `grainSize` (1-cycle clicks: crunch, not tones). Pitch = 1 / Hertz contact time of the grain on the tyre rubber (`RubberClickHz`: Shore A, grain size; 3 mm grain ~1.2 kHz, 12 mm ~300 Hz); on gravel/talus part of it is stones knocking each other (their own ring, `GrainHz`). Sand hiss, lug slap at lugs x wheel speed on rock | `rollingNoise` x rolling loss |
+  | SLIP AND SCRUB | scrub noise (on rock pitch = slide speed / 1 mm texture), stick-slip squeal on rock (slide 1-60 cm/s, good grip), soil shear grains (rubber contact pitch) | `slipNoise` x slip loss |
   | IMPACTS AND RATTLE | wheel/hub thump; frame hits; suspension at its stops; loose parts rattling above 0.8 g | ½ m Δv² of the hub (> 6 g over 10 ms); J²/2m of a body collision; ½ I Δw² at a joint limit |
-  | ARM STEPPERS | full-step rate (and harmonics, a quarter of it), gear mesh, a knock per lost pole (stall = buzz), crash when a link breaks | `stepNoise` x ripple x torque x speed (ripple from `microsteps`); pole slip = 2 T / rotor teeth |
+  | ARM STEPPERS | full-step rate and harmonics (detent), electrical frequency (a quarter of it) and 2x (phase mismatch: about half the ripple at 16 microsteps), gear mesh, a knock per lost pole (stall = buzz), crash when a link breaks | `stepNoise` x ripple x torque x speed (ripple from `microsteps`); pole slip = 2 T / rotor teeth |
   | FOOTSTEPS | heel strike, crunch/hiss of the ground under the boot (`Footprints.Planted`) | ½ m v² of the heel (0.4 m/s walking, landing speed); print work x `rollingNoise` |
 - **Rolling vs slip loss on soil** come from the soil model's energy balance: the ground absorbs D = -(F.v + T.w) (whole force, hub velocity
   over 4 steps, axle torque); with net traction F = H - R and slip speed vs, D = H vs + R v + side scrub gives the rolling resistance R
   (`WheelSound.RollingResistanceN`; mini rover: sand and bentonite ~0.12 x load, slickrock ~0). On PhysX contacts: rolling-resistance torque x
   speed and traction x slip speed + friction x side speed. Don't project the soil force onto the contact plane: its backward tilt is R.
-- **Real hardware it is based on:** mini rover PWM = 1 kHz (ESP32 Arduino `analogWrite` in RoverFlake2's `Mini_Rover_Firmware_ESP32_FreeRTOS`):
-  an audible whine, even parked (the speed loop holds a little current). chassis_2024's Phidget DCC1100 BLDC controllers: PWM not published,
+- **Real hardware it is based on:** mini rover = FirmFlake `mini_rover_stm32g431cbu6` (`Core/Src/app/app_main.cpp`): L298 drivers, PWM on the
+  enable pins at 1 kHz (TIM1/TIM4, 16 MHz / 16 / 1000): an audible whine; PWM on EN = fast decay (`fastDecay`); open loop with 0 = coast
+  (`coastAtZero`: parked is silent, though the sim's speed loop still holds the wheel). chassis_2024's Phidget DCC1100 BLDC controllers: PWM not published,
   25 kHz assumed (inaudible). Pole pairs, inductances, stages, teeth, backlash: estimates (asset notes say so).
 - **Measured** (`--audio-record`, microphone 3 m beside the rover, dB SPL): chassis_2024 on CustomDirt 59 at 0.5 m/s, 64 at 1.5 m/s, 69 in a
   point turn (scrub); URC site 58 / 63 at 0.5 / 1 m/s; mini rover 56-61 at 0.26 m/s, motors + gearheads dominate (cheap brushed gearmotors), tyres
@@ -696,9 +698,13 @@ Code `Scripts/Audio/`, no audio assets. Not in `-batchmode` (benches unaffected)
   false hits in 6 s): velocities over 2 steps (10 ms, what a tyre smooths) and > 6 g. Backlash knocks use the torque smoothed over 40 ms and
   only while the drive turns (holding still, the P loop dithers the torque sign). Grain arrivals are timed in mean gaps (a fixed-time schedule
   fired huge clicks when the rate dropped) and at least 30/s. Six identical wheels landing together added up in phase: modes are detuned per wheel.
+  "Deep fried" (first version, team feedback): each source was soft-clipped at its 1 m level, so every loud wheel was squashed at any
+  distance; grain clicks were fixed 3-7 kHz ticks with exponential sizes (the odd grain 20 dB over the rest); the frame rattled off the
+  per-step contact buzz. Fixed by the limiter, Rubber contact pitch, Rayleigh grain sizes and 10 ms windows for the rattle.
 - **Tools:** `<player> -batchmode -nographics --audio-record <dir> [--audio-scene SoilYard] [--audio-record-at x,z --audio-record-heading 0]
   [--audio-record-speeds 0.3,0.6] [--audio-mic-distance 3] [--audio-trace]` drives the scene's rover (settle, slow, stop, point turn, fast, brake,
-  reverse) or the arm's axes (+ a gripper stall), renders every source offline in sim time: `mix.wav`, `stem_<part>.wav`, `segments.csv`
+  reverse) or the arm's axes (+ a gripper stall), renders every source offline in sim time (add `--rosbridge-url ws://192.0.2.1:9`: a
+  non-loopback URL skips the rosbridge auto-launch; otherwise a node on your ROS domain, e.g. joy_arm_control, can take over the arm mid-recording): `mix.wav`, `stem_<part>.wav`, `segments.csv`
   (physics + dB per part), `trace.csv` (wheel 0 per step), log lines `[AudioRecorder]`. `--audio-capture <dir>` does the same drive through
   Unity's real audio (windowed; checks spatialisation: within 3 dB of offline = Unity's centre pan law). `--audio-listen <dir>` records the
   listener during any run (e.g. `--actor-shots`). Windowed runs make sound: route them to a null sink

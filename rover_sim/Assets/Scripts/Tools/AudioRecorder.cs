@@ -272,7 +272,17 @@ public class AudioRecorder : MonoBehaviour
         if (offline)
         {
             float fs = 1f / SimAudio.FullScalePa;
-            WriteWav(Path.Combine(dir, "mix.wav"), left, right, fs);
+            // the mix goes through the same limiter as the live listener (stems stay raw: they are for analysis)
+            var inter = new float[left.Count * 2];
+            for (int i = 0; i < left.Count; i++) { inter[2 * i] = left[i] * fs; inter[2 * i + 1] = right[i] * fs; }
+            var lim = new Limiter();
+            int over = 0;
+            for (int i = 0; i < inter.Length; i++) if (Mathf.Abs(inter[i]) > lim.ceiling) over++;
+            for (int i = 0; i < left.Count; i += 1024) { int n = Mathf.Min(1024, left.Count - i); var buf = new float[n * 2]; System.Array.Copy(inter, 2 * i, buf, 0, n * 2); lim.Process(buf, n, 2, SR); System.Array.Copy(buf, 0, inter, 2 * i, n * 2); }
+            var limL = new List<float>(left.Count); var limR = new List<float>(left.Count);
+            for (int i = 0; i < left.Count; i++) { limL.Add(inter[2 * i]); limR.Add(inter[2 * i + 1]); }
+            WriteWav(Path.Combine(dir, "mix.wav"), limL, limR, 1f);
+            Debug.Log($"[AudioRecorder] limiter: {over * 100.0 / Mathf.Max(inter.Length, 1):0.000} % of samples over -1 dBFS before it, at most {lim.MaxReductionDb:0.0} dB of gain reduction");
             for (int p = 0; p < SimAudio.PartCount; p++)
                 WriteWav(Path.Combine(dir, "stem_" + ((SimAudio.Part)p).ToString().ToLowerInvariant() + ".wav"), stems[p], null, fs);
             // raw pressure (Pa) for analysis
@@ -296,8 +306,8 @@ public class AudioRecorder : MonoBehaviour
             w.Write(Encoding.ASCII.GetBytes("data")); w.Write(n * ch * 2);
             for (int i = 0; i < n; i++)
             {
-                w.Write((short)(Mathf.Clamp(SoundEmitter.SoftClip(l[i] * gain), -1, 1) * 32767));
-                if (r != null) w.Write((short)(Mathf.Clamp(SoundEmitter.SoftClip(r[i] * gain), -1, 1) * 32767));
+                w.Write((short)(Mathf.Clamp(l[i] * gain, -1, 1) * 32767));
+                if (r != null) w.Write((short)(Mathf.Clamp(r[i] * gain, -1, 1) * 32767));
             }
         }
     }
@@ -320,6 +330,7 @@ public class ListenerCapture : MonoBehaviour
             var l = FindObjectOfType<AudioListener>();
             if (l == null || l.GetComponent<ListenerCapture>() != null) return;
             if (current != null) current.Stop();   // keep what the previous scene's listener heard
+            SimAudioLimiter.Ensure(l.gameObject);   // before the capture: filters run in component order
             var c = l.gameObject.AddComponent<ListenerCapture>();
             if (current != null) lock (current.l) { c.keepL.AddRange(current.keepL); c.keepL.AddRange(current.l); c.keepR.AddRange(current.keepR); c.keepR.AddRange(current.r); }
             current = c;

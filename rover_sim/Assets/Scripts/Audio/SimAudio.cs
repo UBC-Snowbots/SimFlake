@@ -180,7 +180,7 @@ public static class SimAudio
     public static float Finite(float v) => float.IsNaN(v) || float.IsInfinity(v) ? 0 : v;
 }
 
-/// <summary>Per frame: pitch follows the simulation speed, make sure there is a listener, forget dead sources.</summary>
+/// <summary>Per frame: pitch follows the simulation speed, make sure there is a listener (with the limiter), forget dead sources.</summary>
 public class SimAudioDriver : MonoBehaviour
 {
     float pitch = 1, sweepT;
@@ -199,10 +199,15 @@ public class SimAudioDriver : MonoBehaviour
         {
             sweepT = Time.unscaledTime + 2f;
             SimAudio.Sweep();
-            if (SimAudio.Live && FindObjectOfType<AudioListener>() == null)
+            if (SimAudio.Live)
             {
-                var cam = Camera.main;
-                if (cam != null) { cam.gameObject.AddComponent<AudioListener>(); Debug.Log($"[SimAudio] no AudioListener in the scene: added one to {cam.name}"); }
+                var l = FindObjectOfType<AudioListener>();
+                if (l == null)
+                {
+                    var cam = Camera.main;
+                    if (cam != null) { l = cam.gameObject.AddComponent<AudioListener>(); Debug.Log($"[SimAudio] no AudioListener in the scene: added one to {cam.name}"); }
+                }
+                if (l != null) SimAudioLimiter.Ensure(l.gameObject);
             }
         }
     }
