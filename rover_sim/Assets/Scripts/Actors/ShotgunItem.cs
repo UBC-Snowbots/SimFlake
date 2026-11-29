@@ -31,8 +31,8 @@ public class ShotgunItem : ActorItem
     // Iron sights (RMB). Code-only (not serialized), so changing them here always takes effect.
     /// <summary>View magnification while aiming down the sights.</summary>
     [System.NonSerialized] public float aimZoom = 1.35f;
-    /// <summary>m from the eye forward to the grip while aiming (rear sight 7 cm further, front bead 49 cm further).</summary>
-    [System.NonSerialized] public float aimEyeToGrip = 0.27f;
+    /// <summary>m from the eye forward to the grip while aiming (rear sight 7 cm further, front bead 49 cm further; 0.27 looked too far).</summary>
+    [System.NonSerialized] public float aimEyeToGrip = 0.245f;
     /// <summary>s to raise the gun to the eye.</summary>
     [System.NonSerialized] public float aimTime = 0.18f;
 
