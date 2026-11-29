@@ -4,7 +4,7 @@ using UnityEngine;
 
 /// <summary>
 /// A double-barrelled 12-gauge (sawn-off coach gun) for testing how the rover copes with damage. LMB fires one barrel,
-/// R breaks it open and reloads (also automatic when both are empty; the fired cases pop out), RMB (hold) raises it to
+/// R breaks it open and reloads (the only way to reload: an empty gun just clicks; the fired cases pop out), RMB (hold) raises it to
 /// the eye and looks along the rib over the iron sights (rear notch + front bead, added to the model here). Each shell is 9 pellets of 00 buckshot
 /// (8.4 mm, 3.5 g, ~400 m/s) in a cone of <see cref="spreadDeg"/>; every pellet is a ray:
 ///   - hits on a robot part (<see cref="Damageable"/>, set up on every rover and arm by <see cref="RobotDamage.EnsureAll"/>)
@@ -18,8 +18,8 @@ using UnityEngine;
 public class ShotgunItem : ActorItem
 {
     public int pelletsPerShell = 9;
-    [Tooltip("Half-angle of the pellet cone (deg). Cylinder bore: ~1 inch of pattern per yard (0.8 deg); sawn-off a bit more.")]
-    public float spreadDeg = 1.2f;
+    [Tooltip("Half-angle of the pellet cone (deg): 0.77 m across at 10 m. Cylinder bore: ~1 inch of pattern per yard (0.8 deg); sawn-off more.")]
+    public float spreadDeg = 2.2f;
     [Tooltip("Health points one pellet takes off a part, up to fullDamageRange.")]
     public float pelletDamage = 25f;
     [Tooltip("m: full damage up to here, then falling to nothing at 4x this.")]
@@ -87,16 +87,27 @@ public class ShotgunItem : ActorItem
         get
         {
             string shells = (Loaded >= 1 ? "<color=#ff6050>■</color>" : "□") + (Loaded >= 2 ? "<color=#ff6050>■</color>" : "□");
-            return $"SHOTGUN  {shells}  {(Reloading ? "<color=#ffad2e>RELOADING</color>" : Loaded == 0 ? "EMPTY" : "")}   [LMB] FIRE   [RMB] AIM   [R] RELOAD";
+            return $"SHOTGUN  {shells}  {(Reloading ? "<color=#ffad2e>RELOADING</color>" : Loaded == 0 ? (Time.time - dryAt < 0.6f ? "<color=#ff6050>EMPTY: [R] RELOAD</color>" : "<color=#ffad2e>EMPTY: [R] RELOAD</color>") : "")}   [LMB] FIRE   [RMB] AIM   [R] RELOAD";
         }
     }
 
     public override void Primary()
     {
         if (Reloading) return;
-        if (Loaded <= 0) { StartReload(); return; }
+        if (Loaded <= 0) { DryFire(); return; }
         Fire();
     }
+
+    // Empty: the hammer clicks, nothing else (reloading is R only).
+    void DryFire()
+    {
+        if (Owner == null || model == null) return;
+        ComputePose(Owner);
+        DamageEffects.Click(muzzle != null ? muzzle.position : gunPos);
+        recoil = Mathf.Max(recoil, 0.12f);
+        dryAt = Time.time;
+    }
+    float dryAt = -10f;
 
     public override void Reload() { if (!Reloading && Loaded < 2) StartReload(); }
     public override void Held(bool primary, bool secondary) { aiming = secondary; }
@@ -299,7 +310,6 @@ public class ShotgunItem : ActorItem
         foreach (var kv in tally) sb.Append(sb.Length > 0 ? ", " : "").Append(kv.Value).Append(" x ").Append(kv.Key);
         LastReport = sb.ToString();
         Debug.Log($"[Shotgun] shot {ShotsFired} from {m:F2} towards {aim:F2} ({Vector3.Distance(m, aim):0.0} m): {LastReport}");
-        if (Loaded <= 0) StartReload();
     }
 
     // One pellet: the nearest of (world collider, part hit box). Returns what it hit, for the log.

@@ -2007,7 +2007,7 @@ MonoBehaviour:
   itemName: SHOTGUN
   secret: 1
   pelletsPerShell: 9
-  spreadDeg: 3.2
+  spreadDeg: 2.2
   pelletDamage: 25
   fullDamageRange: 10
   range: 150

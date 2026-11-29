@@ -414,7 +414,7 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   the look (look up = arm up), RMB picks FOLLOW/STAY/FETCH/COME/GIVE, LMB sends with a little jab (`CommandDeviceItem.Sent` event + toast;
   not on ROS yet). `SignItem`: carried by the handle; LMB raises a 42 cm board with a 30 cm ArUco 4x4_50 tag in front of the chest, both
   hands on its edges (RMB next id, textures from `Resources/Textures/Aruco`). `ShotgunItem` (slot 3): a sawn-off double-barrel held low in
-  both hands, LMB fires a barrel, R breaks it open and reloads (automatic when both are empty; only the fired cases pop out, as Rigidbodies),
+  both hands, LMB fires a barrel, R breaks it open and reloads (R only: an empty gun clicks; only the fired cases pop out, as Rigidbodies),
   RMB (hold) aims down the iron sights (rear notch + brass bead added on the rib in code; line of sight through the eye, view zoom
   `aimZoom` 1.35, mouse slowed by the same factor, no crosshair). Items get R / held buttons / zoom through `ActorItem.Reload`, `Held`,
   `Zoom`, `HidesCrosshair`. It damages robots, see Robot damage.
@@ -449,7 +449,8 @@ SimFlake.EditorTools.ShotgunSetup.SetUpFromCommandLine`, ~1 min: model import, m
   (Unity drops them as "self-intersecting"; ear clipping now: an older version fanned them round centre vertices inserted mid-file without
   renumbering, which scrambled the receiver and stock into shards; `--repair <obj>` undoes that). Without the .mtl Unity merges everything into one submesh. Prefab: origin = right-hand grip,
   +z = out of the muzzle, children `Muzzle`, `Forend`, 0.66 m long.
-- **Ballistics:** 9 pellets (00 buck) per shell, each a ray in a 1.2 deg cone (cylinder bore ~1 inch per yard), converging on where the eyes
+- **Ballistics:** 9 pellets (00 buck) per shell, each a ray in a 2.2 deg half-angle cone (0.77 m across at 10 m; set in the
+  astronaut prefab, which overrides the code default), converging on where the eyes
   look (first and third person: from the eyes, so an orbiting camera doesn't swing the gun). 25 hp per pellet up to 10 m, nothing at 40 m.
   Each pellet pushes what it hits (1.2 N·s, articulation bodies and rigidbodies). Sparks + a pellet mark on robots, dust on the ground.
 - **Parts** (`RobotDamage.EnsureAll`, run when the shotgun is selected / fired: added at runtime to every `MotorController` and

@@ -112,6 +112,7 @@ public partial class SimMenu
     {
         for (int i = 0; i < maxShots && !done(); i++)
         {
+            if (gun.Loaded == 0) gun.Reload();   // no auto-reload: R only
             while (gun.Reloading) yield return null;
             if (aimAt != null) AimAt(a, PartCentre(aimAt));
             yield return null;
@@ -196,8 +197,13 @@ public partial class SimMenu
             Debug.Log($"[ShotgunShots] aimed shot: {gun.LastReport}");
             yield return Wait(0.4f);
             gun.Primary();
+            yield return Wait(0.4f);
+            gun.Primary();   // empty: clicks, must not reload by itself
             yield return Wait(gun.reloadTime + 0.2f);
-            Debug.Log($"[ShotgunShots] both barrels fired, reload ejected {gun.LastEjected} (total {gun.ShellsEjected - before}), loaded {gun.Loaded}");
+            Debug.Log($"[ShotgunShots] both barrels fired + a click on empty: reloading {gun.Reloading}, loaded {gun.Loaded} (want false, 0)");
+            gun.Reload();
+            yield return Wait(gun.reloadTime + 0.2f);
+            Debug.Log($"[ShotgunShots] R: reload ejected {gun.LastEjected} (total {gun.ShellsEjected - before}), loaded {gun.Loaded}");
             gun.Primary(); yield return Wait(0.4f);
             gun.Reload();
             yield return Wait(gun.reloadTime + 0.2f);

@@ -420,4 +420,6 @@ public static class DamageEffects
     public static void Tink(Vector3 p) => Play(TinkClip, p, 0.35f, Random.Range(0.75f, 1.3f), 1f);
     public static void Pop(Vector3 p) => Play(PopClip, p, 0.8f, Random.Range(0.9f, 1.1f), 1.5f);
     public static void Shot(Vector3 p) => Play(ShotClip, p, 1f, Random.Range(0.96f, 1.04f), 4f);
+    /// <summary>Hammer falling on an empty chamber.</summary>
+    public static void Click(Vector3 p) => Play(TinkClip, p, 0.22f, Random.Range(1.9f, 2.1f), 1f);
 }
