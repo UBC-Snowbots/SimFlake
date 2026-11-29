@@ -254,7 +254,7 @@ public partial class SimMenu
         GUILayout.EndHorizontal();
         Hint($"[{KeyName(controlKey)}] switches between the rover and each astronaut (one is brought in next to the rover if the world has none). " +
              "The suit camera publishes /astronaut/camera/image_raw + camera_info (the second astronaut /astronaut2/...). " +
-             "The rover keeps running while you walk: arrow keys and ROS still drive it.");
+             "The rover keeps running while you walk: arrow keys and ROS still drive it. Their look: the CHARACTER tab.");
     }
 
     List<Hotkey> ActorHotkeys()

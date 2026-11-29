@@ -3,27 +3,17 @@
 Things the team wants next, with what is already there to build on. Pick one up and move it to CLAUDE.md (as how it
 works) once it is done. Smaller "not done" items live in their own CLAUDE.md sections (Actors, Soil, Arm, URC site).
 
-## Character creation scene (with saving)
+## Character creator (the rest)
 
-Pick the astronaut's look before playing, and keep it between runs.
+The creator is done (CLAUDE.md, Actors: Esc > CHARACTER, saved to `character.json`). Still wanted:
 
-- **Already there:** `CharacterLook` (on the actor) assembles head / body / legs / feet by outfit name from
-  `Resources/Actors/CharacterParts.asset` (45 parts, 11 outfits, one shared skeleton) plus the home-made accessories
-  (fishbowl, box backpack, taped camera: bools). Change the fields, call `Apply()`; the first-person hiding and renderer
-  lists follow its `Changed` event. `CharacterParts.Outfits(slot)` lists the choices per slot. `--actor-shots` already renders
-  every outfit (`look_*.png`), handy for thumbnails.
-- **To build:**
-  - A screen: either a small scene in the build (title-screen style; the roadmap's standalone player wants a title screen
-    anyway) or a SimMenu tab/overlay. A turntable view of the astronaut, per slot "< outfit >" pickers, accessory toggles,
-    maybe colour tints (materials are shared per name in `Actors/Characters/Materials`: tint with a
-    `MaterialPropertyBlock` per renderer, don't edit the shared .mat).
-  - Saving: a small JSON (`JsonUtility`) of the CharacterLook fields in `Application.persistentDataPath`
-    (`~/.config/unity3d/DefaultCompany/rover_sim/` on Linux), loaded in `CharacterLook.Awake` before `Apply()`. Several
-    named presets would suit several actors (astronaut, setup crew). Players and the editor share that folder; mind that
-    tests (`--actor-shots`) should not overwrite a real save.
-  - More parts: Quaternius Ultimate Modular Women, Animated Men, Animated Women (CC0, same style, links in
-    `ThirdParty/Quaternius/UltimateModularMen/LICENSE.txt`). Check first whether their skeletons match the men's 62 bones
-    (bone names and order); if not, a part needs its own skeleton or retargeting, and the IK bone names may differ.
+- **On the title screen** too (pick the look before START). The tab's drawing (`SimMenu.DrawCharacter`) and preview are reusable;
+  the title page would need room for it (a CHARACTER button that swaps the left panel, say).
+- **Named presets** per actor (astronaut, setup crew): `CharacterLook.Data` is the unit; a list of them in the save file.
+- **More parts:** Quaternius Ultimate Modular Women, Animated Men, Animated Women (CC0, same style, links in
+  `ThirdParty/Quaternius/UltimateModularMen/LICENSE.txt`). Check first whether their skeletons match the men's 62 bones
+  (bone names and order); if not, a part needs its own skeleton or retargeting, and the IK bone names may differ.
+- The menu is getting crowded (seven tabs): regroup the tabs at some point.
 
 ## Sound (the rest)
 

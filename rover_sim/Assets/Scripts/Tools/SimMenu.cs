@@ -8,7 +8,7 @@ using UnityEngine.SceneManagement;
 /// scene doesn't have that feature), CAMERA (free / follow camera, view graphics quality, rover sensor camera resolution),
 /// SOIL (soil model quality, ruts), ROVER AND WORLD (swap the rover for another kind, arm, environment: time of day and weather,
 /// load another scene of the build), ROS (drive input, start/stop ROS nodes: SimMenuRos.cs), AUDIO (volume of each part
-/// of the sound model: SimMenuAudio.cs). V toggles the follow camera without opening the menu.
+/// of the sound model: SimMenuAudio.cs), CHARACTER (character creator: SimMenuCharacter.cs). V toggles the follow camera without opening the menu.
 ///
 /// Nothing to add to scenes: it creates itself after the first scene loads (not in -batchmode, so benches, PlayShots
 /// and the soil demo are unaffected). Settings are runtime only; in the editor, graphics quality settings are put back
@@ -38,8 +38,8 @@ public partial class SimMenu : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Create()
     {
-        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots"), gunShots = Arg("--shotgun-shots"), titleShots = Arg("--title-shots");
-        if ((Application.isBatchMode && shots == null && actorShots == null && gunShots == null && titleShots == null) || Instance != null) return;
+        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots"), gunShots = Arg("--shotgun-shots"), titleShots = Arg("--title-shots"), charShots = Arg("--character-shots");
+        if ((Application.isBatchMode && shots == null && actorShots == null && gunShots == null && titleShots == null && charShots == null) || Instance != null) return;
         var go = new GameObject("SimFlake Menu");
         DontDestroyOnLoad(go);
         var menu = go.AddComponent<SimMenu>();
@@ -47,6 +47,7 @@ public partial class SimMenu : MonoBehaviour
         else if (actorShots != null) menu.StartCoroutine(menu.ActorShots(actorShots));
         else if (gunShots != null) menu.StartCoroutine(menu.ShotgunShots(gunShots));
         else if (titleShots != null) menu.StartCoroutine(menu.TitleShots(titleShots));
+        else if (charShots != null) menu.StartCoroutine(menu.CharacterShots(charShots));
     }
 
     static string Arg(string n) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
@@ -151,7 +152,7 @@ public partial class SimMenu : MonoBehaviour
     // ---------------------------------------------------------------- state
     bool open;
     int tab;
-    static readonly string[] Tabs = { "CONTROLS", "CAMERA", "SOIL", "ROVER AND WORLD", "ROS", "AUDIO" };
+    static readonly string[] Tabs = { "CONTROLS", "CAMERA", "SOIL", "ROVER AND WORLD", "ROS", "AUDIO", "CHARACTER" };
     Vector2 scroll;
     string toast; float toastUntil;
 
@@ -197,6 +198,7 @@ public partial class SimMenu : MonoBehaviour
     {
         SceneManager.sceneLoaded -= OnSceneLoaded;
         ArmBreakage.Broke -= OnArmBroke;
+        DestroyPreview();
         if (Instance == this) Instance = null;
     }
 
@@ -386,6 +388,7 @@ public partial class SimMenu : MonoBehaviour
     void Update()
     {
         fps = Mathf.Lerp(fps, 1f / Mathf.Max(Time.unscaledDeltaTime, 1e-4f), 0.05f);
+        UpdateCharacterPreview();
         if (OnTitle) { if (open) SetOpen(false); TitleUpdate(); return; }      // the title page instead of the Esc menu
 
         if (pendingSwap >= 0) { int k = pendingSwap; pendingSwap = -1; SwapRover(k); }
@@ -782,14 +785,19 @@ public partial class SimMenu : MonoBehaviour
         // Tabs.
         float tabY = panel.y + 78;
         if (advanced) { DrawAdvanced(panel, x0, tabY); DrawFooter(panel, x0); return; }
-        float tabX = x0;
+        float tabX = x0, advW = 150;
+        // tabs share the row left of ADVANCED: padding shrinks when there are many
+        float textW = 0, avail = panel.xMax - 28 - advW - 12 - x0 - 6 * (Tabs.Length - 1);
+        for (int i = 0; i < Tabs.Length; i++) textW += sTabOff.CalcSize(new GUIContent(Tabs[i])).x;
+        float pad = Mathf.Clamp((avail - textW) / Tabs.Length, 12, 28);
         for (int i = 0; i < Tabs.Length; i++)
         {
-            float tabW = Mathf.Max(112, sTabOff.CalcSize(new GUIContent(Tabs[i])).x + 28);
+            float tw = sTabOff.CalcSize(new GUIContent(Tabs[i])).x;
+            float tabW = tw + pad;
             if (GUI.Button(new Rect(tabX, tabY, tabW, 32), Tabs[i], i == tab ? sTabOn : sTabOff)) { tab = i; scroll = Vector2.zero; }
             tabX += tabW + 6;
         }
-        if (GUI.Button(new Rect(panel.xMax - 208, tabY, 180, 32), "ADVANCED  ▸", sTabOff)) { advanced = true; scroll = Vector2.zero; FindRovers(); }
+        if (GUI.Button(new Rect(panel.xMax - 28 - advW, tabY, advW, 32), "ADVANCED  ▸", sTabOff)) { advanced = true; scroll = Vector2.zero; FindRovers(); }
         Fill(new Rect(panel.x + 12, tabY + 32, panel.width - 24, 2), Cyan);
 
         // Content.
@@ -804,6 +812,7 @@ public partial class SimMenu : MonoBehaviour
             case 3: DrawWorld(); break;
             case 4: DrawRos(); break;
             case 5: DrawAudio(); break;
+            case CharacterTab: DrawCharacter(content.width - 20); break;
         }
         GUILayout.EndScrollView();
         GUILayout.EndArea();

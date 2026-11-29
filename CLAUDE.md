@@ -415,7 +415,7 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
   the title, each rover in the truck, then START into the first world (log `[TitleShots] started ..., rover ...`).
 
 ## In-game menu and cameras
-`Scripts/Tools/SimMenu.cs`: **Esc** in Play / a player opens a menu with six tabs plus ADVANCED. Tab switches to the astronaut (see Actors). CONTROLS lists every hotkey except the menu's own
+`Scripts/Tools/SimMenu.cs`: **Esc** in Play / a player opens a menu with seven tabs plus ADVANCED (the last, CHARACTER, is the character creator: see Actors). Tab switches to the astronaut (see Actors). CONTROLS lists every hotkey except the menu's own
 (Esc, Q/E) and greys out the ones the scene lacks; add new hotkeys to `SimMenu.Hotkeys()`. CAMERA has free/follow camera, Unity quality level, AA,
 shadows, terrain detail, frame cap and the rover cameras' ROS resolution/rate/JPEG. SOIL has quality, ruts and soil ms/step. ROVER AND WORLD swaps the rover (ROVER > MODEL), shows the arm, has an ENVIRONMENT section
 (the scene's `SkyEnvironment` time of day and weather, no hotkeys on purpose) and loads another scene of the build. ROS (`Tools/SimMenuRos.cs`)
@@ -475,12 +475,26 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   Their colours are linear values: the setup converts them to sRGB and makes them matte (`Actors/Characters/Materials`, one per source
   name), which gives the pale washed-out look of the pack's previews (chosen on purpose, garage / Garry's Mod vibe).
   Same style, not imported yet: Ultimate Modular Women, Animated Men, Animated Women (Quaternius, CC0, links in that LICENSE.txt).
-- **`CharacterLook`** (on the actor; groundwork for a character creator): head / body / legs / feet by outfit name from `CharacterParts`
+- **`CharacterLook`** (on the actor): head / body / legs / feet by outfit name from `CharacterParts`
   (`Resources/Actors/CharacterParts.asset`, 45 parts; each body knows its forearm and hand material for the first-person hands), skinned
   onto the actor's bones by name, plus home-made accessories built from primitives: fishbowl helmet (glass), cardboard box backpack with
   duct-tape straps and a hose, an action camera taped behind the suit camera (moves with M). Change the fields and call `Apply()`;
   the hands and the first-person hiding follow (`Changed`). Default: Casual head and legs, Worker body (hi-vis) and boots.
   The space suit helmet's hoses shared the visor's black material and read as hair: the setup splits them (`SplitHelmet`).
+  Colours: `skinTone` / `hairColour` replace the Skin* / Hair*, Eyebrows, Moustache colours (Punk's mohawk is the generic `Red`:
+  `HairByOutfit`), `bodyTint` / `legsTint` / `feetTint` multiply the rest of that part (eyes, visor untouched); alpha 0 = the pack's own.
+  Done with a `MaterialPropertyBlock` per renderer and material slot, so the shared .mat files never change.
+- **Character creator** (Esc > CHARACTER, `Tools/SimMenuCharacter.cs`): per-slot "< outfit >" steppers + WHOLE OUTFIT, colour
+  swatches, accessory toggles, RANDOM / RESET, and a turntable preview (drag to turn, scroll / HEAD to zoom). The preview is its own copy of
+  the Astronaut prefab stripped to the look (no controller, items, cameras, colliders, sounds: Tab can't pick it, nothing is published),
+  5 km above the origin on layer 31, which only its camera and its two studio lights use; it renders only while the tab is shown.
+  Each change goes onto every astronaut in the world at once and is saved as JSON (`CharacterLook.Data`) to `CharacterLook.SavePath`
+  (`~/.config/unity3d/DefaultCompany/rover_sim/character.json`, shared by players and the editor; `--character-save <file>` for another),
+  which every astronaut loads in `Awake` (`useSavedLook`), so it carries across scenes and runs. `--actor-shots` / `--shotgun-shots`
+  ignore the save (they show the default look). One look for all astronauts; named presets per actor are not done.
+  Test: `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --character-shots <dir>` (windowed): pictures of the tab with
+  a few looks (saved in `<dir>`, never the real save), checks the save round-trips and that a newly brought-in astronaut wears it
+  (`[CharacterShots]` lines, exit 1 if not).
 - **`AstronautController`:** CharacterController (walk 1.4, run 3.2, crouch 0.7 m/s, jump 0.4 m), PlayableGraph blend of Idle / Walk / Run /
   Run_Back / Run_Left / Run_Right on one shared phase (cycle rate from each clip's own ground speed, measured from the planted foot by the
   setup: walk 1.34, run 3.08 m/s). No jump or crouch clips: done after the Animator by IK (hips lowered, two-bone leg IK onto the feet, which
@@ -515,7 +529,7 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   takes control, walks, runs, strafes, crouches, jumps, raises the sign, walks on the nearest sand and looks at the prints, each suit camera
   mount, every outfit from the front (`look_*.png`), back to the rover; PNGs + log lines `[ActorShots]` / `[Footprints]`.
 - **Not done:** ROS for the device (and voice / gesture commands, 1.e.vi), the beckoning gesture (the model has a Wave clip), picking things
-  up (Fetch/Give belong to the rover), more actors, the character creator screen (CharacterLook is ready for it). The walk clip puts the feet nearly in one line, so prints are close to single file.
+  up (Fetch/Give belong to the rover), more actors, named look presets per actor, the creator on the title screen. The walk clip puts the feet nearly in one line, so prints are close to single file.
 
 ## Drive physics (drivetrain model)
 Code in `Scripts/Robot/Drivetrain/`, data in `Assets/Robots/Drivetrain/`, setup in `Editor/DrivetrainSetup.cs`.
@@ -870,7 +884,7 @@ For automated tests, use an isolated ROS graph so you don't publish onto the tea
 
 ## Notes in `claude/`
 Detailed write-ups live in `claude/` (index: `claude/README.md`); add new ones there with a one-line pointer here.
-- `claude/TODO.md`: the team's wish list with notes (character creator + saving, sound, lie-down pose, more task worlds). Check it before starting new features.
+- `claude/TODO.md`: the team's wish list with notes (more character parts, sound, lie-down pose, more task worlds). Check it before starting new features.
 - `claude/urc-rules.md`: URC 2027 rules (source, summary, astronaut sub-mission), what the task worlds model.
 - `claude/rosbridge-camera-starvation.md`: fast `/cmd_vel` starved by camera streams; joystick-rate "phantom" driving.
 - `claude/cake/`: never open, list or search it unless the user explicitly asks for `cake/` (not when exploring or looking for context).

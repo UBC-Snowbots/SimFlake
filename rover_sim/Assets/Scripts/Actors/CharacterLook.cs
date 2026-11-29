@@ -18,9 +18,9 @@ public class CharacterLook : MonoBehaviour
     public Transform skeleton;
 
     [Header("Parts (outfit names, see CharacterParts)")]
-    public string head = "Casual2";
+    public string head = "Casual";
     public string body = "Worker";
-    public string legs = "Casual2";
+    public string legs = "Casual";
     public string feet = "Worker";
     public string extra = "";
 
@@ -29,6 +29,19 @@ public class CharacterLook : MonoBehaviour
     public bool boxBackpack = true;
     public bool tapedCamera = true;
     public Material glass, cardboard, tape, gadget;
+
+    [Header("Colours (alpha 0 = the pack's own colour)")]
+    [Tooltip("Replaces the pack's Skin / Skin_Darker colour")]
+    public Color skinTone = Clear;
+    [Tooltip("Replaces the colour of hair, eyebrows and moustache")]
+    public Color hairColour = Clear;
+    [Tooltip("Multiplies every other colour of that part (white = unchanged)")]
+    public Color bodyTint = Clear, legsTint = Clear, feetTint = Clear;
+
+    [Tooltip("Load the look saved by the character creator (Esc > CHARACTER) on Awake")]
+    public bool useSavedLook = true;
+    /// <summary>Suit camera the taped camera goes on when there is no AstronautController (the creator's preview).</summary>
+    [NonSerialized] public Transform suitCameraOverride;
 
     /// <summary>The look was rebuilt (renderers and the first-person hands' materials change).</summary>
     public event Action Changed;
@@ -44,7 +57,93 @@ public class CharacterLook : MonoBehaviour
     [SerializeField, HideInInspector] List<GameObject> built = new List<GameObject>();
     Dictionary<string, Transform> bones;
 
-    void Awake() { Apply(); }
+    static readonly Color Clear = new Color(0, 0, 0, 0);
+
+    void Awake()
+    {
+        if (useSavedLook) { var d = LoadSaved(); if (d != null) Set(d, false); }
+        Apply();
+    }
+
+    // ------------------------------------------------------------------ saving (character creator)
+
+    /// <summary>Everything the character creator sets, as saved to <see cref="SavePath"/>.</summary>
+    [Serializable]
+    public class Data
+    {
+        public string head = "Casual", body = "Worker", legs = "Casual", feet = "Worker", extra = "";
+        public bool fishbowlHelmet = true, boxBackpack = true, tapedCamera = true;
+        public Color skinTone = Clear, hairColour = Clear, bodyTint = Clear, legsTint = Clear, feetTint = Clear;
+        public Data Copy() => (Data)MemberwiseClone();
+    }
+
+    public Data Get() => new Data
+    {
+        head = head, body = body, legs = legs, feet = feet, extra = extra,
+        fishbowlHelmet = fishbowlHelmet, boxBackpack = boxBackpack, tapedCamera = tapedCamera,
+        skinTone = skinTone, hairColour = hairColour, bodyTint = bodyTint, legsTint = legsTint, feetTint = feetTint,
+    };
+
+    public void Set(Data d, bool apply = true)
+    {
+        head = d.head; body = d.body; legs = d.legs; feet = d.feet; extra = d.extra ?? "";
+        fishbowlHelmet = d.fishbowlHelmet; boxBackpack = d.boxBackpack; tapedCamera = d.tapedCamera;
+        skinTone = d.skinTone; hairColour = d.hairColour; bodyTint = d.bodyTint; legsTint = d.legsTint; feetTint = d.feetTint;
+        if (apply) Apply();
+    }
+
+    /// <summary>~/.config/unity3d/DefaultCompany/rover_sim/character.json on Linux (players and the editor share it);
+    /// <c>--character-save &lt;file&gt;</c> uses another file (tests).</summary>
+    public static string SavePath
+    {
+        get
+        {
+            if (savePath != null) return savePath;
+            var a = Environment.GetCommandLineArgs();
+            int i = Array.IndexOf(a, "--character-save");
+            return savePath = i >= 0 && i + 1 < a.Length ? a[i + 1] : System.IO.Path.Combine(Application.persistentDataPath, "character.json");
+        }
+        set => savePath = value;
+    }
+    static string savePath;
+
+    /// <summary>Test runs that render the default look don't read the user's save.</summary>
+    static bool IgnoreSave
+    {
+        get
+        {
+            var a = Environment.GetCommandLineArgs();
+            return Array.IndexOf(a, "--actor-shots") >= 0 || Array.IndexOf(a, "--shotgun-shots") >= 0;
+        }
+    }
+
+    /// <summary>The saved look, or null (none yet, unreadable, or a test run).</summary>
+    public static Data LoadSaved()
+    {
+        if (IgnoreSave) return null;
+        try
+        {
+            if (!System.IO.File.Exists(SavePath)) return null;
+            return JsonUtility.FromJson<Data>(System.IO.File.ReadAllText(SavePath));
+        }
+        catch (Exception e) { Debug.LogWarning($"[CharacterLook] can't read {SavePath}: {e.Message}"); return null; }
+    }
+
+    public static bool Save(Data d)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(SavePath));
+            System.IO.File.WriteAllText(SavePath, JsonUtility.ToJson(d, true));
+            return true;
+        }
+        catch (Exception e) { Debug.LogWarning($"[CharacterLook] can't save {SavePath}: {e.Message}"); return false; }
+    }
+
+    public static void DeleteSave()
+    {
+        try { if (System.IO.File.Exists(SavePath)) System.IO.File.Delete(SavePath); } catch (Exception) { }
+    }
 
     public void Apply()
     {
@@ -74,7 +173,54 @@ public class CharacterLook : MonoBehaviour
             }
         }
         BuildAccessories();
+        ApplyColours();
         Changed?.Invoke();
+    }
+
+    // ------------------------------------------------------------------ colours (per renderer, shared .mat untouched)
+
+    static readonly int ColorId = Shader.PropertyToID("_Color");
+    MaterialPropertyBlock block;
+
+    static bool IsSkin(string m) => m.StartsWith("Skin", StringComparison.OrdinalIgnoreCase);
+    static bool IsHair(string m) => m.StartsWith("Hair", StringComparison.OrdinalIgnoreCase) ||
+        m.StartsWith("Eyebrow", StringComparison.OrdinalIgnoreCase) || m.StartsWith("Moustache", StringComparison.OrdinalIgnoreCase);
+    // heads whose hair uses a generic colour material: Punk's "Red" is the mohawk (and the lips: same material, they
+    // follow the hair), "Red_Dark" the shaved sides
+    static readonly Dictionary<string, string[]> HairByOutfit = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        { "Punk", new[] { "Red", "Red_Dark" } },
+    };
+    static bool IsFixed(string m) => m.StartsWith("Eye", StringComparison.OrdinalIgnoreCase) || m.StartsWith("Visor", StringComparison.OrdinalIgnoreCase);
+
+    void ApplyColours()
+    {
+        block ??= new MaterialPropertyBlock();
+        foreach (var g in built)
+        {
+            if (g == null || !g.TryGetComponent(out SkinnedMeshRenderer r)) continue;
+            bool isHead = g.name.StartsWith("Part Head");
+            string[] extraHair = null;
+            if (isHead) HairByOutfit.TryGetValue(head ?? "", out extraHair);
+            Color tint = g.name.StartsWith("Part Body") ? bodyTint : g.name.StartsWith("Part Legs") ? legsTint : g.name.StartsWith("Part Feet") ? feetTint : Clear;
+            var mats = r.sharedMaterials;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                var m = mats[i];
+                block.Clear();
+                if (m != null && m.HasProperty(ColorId))
+                {
+                    Color c = m.GetColor(ColorId);
+                    string n = m.name;
+                    if (IsSkin(n)) { if (skinTone.a > 0) c = n.IndexOf("Darker", StringComparison.OrdinalIgnoreCase) >= 0 ? skinTone * 0.8f : skinTone; }
+                    else if (IsHair(n) || (extraHair != null && Array.IndexOf(extraHair, n) >= 0)) { if (hairColour.a > 0) c = n.IndexOf("Dark", StringComparison.OrdinalIgnoreCase) >= 0 ? hairColour * 0.7f : hairColour; }
+                    else if (!IsFixed(n) && tint.a > 0) c *= tint;
+                    c.a = m.GetColor(ColorId).a;
+                    if (c != m.GetColor(ColorId)) block.SetColor(ColorId, c);
+                }
+                r.SetPropertyBlock(block, i);
+            }
+        }
     }
 
     CharacterParts.Part Add(CharacterParts.Slot slot, string outfit)
@@ -157,10 +303,11 @@ public class CharacterLook : MonoBehaviour
             built.Add(holder.gameObject);
         }
         var ctl = GetComponent<AstronautController>();
-        if (tapedCamera && ctl != null && ctl.suitCamera != null)
+        var suitCam = ctl != null && ctl.suitCamera != null ? ctl.suitCamera.transform : suitCameraOverride;
+        if (tapedCamera && suitCam != null)
         {
             // an action camera taped on behind the suit camera's lens, so it moves with the mount (M)
-            var cam = ctl.suitCamera.transform;
+            var cam = suitCam;
             var holder = new GameObject("Taped camera").transform; holder.SetParent(cam, false);
             Quaternion cr = cam.rotation;
             Prim(PrimitiveType.Cube, holder, "camera", cam.position - cam.forward * 0.03f, cr, new Vector3(0.06f, 0.042f, 0.03f), gadget);
