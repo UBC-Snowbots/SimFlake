@@ -236,6 +236,7 @@ public class AstronautController : Actor
     protected override void OnControlled(Camera cam)
     {
         savedNear = cam.nearClipPlane;
+        baseFov = -1;
         cameraHome = cam.transform.parent;
         if (cam.transform.parent != null) cam.transform.SetParent(null, true);
         cam.nearClipPlane = view == ViewMode.FirstPerson ? firstPersonNearClip : 0.1f;
@@ -250,6 +251,7 @@ public class AstronautController : Actor
         if (View != null)
         {
             View.nearClipPlane = savedNear > 0 ? savedNear : 0.3f;
+            if (baseFov > 0) View.fieldOfView = baseFov;
             if (cameraHome != null) View.transform.SetParent(cameraHome, true);
         }
         var soil = FindObjectOfType<SoilRenderer>();
@@ -289,7 +291,7 @@ public class AstronautController : Actor
 
         // look
         Vector2 md = Vector2.zero;
-        if (input && !lookLocked) md = new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * mouseSensitivity;
+        if (input && !lookLocked) md = new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * mouseSensitivity / ViewZoom;
         if (scripted) { md = new Vector2(scriptYawRate * Time.deltaTime, 0); pitch = scriptPitch; }
         MouseDelta = md;
         yaw += md.x;
@@ -583,6 +585,18 @@ public class AstronautController : Actor
 
     // ---------------------------------------------------------------- cameras
 
+    /// <summary>Magnification the held item asks for (iron sights), first person only.</summary>
+    float ViewZoom => view == ViewMode.FirstPerson && Pose == null && Hotbar != null && Hotbar.Current != null ? Mathf.Max(1f, Hotbar.Current.Zoom) : 1f;
+
+    // The field of view the player chose (Esc > CAMERA can change it any time) and the one set here last frame.
+    float baseFov = -1, appliedFov = -1;
+    void ApplyZoom(Camera cam, float zoom)
+    {
+        if (baseFov < 0 || Mathf.Abs(cam.fieldOfView - appliedFov) > 0.01f) baseFov = cam.fieldOfView;
+        appliedFov = zoom > 1.001f ? 2f * Mathf.Atan(Mathf.Tan(baseFov * 0.5f * Mathf.Deg2Rad) / zoom) * Mathf.Rad2Deg : baseFov;
+        cam.fieldOfView = appliedFov;
+    }
+
     void PlaceViewCamera()
     {
         var cam = View;
@@ -603,6 +617,7 @@ public class AstronautController : Actor
                 want = pivot + dir / dist * Mathf.Max(0.3f, hit.distance - 0.05f);
             cam.transform.SetPositionAndRotation(want, r);
         }
+        ApplyZoom(cam, ViewZoom);
     }
 
     void RenderSuitCameraPreview()

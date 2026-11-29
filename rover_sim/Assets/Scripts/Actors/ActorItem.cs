@@ -39,6 +39,15 @@ public abstract class ActorItem : MonoBehaviour
     public virtual void Primary() { }
     /// <summary>Right mouse button pressed.</summary>
     public virtual void Secondary() { }
+    /// <summary>R pressed.</summary>
+    public virtual void Reload() { }
+    /// <summary>Every frame while selected: which mouse buttons are held (both false while the menu is open or the
+    /// actor isn't controlled). Not called while the actor is scripted (tests set the item's state directly).</summary>
+    public virtual void Held(bool primary, bool secondary) { }
+    /// <summary>First-person view magnification wanted by the item (1 = none; iron sights). Mouse look slows down by the same factor.</summary>
+    public virtual float Zoom => 1f;
+    /// <summary>The item draws its own aim (iron sights): no HUD crosshair.</summary>
+    public virtual bool HidesCrosshair => false;
 
     /// <summary>Where one of the body's hands should go while the item is held. The body's own arms do it (inverse
     /// kinematics), so the player in first person and every other camera (the rover's) see the same pose.</summary>

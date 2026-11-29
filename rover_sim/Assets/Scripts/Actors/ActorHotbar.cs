@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// The items an actor carries, one slot selected at a time: keys 1-9 or the scroll wheel pick, LMB / RMB use it.
+/// The items an actor carries, one slot selected at a time: keys 1-9 or the scroll wheel pick, LMB / RMB / R use it.
 /// Items are <see cref="ActorItem"/> components on the actor's children, in sibling order (the prefab decides the slots);
 /// the slots after them are empty, and selecting one leaves the hands empty.
 /// Drawn by SimMenu (actor HUD) in the menu's style.
@@ -51,13 +51,22 @@ public class ActorHotbar : MonoBehaviour
 
     void Update()
     {
-        if (owner == null || !owner.IsControlled || SimMenu.IsOpen || owner.scripted || owner.lookLocked) return;
-        for (int i = 0; i < Slots; i++) if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select(i);
-        float s = Input.mouseScrollDelta.y;
-        if (s != 0) Select((selected + (s < 0 ? 1 : -1) + Slots) % Slots);
+        if (owner == null) return;
+        bool input = owner.IsControlled && !SimMenu.IsOpen && !owner.scripted && !owner.lookLocked;
+        if (input)
+        {
+            for (int i = 0; i < Slots; i++) if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select(i);
+            float s = Input.mouseScrollDelta.y;
+            if (s != 0) Select((selected + (s < 0 ? 1 : -1) + Slots) % Slots);
+        }
         var it = Current;
         if (it == null) return;
-        if (Input.GetMouseButtonDown(0)) it.Primary();
-        if (Input.GetMouseButtonDown(1)) it.Secondary();
+        if (input)
+        {
+            if (Input.GetMouseButtonDown(0)) it.Primary();
+            if (Input.GetMouseButtonDown(1)) it.Secondary();
+            if (Input.GetKeyDown(KeyCode.R)) it.Reload();
+        }
+        if (!owner.scripted) it.Held(input && Input.GetMouseButton(0), input && Input.GetMouseButton(1));
     }
 }

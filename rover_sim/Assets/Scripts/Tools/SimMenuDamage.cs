@@ -171,6 +171,41 @@ public partial class SimMenu
             yield return Grab(dir, "3_camera_smoking_close");
         }
 
+        // 1b. iron sights (RMB): the bead sits in the rear notch on the view's centre; fire both barrels from the eye,
+        // both cases pop out on the reload
+        {
+            while (gun.Reloading) yield return null;
+            if (gun.Loaded < 2) { gun.Reload(); while (gun.Reloading) yield return null; }
+            yield return StandAndAim(a, rd.parts.FirstOrDefault(p => p.kind == Damageable.Kind.Electronics) ?? rd.parts[0], fwd + body.right * 0.8f, 4f);
+            gun.aiming = true;
+            yield return Wait(0.5f);
+            var view = ViewCamera();
+            if (view != null)
+            {
+                Vector3 c = new Vector3(view.pixelWidth / 2f, view.pixelHeight / 2f, 0);
+                Vector3 rs = view.WorldToScreenPoint(gun.RearSightTop) - c, fs = view.WorldToScreenPoint(gun.FrontSightTop) - c;
+                Debug.Log($"[ShotgunShots] iron sights: aim {gun.Aim:F2}, fov {view.fieldOfView:0.0}, rear notch top {rs.x:0.0},{rs.y:0.0} px, bead top {fs.x:0.0},{fs.y:0.0} px from the centre " +
+                          $"(depth {rs.z:F2} / {fs.z:F2} m)");
+            }
+            yield return Grab(dir, "3b_fp_iron_sights");
+            int before = gun.ShellsEjected;
+            // fire at the ground off to the side (the electronics must survive for step 5)
+            AimAt(a, a.transform.position + a.transform.right * 3f + a.transform.forward * 2f); yield return Wait(0.3f);
+            gun.Primary(); yield return Wait(0.06f);
+            yield return Grab(dir, "3c_fp_iron_sights_recoil");
+            Debug.Log($"[ShotgunShots] aimed shot: {gun.LastReport}");
+            yield return Wait(0.4f);
+            gun.Primary();
+            yield return Wait(gun.reloadTime + 0.2f);
+            Debug.Log($"[ShotgunShots] both barrels fired, reload ejected {gun.LastEjected} (total {gun.ShellsEjected - before}), loaded {gun.Loaded}");
+            gun.Primary(); yield return Wait(0.4f);
+            gun.Reload();
+            yield return Wait(gun.reloadTime + 0.2f);
+            Debug.Log($"[ShotgunShots] one barrel fired + R, reload ejected {gun.LastEjected}, loaded {gun.Loaded}");
+            gun.aiming = false;
+            yield return Wait(0.4f);
+        }
+
         // 2. third person, the astronaut holding it (side and front)
         a.SetView(AstronautController.ViewMode.ThirdPerson);
         a.thirdPersonDistance = 2.4f; a.thirdPersonOrbit = 90; a.scriptPitch = 5;
@@ -182,7 +217,7 @@ public partial class SimMenu
         while (gun.Reloading) yield return null;
         gun.Primary();     // one barrel, then reload
         yield return Wait(0.4f);
-        gun.Secondary();
+        gun.Reload();
         yield return Wait(gun.reloadTime * 0.5f);
         yield return Grab(dir, "6_tp_front_reloading");
         yield return Wait(gun.reloadTime * 0.6f);

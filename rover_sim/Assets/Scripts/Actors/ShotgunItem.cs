@@ -4,7 +4,8 @@ using UnityEngine;
 
 /// <summary>
 /// A double-barrelled 12-gauge (sawn-off coach gun) for testing how the rover copes with damage. LMB fires one barrel,
-/// RMB breaks it open and reloads (also automatic when both are empty). Each shell is 9 pellets of 00 buckshot
+/// R breaks it open and reloads (also automatic when both are empty; the fired cases pop out), RMB (hold) raises it to
+/// the eye and looks along the rib over the iron sights (rear notch + front bead, added to the model here). Each shell is 9 pellets of 00 buckshot
 /// (8.4 mm, 3.5 g, ~400 m/s) in a cone of <see cref="spreadDeg"/>; every pellet is a ray:
 ///   - hits on a robot part (<see cref="Damageable"/>, set up on every rover and arm by <see cref="RobotDamage.EnsureAll"/>)
 ///     take <see cref="pelletDamage"/> off its health (less beyond <see cref="fullDamageRange"/>): cameras go offline,
@@ -27,12 +28,36 @@ public class ShotgunItem : ActorItem
     [Tooltip("Momentum one pellet hands over (N·s): 3.5 g at ~400 m/s, most of it.")]
     public float pelletImpulse = 1.2f;
     public float reloadTime = 1.8f;
+    // Iron sights (RMB). Code-only (not serialized), so changing them here always takes effect.
+    /// <summary>View magnification while aiming down the sights.</summary>
+    [System.NonSerialized] public float aimZoom = 1.35f;
+    /// <summary>m from the eye forward to the grip while aiming (rear sight 7 cm further, front bead 49 cm further).</summary>
+    [System.NonSerialized] public float aimEyeToGrip = 0.27f;
+    /// <summary>s to raise the gun to the eye.</summary>
+    [System.NonSerialized] public float aimTime = 0.18f;
+
+    // Sight geometry in the prefab's frame (origin = right-hand grip, +z = muzzle), from the OBJ: the rib between the
+    // side-by-side barrels runs level at 82.5 mm above the grip from the breech (z 0.06) to the muzzle (z 0.50).
+    const float RibTop = 0.0825f, RearSightZ = 0.07f, BeadZ = 0.49f, SightTop = 0.0045f;
+    /// <summary>Height of the line of sight (top of the rear notch = top of the bead) above the grip.</summary>
+    const float SightLine = RibTop + SightTop;
+
+    /// <summary>RMB held (or set by tests): aim down the sights.</summary>
+    [System.NonSerialized] public bool aiming;
+    /// <summary>0 at the hip .. 1 at the eye.</summary>
+    public float Aim { get; private set; }
 
     public int Loaded { get; private set; } = 2;
     public bool Reloading => reloadStart >= 0;
     /// <summary>What the last shot hit (for tests and the log).</summary>
     public string LastReport { get; private set; } = "";
     public int ShotsFired { get; private set; }
+    /// <summary>Spent cases popped out so far, and how many on the last reload (tests).</summary>
+    public int ShellsEjected { get; private set; }
+    public int LastEjected { get; private set; }
+    /// <summary>World positions of the sights' tops (rear notch, front bead) for tests: they line up in the view while aiming.</summary>
+    public Vector3 RearSightTop => model != null ? model.transform.TransformPoint(new Vector3(0, SightLine, RearSightZ)) : Vector3.zero;
+    public Vector3 FrontSightTop => model != null ? model.transform.TransformPoint(new Vector3(0, SightLine, BeadZ)) : Vector3.zero;
 
     GameObject model;
     Transform muzzle, forend;
@@ -62,7 +87,7 @@ public class ShotgunItem : ActorItem
         get
         {
             string shells = (Loaded >= 1 ? "<color=#ff6050>■</color>" : "□") + (Loaded >= 2 ? "<color=#ff6050>■</color>" : "□");
-            return $"SHOTGUN  {shells}  {(Reloading ? "<color=#ffad2e>RELOADING</color>" : Loaded == 0 ? "EMPTY" : "")}   [LMB] FIRE   [RMB] RELOAD";
+            return $"SHOTGUN  {shells}  {(Reloading ? "<color=#ffad2e>RELOADING</color>" : Loaded == 0 ? "EMPTY" : "")}   [LMB] FIRE   [RMB] AIM   [R] RELOAD";
         }
     }
 
@@ -73,14 +98,22 @@ public class ShotgunItem : ActorItem
         Fire();
     }
 
-    public override void Secondary() { if (!Reloading && Loaded < 2) StartReload(); }
+    public override void Reload() { if (!Reloading && Loaded < 2) StartReload(); }
+    public override void Held(bool primary, bool secondary) { aiming = secondary; }
+    public override float Zoom => Mathf.Lerp(1f, aimZoom, Mathf.SmoothStep(0, 1, Aim));
+    public override bool HidesCrosshair => Aim > 0.5f;
 
-    void StartReload() { reloadStart = Time.time; }
+    // Breaking it open pops out only the fired cases (one after one shot, both after two); unfired shells stay in.
+    void StartReload() { reloadStart = Time.time; spentAtReload = 2 - Loaded; ejected = false; }
 
     protected override void OnSelectedChanged(bool s)
     {
         if (s) RobotDamage.EnsureAll();
-        else if (Reloading) { reloadStart = -1; Loaded = 2; }
+        else
+        {
+            if (Reloading) { reloadStart = -1; Loaded = 2; }
+            aiming = false; Aim = 0;
+        }
     }
 
     // ------------------------------------------------------------------ model
@@ -108,7 +141,25 @@ public class ShotgunItem : ActorItem
         foreach (var r in g.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
         muzzle = g.transform.Find("Muzzle");
         forend = g.transform.Find("Forend");
+        AddSights(g.transform);
         return g;
+    }
+
+    // The model has a plain rib: a brass front bead and a small rear notch on it make the iron sights.
+    void AddSights(Transform gun)
+    {
+        var sights = new GameObject("Sights").transform;
+        sights.SetParent(gun, false);
+        var brass = Mat(new Color(0.85f, 0.68f, 0.3f), 0.75f, 1f);
+        var black = Mat(new Color(0.05f, 0.05f, 0.055f), 0.25f, 0.6f);
+        float r = SightTop * 0.5f;
+        Box(sights, "Front bead", new Vector3(0, RibTop + SightTop - r, BeadZ), Vector3.one * (2 * r + 0.0003f), brass, PrimitiveType.Sphere);
+        Box(sights, "Bead post", new Vector3(0, RibTop + 0.001f, BeadZ), new Vector3(0.002f, 0.002f, 0.003f), black);
+        // rear: two blades 3.5 mm apart, tops on the sight line
+        foreach (float x in new[] { -1f, 1f })
+            Box(sights, "Rear blade", new Vector3(x * 0.0035f, RibTop + SightTop * 0.5f, RearSightZ), new Vector3(0.0035f, SightTop, 0.003f), black);
+        Box(sights, "Rear base", new Vector3(0, RibTop + 0.0006f, RearSightZ), new Vector3(0.0105f, 0.0012f, 0.006f), black);
+        foreach (var rd in sights.GetComponentsInChildren<Renderer>()) rd.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
     }
 
     void Start()
@@ -125,11 +176,12 @@ public class ShotgunItem : ActorItem
             reloadStart = -1;
             Loaded = 2;
         }
-        // the empty cases come out when the gun is broken open
-        if (Reloading && !ejected && Time.time - reloadStart > reloadTime * 0.3f) { ejected = true; Eject(2 - spentAtReload); }
-        if (!Reloading) { ejected = false; spentAtReload = Loaded; }
+        // the fired cases pop out when the gun is broken open
+        if (Reloading && !ejected && Time.time - reloadStart > reloadTime * 0.3f) { ejected = true; Eject(spentAtReload); }
+        // up to the eye while RMB is held (not while reloading: the gun comes down to be loaded)
+        Aim = Mathf.MoveTowards(Aim, aiming && !Reloading && Owner != null ? 1f : 0f, Time.deltaTime / Mathf.Max(0.01f, aimTime));
     }
-    bool ejected; int spentAtReload = 2;
+    bool ejected; int spentAtReload;
 
     /// <summary>0 .. 1 .. 0 over the reload (gun broken open and lowered at the middle).</summary>
     float ReloadAmount => Reloading ? Mathf.Sin(Mathf.Clamp01((Time.time - reloadStart) / reloadTime) * Mathf.PI) : 0;
@@ -150,11 +202,19 @@ public class ShotgunItem : ActorItem
         var L = body.Look;
         float rel = ReloadAmount, rec = Mathf.SmoothStep(0, 1, recoil);
         // held low in front of the chest, the stock under the right forearm (close enough for the left hand to reach the forend)
-        gunPos = L.TransformPoint(new Vector3(0.11f + 0.03f * rel, -0.29f - 0.05f * rel + 0.015f * rec, 0.16f - 0.06f * rec - 0.03f * rel));
+        Vector3 hipPos = L.TransformPoint(new Vector3(0.11f + 0.03f * rel, -0.29f - 0.05f * rel + 0.015f * rec, 0.16f - 0.06f * rec - 0.03f * rel));
         Vector3 aim = AimPoint(body, out _);
-        Vector3 fwd = aim - gunPos;
+        Vector3 fwd = aim - hipPos;
         if (fwd.sqrMagnitude < 0.25f) fwd = L.forward;
-        gunRot = Quaternion.LookRotation(fwd.normalized, L.up) * Quaternion.Euler(-14f * rec + 40f * rel, 0, -10f * rel);
+        Quaternion hipRot = Quaternion.LookRotation(fwd.normalized, L.up) * Quaternion.Euler(-14f * rec + 40f * rel, 0, -10f * rel);
+        float a = Mathf.SmoothStep(0, 1, Aim);
+        if (a <= 0) { gunPos = hipPos; gunRot = hipRot; return; }
+        // at the eye: the line of sight (rear notch -> bead) runs through the eye along the look, so the bead sits on
+        // whatever the view's centre is (= the aim point the pellets converge on); recoil kicks the muzzle up and back
+        Quaternion adsRot = L.rotation * Quaternion.Euler(-9f * rec, 0, 0);
+        Vector3 adsPos = L.position + adsRot * new Vector3(0, -SightLine, aimEyeToGrip - 0.05f * rec);
+        gunPos = Vector3.Lerp(hipPos, adsPos, a);
+        gunRot = Quaternion.Slerp(hipRot, adsRot, a);
     }
 
     public override void ArmTargets(AstronautController body, ref HandTarget right, ref HandTarget left)
@@ -168,16 +228,18 @@ public class ShotgunItem : ActorItem
         right.fingers = (f * 0.75f - u * 0.45f - r * 0.35f).normalized;
         right.thumb = (u * 0.6f - r * 0.5f + f * 0.4f).normalized;
         right.grip = 0.92f;
-        right.hasPole = true; right.pole = t.position + t.up * 0.9f + t.right * 0.45f - t.forward * 0.1f;
+        float a = Mathf.SmoothStep(0, 1, Aim);
+        right.hasPole = true; right.pole = t.position + t.up * Mathf.Lerp(0.9f, 1.25f, a) + t.right * Mathf.Lerp(0.45f, 0.55f, a) - t.forward * 0.1f;
         // left hand under the forend, palm up, fingers round its right side; lets go to load
         Vector3 fe = forend != null ? gunPos + gunRot * forend.localPosition : gunPos + f * 0.24f;
         float rel = ReloadAmount;
         left.active = left.ik = true;
-        left.position = Vector3.Lerp(fe - u * 0.045f - r * 0.035f - f * 0.03f, gunPos + f * 0.02f - r * 0.12f + u * 0.02f, rel);
+        Vector3 under = fe - u * 0.045f - r * 0.035f - f * (0.03f + 0.07f * a);   // aiming: a little further back (arm's reach)
+        left.position = Vector3.Lerp(under, gunPos + f * 0.02f - r * 0.12f + u * 0.02f, rel);
         left.fingers = (f * 0.55f + r * 0.6f + u * 0.25f).normalized;
         left.thumb = (u * 0.5f - r * 0.3f + f * 0.7f).normalized;
         left.grip = 0.75f;
-        left.hasPole = true; left.pole = t.position + t.up * 0.8f - t.right * 0.5f + t.forward * 0.1f;
+        left.hasPole = true; left.pole = t.position + t.up * Mathf.Lerp(0.8f, 1.05f, a) - t.right * 0.5f + t.forward * 0.1f;
     }
 
     public override void PoseWorld(AstronautController body)
@@ -288,18 +350,20 @@ public class ShotgunItem : ActorItem
     // Spent cases: physical, they bounce off the ground and lie there for a while.
     void Eject(int count)
     {
+        LastEjected = count; ShellsEjected += count;
         if (model == null || count <= 0) return;
         for (int i = 0; i < count; i++)
         {
             var c = new GameObject("Spent shell");
-            c.transform.SetPositionAndRotation(gunPos + gunRot * new Vector3((i - 0.5f) * 0.024f, 0.035f, 0.05f), gunRot);
+            float side = count == 1 ? 0.5f : i - 0.5f;   // one fired barrel: the right one (fired first)
+            c.transform.SetPositionAndRotation(gunPos + gunRot * new Vector3(side * 0.024f, 0.06f, 0.055f), gunRot);
             var hull = Box(c.transform, "hull", new Vector3(0, 0, 0.015f), new Vector3(0.0185f, 0.025f, 0.0185f), shellRed ??= Mat(new Color(0.65f, 0.08f, 0.06f), 0.35f), PrimitiveType.Cylinder);
             hull.transform.localRotation = Quaternion.Euler(90, 0, 0);
             var head = Box(c.transform, "head", new Vector3(0, 0, -0.008f), new Vector3(0.02f, 0.006f, 0.02f), shellBrass ??= Mat(new Color(0.78f, 0.6f, 0.25f), 0.7f, 1f), PrimitiveType.Cylinder);
             head.transform.localRotation = Quaternion.Euler(90, 0, 0);
             var col = c.AddComponent<CapsuleCollider>(); col.direction = 2; col.radius = 0.0095f; col.height = 0.065f; col.center = new Vector3(0, 0, 0.01f);
             var rb = c.AddComponent<Rigidbody>(); rb.mass = 0.008f;
-            rb.velocity = (Owner != null ? Owner.Velocity : Vector3.zero) + gunRot * new Vector3((i - 0.5f) * 0.4f, 1.2f, -1.5f);
+            rb.velocity = (Owner != null ? Owner.Velocity : Vector3.zero) + gunRot * new Vector3(side * 0.6f + Random.Range(-0.15f, 0.15f), 2.2f, -1.6f + Random.Range(-0.2f, 0.2f));
             rb.angularVelocity = Random.insideUnitSphere * 15f;
             Destroy(c, 30f);
         }

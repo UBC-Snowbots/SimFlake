@@ -167,7 +167,7 @@ public partial class SimMenu
         }
 
         // crosshair (first person)
-        if (a.view == AstronautController.ViewMode.FirstPerson)
+        if (a.view == AstronautController.ViewMode.FirstPerson && !(a.Pose == null && a.Hotbar != null && a.Hotbar.Current != null && a.Hotbar.Current.HidesCrosshair))
         {
             Fill(new Rect(viewW / 2 - 1, viewH / 2 - 7, 2, 5), new Color(1, 1, 1, 0.7f));
             Fill(new Rect(viewW / 2 - 1, viewH / 2 + 2, 2, 5), new Color(1, 1, 1, 0.7f));
@@ -257,7 +257,8 @@ public partial class SimMenu
             new Hotkey { keys = "W A S D", action = "Walk (SHIFT run)", available = on },
             new Hotkey { keys = "SPACE / CTRL", action = "Jump / crouch (hold)", available = on },
             new Hotkey { keys = "1-9 / SCROLL", action = "Pick a hotbar item", available = on },
-            new Hotkey { keys = "LMB / RMB", action = "Use the item / item's second action", available = on },
+            new Hotkey { keys = "LMB / RMB", action = "Use the item / item's second action (shotgun: aim, hold)", available = on },
+            new Hotkey { keys = "R", action = "Reload (shotgun)", available = on },
             new Hotkey { keys = "V", action = "First / third person", available = on },
             new Hotkey { keys = "T (HOLD)", action = "Pose wheel: flick the mouse, release (tap = stop)", available = on },
             new Hotkey { keys = "M / P", action = "Suit camera mount / show the suit camera", available = on },

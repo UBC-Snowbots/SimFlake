@@ -414,7 +414,10 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   the look (look up = arm up), RMB picks FOLLOW/STAY/FETCH/COME/GIVE, LMB sends with a little jab (`CommandDeviceItem.Sent` event + toast;
   not on ROS yet). `SignItem`: carried by the handle; LMB raises a 42 cm board with a 30 cm ArUco 4x4_50 tag in front of the chest, both
   hands on its edges (RMB next id, textures from `Resources/Textures/Aruco`). `ShotgunItem` (slot 3): a sawn-off double-barrel held low in
-  both hands, LMB fires a barrel, RMB breaks it open and reloads (spent cases are Rigidbodies); it damages robots, see Robot damage.
+  both hands, LMB fires a barrel, R breaks it open and reloads (automatic when both are empty; only the fired cases pop out, as Rigidbodies),
+  RMB (hold) aims down the iron sights (rear notch + brass bead added on the rib in code; line of sight through the eye, view zoom
+  `aimZoom` 1.35, mouse slowed by the same factor, no crosshair). Items get R / held buttons / zoom through `ActorItem.Reload`, `Held`,
+  `Zoom`, `HidesCrosshair`. It damages robots, see Robot damage.
 - **Empty slots and poses:** hotbar slots after the items are empty (empty hands). **Hold T** = pose wheel (`SimMenuActors.UpdatePoseWheel`:
   8 places, the mouse flicks instead of turning, release to do it; tap T = stop). Poses are `ActorPose`s (`Scripts/Actors/ActorPose.cs`,
   list `ActorPose.All`), which fill the same hand targets as items (with an elbow `pole`), so the rover sees them; legs keep walking.
@@ -471,7 +474,8 @@ SimFlake.EditorTools.ShotgunSetup.SetUpFromCommandLine`, ~1 min: model import, m
   back via `ArmBreakage.Repair`). Sounds (shot, metal tink, pop) are synthesised once into AudioClips, at the master volume.
 - **Test:** `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --rover-config arm --shotgun-shots <dir>` (windowed, in
   UrcAutonomySite): shoots the camera, a motor, the forearm, then the electronics, repairs, logs `[ShotgunShots]` (checks that the scripts
-  are off / the wheel failed / the link broke / everything is back) and saves PNGs. The first spot can have a start-gate post in the way.
+  are off / the wheel failed / the link broke / everything is back; iron sights: rear notch and bead on the view centre, 2 cases out
+  after two shots, 1 after one + R) and saves PNGs. The first spot can have a start-gate post in the way.
 - **Not done:** other actors and props take no damage (pellets just push them); no `/diagnostics` for dead parts (a real driver would report
   them); destroyed cameras stop rather than show noise; no armour / materials per part (all metal).
 
