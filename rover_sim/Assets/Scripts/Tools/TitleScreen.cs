@@ -39,12 +39,14 @@ public class TitleScreen : MonoBehaviour
     /// <summary>Name, colour, smoothness, metallic, emission of every material the scene uses.</summary>
     public static readonly (string name, Color color, float smooth, float metal, Color emission)[] Specs =
     {
-        ("TruckPaint",   new Color(0.80f, 0.80f, 0.78f), 0.55f, 0.15f, Color.black),   // dusty white work truck
+        ("TruckPaint",   new Color(0.06f, 0.17f, 0.38f), 0.82f, 0.55f, Color.black),  // deep blue metallic, like the team's Colorado
         ("TruckTrim",    new Color(0.07f, 0.075f, 0.08f), 0.25f, 0f, Color.black),
         ("TruckGlass",   new Color(0.05f, 0.08f, 0.10f), 0.92f, 0.2f, Color.black),
         ("Tyre",         new Color(0.06f, 0.06f, 0.06f), 0.12f, 0f, Color.black),
         ("Rim",          new Color(0.55f, 0.56f, 0.58f), 0.6f, 0.8f, Color.black),
-        ("Chrome",       new Color(0.30f, 0.31f, 0.33f), 0.65f, 0.6f, Color.black),
+        ("Chrome",       new Color(0.62f, 0.63f, 0.65f), 0.85f, 0.9f, Color.black),
+        ("Plate",        new Color(0.93f, 0.93f, 0.90f), 0.4f, 0f, Color.black),
+        ("HitchToy",     new Color(0.86f, 0.85f, 0.82f), 0.35f, 0f, Color.black),
         ("Headlight",    new Color(0.85f, 0.88f, 0.90f), 0.9f, 0.3f, new Color(0.25f, 0.25f, 0.22f)),
         ("Taillight",    new Color(0.55f, 0.03f, 0.03f), 0.8f, 0f, new Color(0.25f, 0.0f, 0.0f)),
         ("BedLiner",     new Color(0.10f, 0.10f, 0.11f), 0.08f, 0f, Color.black),
@@ -148,7 +150,7 @@ public class TitleScreen : MonoBehaviour
         bed = PickupTruck.Build(spot, new PickupTruck.Materials
         {
             paint = M("TruckPaint"), trim = M("TruckTrim"), glass = M("TruckGlass"), tire = M("Tyre"), rim = M("Rim"), chrome = M("Chrome"),
-            headlight = M("Headlight"), taillight = M("Taillight"), bedLiner = M("BedLiner"),
+            headlight = M("Headlight"), taillight = M("Taillight"), bedLiner = M("BedLiner"), plate = M("Plate"), hitchToy = M("HitchToy"),
         });
         truck = spot;
         BuildProps(spot);
@@ -164,8 +166,11 @@ public class TitleScreen : MonoBehaviour
     void Update()
     {
         if (viewCamera == null || truck == null) return;
-        // slow sway round the bed, and a little breathing up and down
         float t = Time.unscaledTime;
+        // the thing on the hitch swings a little in the breeze
+        if (PickupTruck.HitchToy != null)
+            PickupTruck.HitchToy.localRotation = Quaternion.Euler(3f * Mathf.Sin(t * 1.7f), 0, 2f * Mathf.Sin(t * 1.1f + 1f));
+        // slow sway round the bed, and a little breathing up and down
         var q = Quaternion.AngleAxis(swayDegrees * Mathf.Sin(t * 2 * Mathf.PI / swayPeriod), Vector3.up);
         viewCamera.transform.position = pivot + q * (camPos0 - pivot) + Vector3.up * 0.04f * Mathf.Sin(t * 2 * Mathf.PI / (swayPeriod * 0.61f));
         viewCamera.transform.rotation = q * camRot0;
