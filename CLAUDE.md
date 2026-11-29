@@ -403,9 +403,10 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
   cameras and text are left out), facing out over the tailgate. The camera sways a few degrees.
 - The menu is SimMenu's title page (`Tools/SimMenuTitle.cs`, same look as the Esc menu; Esc menu, keyboard drive and camera
   keys are off there): WORLD (every scene in the build but the title; default UrcAutonomySite), ROVER (catalog; **default
-  CHASSIS 2026**, `TitleScreen.DefaultRover`), START (or Enter), QUIT. START loads the world in the follow camera and
-  `PendingRoverSwap` swaps the world's rover for the chosen kind a frame after it loads (so its GPS frame carries over: real
-  URC coordinates on the site). Worlds opened directly in the editor keep their own rover.
+  CHASSIS 2026**, `TitleScreen.DefaultRover`), CONFIGURATION (NONE / ARM / ROVER LAB, like the Esc menu's: what the rover can't
+  carry is greyed out, the rover lab isn't modelled yet; the arm shows on the rover in the truck), START (or Enter), QUIT.
+  START loads the world in the follow camera and `PendingRoverSwap` swaps the world's rover for the chosen kind a frame after it
+  loads (so its GPS frame carries over: real URC coordinates on the site), then mounts the configuration (`RoverPayload.Apply`). Worlds opened directly in the editor keep their own rover.
 - Skipped in automated runs: `-batchmode` or any test flag (`--play-shots`, `--audio-record`, `--sim-menu-shots`, ...) loads the
   first world (or `--audio-scene`), `--world <Scene> [--rover chassis2026|chassis2024|mini]` loads that world. Tools that start
   themselves on the first scene (PlayShots, AudioRecorder, ArmTestRunner) wait for the world (`TitleScreen.DeferIfTitle`) and

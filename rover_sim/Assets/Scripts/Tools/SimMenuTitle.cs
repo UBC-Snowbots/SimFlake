@@ -53,16 +53,18 @@ public partial class SimMenu
         TitleWorlds();
         if (titleWorld < 0) { Toast("NO WORLD IN THIS BUILD"); return; }
         TitleScreen.PendingRover = TitleScreen.ChosenRover;
+        TitleScreen.PendingConfig = (int)TitleScreen.ChosenConfig;
         LoadWorld(titleWorld);
         followAfterLoad = true;          // start behind the rover
     }
 
-    /// <summary>The world's rover was replaced from outside the menu (<see cref="PendingRoverSwap"/>): look again, keep following.</summary>
+    /// <summary>The world's rover was replaced or re-equipped after a start from the title (<see cref="PendingRoverSwap"/>): look
+    /// again and follow it (the follow camera lost its target when the old rover or its articulation went away).</summary>
     public void RoverReplaced()
     {
         FindRovers();
         roverIndex = 0;
-        if (following) SetFollow(true);
+        SetFollow(true);
         RefreshScene();
     }
 
@@ -117,8 +119,30 @@ public partial class SimMenu
             int n = Seg(TitleScreen.ChosenRover, labels);
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
-            if (n != TitleScreen.ChosenRover && TitleScreen.Instance != null) TitleScreen.Instance.ShowRover(n);
+            if (n != TitleScreen.ChosenRover && TitleScreen.Instance != null)
+            {
+                if (!TitleScreen.Supports(n, TitleScreen.ChosenConfig)) TitleScreen.ChosenConfig = RoverPayload.Configuration.None;
+                TitleScreen.Instance.ShowRover(n);
+            }
             if (TitleScreen.ChosenRover >= 0) Hint(RoverBlurb(labels[TitleScreen.ChosenRover]));
+
+            // what it carries: same choice as the Esc menu's ROVER > CONFIGURATION
+            GUILayout.Space(6);
+            GUILayout.Label("CONFIGURATION", sHead);
+            var enabled = new bool[RoverPayload.Labels.Length];
+            for (int i = 0; i < enabled.Length; i++) enabled[i] = TitleScreen.Supports(TitleScreen.ChosenRover, (RoverPayload.Configuration)i);
+            GUILayout.BeginHorizontal();
+            int c = SegEnabled((int)TitleScreen.ChosenConfig, RoverPayload.Labels, enabled);
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            if (c != (int)TitleScreen.ChosenConfig && enabled[c])
+            {
+                TitleScreen.ChosenConfig = (RoverPayload.Configuration)c;
+                if (TitleScreen.Instance != null) TitleScreen.Instance.ShowRover(TitleScreen.ChosenRover);
+            }
+            Hint(!enabled[(int)RoverPayload.Configuration.Arm]
+                ? "This rover carries nothing (the mini rover was never meant to carry the full arm). ROVER LAB is not modelled yet."
+                : "ARM mounts the arm on the deck (/arm/command, /joint_states, like the real one). ROVER LAB is not modelled yet.");
         }
         GUILayout.EndScrollView();
         GUILayout.EndArea();
@@ -146,11 +170,17 @@ public partial class SimMenu
                 yield return Grab(dir, "title_rover_" + cat.rovers[k].label.Replace(' ', '_').ToLowerInvariant());
             }
         if (TitleScreen.Instance != null) TitleScreen.Instance.ShowRover(chosen);
+        TitleScreen.ChosenConfig = RoverPayload.Configuration.Arm;
+        if (TitleScreen.Instance != null) TitleScreen.Instance.ShowRover(chosen);
+        for (int i = 0; i < 10; i++) yield return null;
+        yield return Grab(dir, "title_arm");
         Debug.Log($"[TitleShots] default rover: {(cat != null && chosen >= 0 ? cat.rovers[chosen].label : "none")}");
         StartFromTitle();
         for (int i = 0; i < 400; i++) yield return null;
         FindRovers();
         string rover = rovers.Count > 0 && cat != null ? $"{rovers[0].root.name} (catalog {cat.IndexOf(rovers[0].root.gameObject)})" : "none";
+        var pl = rovers.Count > 0 ? rovers[0].root.GetComponent<RoverPayload>() : null;
+        rover += pl != null ? $", carrying {pl.configuration} (arm present: {pl.Arm != null})" : "";
         Debug.Log($"[TitleShots] started {SceneManager.GetActiveScene().name}, rover {rover}, following {following}");
         yield return Grab(dir, "started_" + SceneManager.GetActiveScene().name.ToLowerInvariant());
         Debug.Log("[TitleShots] done: " + dir);

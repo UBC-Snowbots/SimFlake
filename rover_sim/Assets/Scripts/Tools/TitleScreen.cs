@@ -23,6 +23,9 @@ public class TitleScreen : MonoBehaviour
     public static int ChosenRover = -1;
     /// <summary>Set when a world is started from here: SimMenu swaps the world's rover to this kind once it loads.</summary>
     public static int PendingRover = -1;
+    /// <summary>What the rover carries (title screen CONFIGURATION), and the one to mount once the world has loaded (-1 = leave it).</summary>
+    public static RoverPayload.Configuration ChosenConfig = RoverPayload.Configuration.None;
+    public static int PendingConfig = -1;
 
     [Tooltip("Materials by name (see Specs); the builder makes them as assets.")]
     public List<Material> materials = new List<Material>();
@@ -194,21 +197,15 @@ public class TitleScreen : MonoBehaviour
         src.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
         var root = new GameObject($"{cat.rovers[kind].label} (display)").transform;
         root.SetParent(transform, false);
-        foreach (var r in src.GetComponentsInChildren<MeshRenderer>(true))
+        CopyMeshes(src.transform, root);
+        // the payload: the arm on its mount (where RoverPayload would put it); placed after the rover so it doesn't shift it
+        var payload = src.GetComponent<RoverPayload>();
+        GameObject arm = null;
+        if (ChosenConfig == RoverPayload.Configuration.Arm && payload != null && payload.Supports(RoverPayload.Configuration.Arm))
         {
-            if (!r.enabled || r.GetComponent<TMPro.TMP_Text>() != null || r.GetComponent<TextMesh>() != null || r.GetComponent<Camera>() != null || !ActiveUnder(r.transform, src.transform)) continue;
-            var mf = r.GetComponent<MeshFilter>();
-            if (mf == null || mf.sharedMesh == null) continue;
-            var go = new GameObject(r.name);
-            go.transform.SetParent(root, false);
-            go.transform.localPosition = r.transform.position;
-            go.transform.localRotation = r.transform.rotation;
-            go.transform.localScale = r.transform.lossyScale;
-            go.AddComponent<MeshFilter>().sharedMesh = mf.sharedMesh;
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterials = r.sharedMaterials;
+            arm = Instantiate(payload.armPrefab, staging.transform);
+            arm.transform.SetPositionAndRotation(payload.armMount.position, payload.armMount.rotation);
         }
-        Destroy(staging);
 
         // Facing out of the truck (its forward = the truck's back), wheels on the bed floor, its front up at the dropped
         // tailgate: ready to roll out.
@@ -218,7 +215,37 @@ public class TitleScreen : MonoBehaviour
         float len = Mathf.Min(Mathf.Abs(local.z), bed.length);
         var floor = truck.TransformPoint(new Vector3(0, bed.floorY, bed.centreZ - bed.length / 2 + len / 2 + 0.06f));
         root.position += new Vector3(floor.x - b.center.x, floor.y + 0.003f - b.min.y, floor.z - b.center.z);
+        if (arm != null) CopyMeshes(arm.transform, root);
+        Destroy(staging);
         display = root;
+    }
+
+    /// <summary>Which configurations catalog rover <paramref name="kind"/> can carry (NONE always; the rover lab isn't modelled).</summary>
+    public static bool Supports(int kind, RoverPayload.Configuration c)
+    {
+        if (c == RoverPayload.Configuration.None) return true;
+        var cat = RoverCatalog.Load();
+        if (cat == null || kind < 0 || kind >= cat.rovers.Count || cat.rovers[kind].prefab == null) return false;
+        var p = cat.rovers[kind].prefab.GetComponent<RoverPayload>();
+        return p != null && RoverPayload.Implemented(c) && p.Supports(c);
+    }
+
+    // Copy the visible meshes under src (an inactive copy at the origin, so world = rover space) into root.
+    static void CopyMeshes(Transform src, Transform root)
+    {
+        foreach (var r in src.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            if (!r.enabled || r.GetComponent<TMPro.TMP_Text>() != null || r.GetComponent<TextMesh>() != null || r.GetComponent<Camera>() != null || !ActiveUnder(r.transform, src)) continue;
+            var mf = r.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null) continue;
+            var go = new GameObject(r.name);
+            go.transform.SetParent(root, false);
+            go.transform.localPosition = r.transform.position;
+            go.transform.localRotation = r.transform.rotation;
+            go.transform.localScale = r.transform.lossyScale;
+            go.AddComponent<MeshFilter>().sharedMesh = mf.sharedMesh;
+            go.AddComponent<MeshRenderer>().sharedMaterials = r.sharedMaterials;
+        }
     }
 
     // active in the prefab (the staging parent is inactive, so activeInHierarchy can't tell)

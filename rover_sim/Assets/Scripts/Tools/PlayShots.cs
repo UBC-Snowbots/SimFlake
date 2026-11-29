@@ -29,7 +29,7 @@ public class PlayShots : MonoBehaviour
         dir = Arg("--play-shots");
         Directory.CreateDirectory(dir);
         // a rover picked on the title screen (or --rover) replaces the world's one a frame after the world loads
-        while (TitleScreen.PendingRover >= 0) yield return null;
+        while (TitleScreen.PendingRover >= 0 || TitleScreen.PendingConfig >= 0) yield return null;
         yield return null;
         var mc = FindObjectOfType<MotorController>();
         if (mc == null) { Debug.LogError("[PlayShots] no rover in the scene"); Application.Quit(1); yield break; }

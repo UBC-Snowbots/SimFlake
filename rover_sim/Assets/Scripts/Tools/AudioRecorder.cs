@@ -71,7 +71,7 @@ public class AudioRecorder : MonoBehaviour
 
     IEnumerator Start()
     {
-        while (TitleScreen.PendingRover >= 0) yield return null;     // a rover picked on the title screen is swapped in first
+        while (TitleScreen.PendingRover >= 0 || TitleScreen.PendingConfig >= 0) yield return null;     // a rover picked on the title screen is swapped in first
         offline = Arg("--audio-record") != null;
         dir = Arg(offline ? "--audio-record" : "--audio-capture");
         Directory.CreateDirectory(dir);
