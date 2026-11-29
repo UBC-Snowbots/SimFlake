@@ -1,0 +1,112 @@
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace SimFlake.EditorTools
+{
+    /// <summary>
+    /// Builds <c>Assets/Scenes/TitleScreen.unity</c>: desert ground, mesa sky at sunset, a camera behind the truck and the
+    /// <see cref="TitleScreen"/> object (the truck, props and the rover in the bed are made at run time from code). Its
+    /// materials are assets in <c>Worlds/TitleScreen/Materials</c> (so player builds include their shader; values from
+    /// <see cref="TitleScreen.Specs"/>, rewritten on every build). Also sets the project's Build Settings: the title first,
+    /// then every world, so <c>SimFlake &gt; Build Linux Player</c> makes the whole game.
+    /// Menu <c>SimFlake &gt; World Generation &gt; Build Title Screen</c>, or headless
+    /// <c>-executeMethod SimFlake.EditorTools.TitleScreenBuilder.BuildFromCommandLine</c>. Re-running replaces the scene.
+    /// </summary>
+    public static class TitleScreenBuilder
+    {
+        public const string ScenePath = "Assets/Scenes/TitleScreen.unity";
+        const string Dir = "Assets/Worlds/TitleScreen";
+
+        /// <summary>Worlds after the title in the build, in this order (the personal player and the Build menu use it).</summary>
+        public static readonly string[] Worlds =
+        {
+            "Assets/Scenes/TaskWorlds/UrcAutonomySite.unity",
+            "Assets/Scenes/ChassisPlayground.unity",
+            "Assets/Scenes/TaskWorlds/BadlandsTraversal.unity",
+            "Assets/Scenes/TaskWorlds/WaypointTask.unity",
+            "Assets/Scenes/SoilYard.unity",
+            "Assets/Scenes/ArmScene.unity",
+            "Assets/Scenes/SampleScene.unity",
+        };
+
+        [MenuItem("SimFlake/World Generation/Build Title Screen", priority = 105)]
+        public static void BuildMenu() => Build();
+
+        public static void BuildFromCommandLine()
+        {
+            try { Build(); EditorApplication.Exit(0); }
+            catch (System.Exception e) { Debug.LogException(e); EditorApplication.Exit(1); }
+        }
+
+        static void Build()
+        {
+            Directory.CreateDirectory(Dir + "/Materials");
+            AssetDatabase.Refresh();
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            // materials (rewritten from the table every time)
+            var mats = TitleScreen.Specs.Select(sp =>
+            {
+                string path = $"{Dir}/Materials/{sp.name}.mat";
+                var fresh = TitleScreen.MakeMaterial(sp.name);
+                var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (m == null) { AssetDatabase.CreateAsset(fresh, path); return fresh; }
+                m.CopyPropertiesFromMaterial(fresh); m.shaderKeywords = fresh.shaderKeywords; m.globalIlluminationFlags = fresh.globalIlluminationFlags;
+                EditorUtility.SetDirty(m);
+                return m;
+            }).ToList();
+
+            // ground: the URC site's hardpack detail texture, tinted desert tan, 2 m per repeat
+            var groundMat = AssetDatabase.LoadAssetAtPath<Material>($"{Dir}/Materials/Ground.mat");
+            if (groundMat == null) { groundMat = new Material(Shader.Find("Standard")) { name = "Ground" }; AssetDatabase.CreateAsset(groundMat, $"{Dir}/Materials/Ground.mat"); }
+            groundMat.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Worlds/UrcSite/Source/Layers/Hardpack_Detail.jpg");
+            groundMat.color = new Color(0.86f, 0.70f, 0.52f);
+            groundMat.mainTextureScale = new Vector2(400, 400);
+            var nrm = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Worlds/UrcSite/Source/Layers/Hardpack_Normal.jpg");
+            if (nrm != null) { groundMat.SetTexture("_BumpMap", nrm); groundMat.EnableKeyword("_NORMALMAP"); groundMat.SetTextureScale("_BumpMap", new Vector2(400, 400)); }
+            groundMat.SetFloat("_Glossiness", 0.05f);
+            EditorUtility.SetDirty(groundMat);
+            var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            ground.name = "Ground";
+            ground.transform.localScale = new Vector3(80, 1, 80);      // 800 m: fog hides the edge
+            ground.GetComponent<Renderer>().sharedMaterial = groundMat;
+
+            // sky, sun, fog: the desert mesas at sunset
+            var env = SkyBuilder.Apply(SkyBuilder.Desert);
+            env.timeOfDay = SkyEnvironment.TimeOfDay.Sunset;
+            env.Apply();
+
+            // the truck and its staging area are built at run time (TitleScreen); it sits at the origin facing +z
+            var title = new GameObject("Title Screen").AddComponent<TitleScreen>();
+            var spot = new GameObject("Truck").transform;
+            spot.SetParent(title.transform, false);
+            spot.localRotation = Quaternion.Euler(0, TruckYaw, 0);
+            title.truckSpot = spot;
+            title.materials = mats;
+
+            // camera behind and left of the open tailgate, the truck to the right of the menu panel
+            var cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
+            cam.gameObject.AddComponent<AudioListener>();
+            cam.fieldOfView = 38; cam.nearClipPlane = 0.05f; cam.farClipPlane = 4000;
+            var p = spot.TransformPoint(CameraFrom);
+            cam.transform.position = p;
+            cam.transform.LookAt(spot.TransformPoint(CameraAt));
+            title.viewCamera = cam;
+
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            AssetDatabase.SaveAssets();
+
+            // Build Settings: title first, then the worlds that exist
+            EditorBuildSettings.scenes = new[] { ScenePath }.Concat(Worlds.Where(File.Exists))
+                .Select(s => new EditorBuildSettingsScene(s, true)).ToArray();
+            Debug.Log($"[TitleScreen] built {ScenePath}; Build Settings: {string.Join(", ", EditorBuildSettings.scenes.Select(s => Path.GetFileNameWithoutExtension(s.path)))}");
+        }
+
+        // framing (truck space: x right, y up, z forward, the bed's rear edge at z = 0)
+        const float TruckYaw = 340f;
+        static readonly Vector3 CameraFrom = new Vector3(-2.3f, 1.5f, -3.5f), CameraAt = new Vector3(-0.95f, 1.0f, 1.2f);
+    }
+}

@@ -19,7 +19,7 @@ public class PlayShots : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
     {
-        if (Arg("--play-shots") != null) new GameObject("Play Shots").AddComponent<PlayShots>();
+        if (Arg("--play-shots") != null) TitleScreen.DeferIfTitle(() => new GameObject("Play Shots").AddComponent<PlayShots>());
     }
 
     Camera cam; RenderTexture rt; Texture2D tex; string dir;
@@ -28,6 +28,9 @@ public class PlayShots : MonoBehaviour
     {
         dir = Arg("--play-shots");
         Directory.CreateDirectory(dir);
+        // a rover picked on the title screen (or --rover) replaces the world's one a frame after the world loads
+        while (TitleScreen.PendingRover >= 0) yield return null;
+        yield return null;
         var mc = FindObjectOfType<MotorController>();
         if (mc == null) { Debug.LogError("[PlayShots] no rover in the scene"); Application.Quit(1); yield break; }
         var body = mc.GetComponentsInChildren<ArticulationBody>().First(b => b.isRoot).transform;

@@ -20,9 +20,9 @@ Soft goals:
 
 Roadmap (wanted, not started; don't do these unless asked; more in `claude/TODO.md`):
 - RGBD camera that mimics the RealSense cameras (color + aligned depth + camera_info, RealSense topic names).
-- Standalone Linux executable members can open without Unity: title screen to pick a world and configure things, then
-  they just run whatever RoverFlake2 nodes they want. Groundwork exists: `SimFlake > Build Linux Player`, `--rosbridge-url`,
-  and rosbridge auto-launch also works in a player build.
+- Standalone Linux executable members can open without Unity: started. A simple title screen exists (pick world + rover,
+  see Title screen); still wanted: more settings there, a release/download of the player. `SimFlake > Build Linux Player`
+  builds the title + all worlds (Build Settings), `--rosbridge-url`, rosbridge auto-launch works in a player build.
 
 ## How it fits together
 
@@ -113,7 +113,7 @@ Builders and `SimFlakeTools.PathLoadedAssets()` load some assets by path; grep f
 Move assets with their `.meta` (in the editor, or `AssetDatabase.MoveAsset` headless), then run `CheckMissingRefs`.
 
 ## Scenes
-`Assets/Scenes/SoilYard` (mini rover on lanes of Utah soils: ruts, sinkage, tyre tests; see Soil model),
+`Assets/Scenes/TitleScreen` (first in builds: pick a world and a rover; see Title screen), `Assets/Scenes/SoilYard` (mini rover on lanes of Utah soils: ruts, sinkage, tyre tests; see Soil model),
 `Assets/Scenes/ChassisPlayground` (chassis), `ArmScene` (arm on a table), `TaskWorlds/WaypointTask` (chassis + GPS +
 lidar + cameras), `SampleScene` (older all-in-one playground). The moving body is `chassis_24/base_link/chassis_link`
 (the root ArticulationBody). `base_link` itself does not move.
@@ -386,6 +386,30 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
   terrain assets are stored as text. A rebuild changes GUIDs: commit rebuilds sparingly.
 - **Not done:** cliffs are as smooth as a 1 m DEM makes them (no overhangs); soil has not been checked against the ground.
   Rules-related gaps (astronaut doesn't move or take commands, no LED, other missions' scenes): `claude/urc-rules.md`.
+
+## Title screen
+`Scenes/TitleScreen` is build index 0 (Build Settings: the title, then UrcAutonomySite, ChassisPlayground, BadlandsTraversal,
+WaypointTask, SoilYard, ArmScene, SampleScene; `TitleScreenBuilder.Worlds`). The rover waits in the bed of a pickup at a desert
+staging area at sunset, tailgate down (waiting for task setup), with a pop-up canopy, table, laptop, cones, cooler.
+- `Editor/TitleScreenBuilder.cs` (`SimFlake > World Generation > Build Title Screen`, or `-executeMethod
+  SimFlake.EditorTools.TitleScreenBuilder.BuildFromCommandLine`, ~10 s): scene (ground with the URC hardpack texture, desert mesa
+  sky via `SkyBuilder.Desert`, camera framing), materials as assets in `Worlds/TitleScreen/Materials` (rewritten from
+  `TitleScreen.Specs` on every build), and the project's Build Settings. Framing constants at the bottom of the builder.
+- `Tools/TitleScreen.cs` (in the scene) builds the truck (`Environment/PickupTruck.cs`: generic pickup from an extruded side
+  profile with wheel arches, open bed with wheel wells, tailgate down on cables; visual only, no colliders) and props at run time,
+  and shows a still copy of the chosen catalog rover in the bed (its meshes only: no physics, scripts or ROS; renderers on
+  cameras and text are left out), facing out over the tailgate. The camera sways a few degrees.
+- The menu is SimMenu's title page (`Tools/SimMenuTitle.cs`, same look as the Esc menu; Esc menu, keyboard drive and camera
+  keys are off there): WORLD (every scene in the build but the title; default UrcAutonomySite), ROVER (catalog; **default
+  CHASSIS 2026**, `TitleScreen.DefaultRover`), START (or Enter), QUIT. START loads the world in the follow camera and
+  `PendingRoverSwap` swaps the world's rover for the chosen kind a frame after it loads (so its GPS frame carries over: real
+  URC coordinates on the site). Worlds opened directly in the editor keep their own rover.
+- Skipped in automated runs: `-batchmode` or any test flag (`--play-shots`, `--audio-record`, `--sim-menu-shots`, ...) loads the
+  first world (or `--audio-scene`), `--world <Scene> [--rover chassis2026|chassis2024|mini]` loads that world. Tools that start
+  themselves on the first scene (PlayShots, AudioRecorder, ArmTestRunner) wait for the world (`TitleScreen.DeferIfTitle`) and
+  for the rover swap. The Esc menu's world list includes TitleScreen (back to the title).
+- Pictures + a start test: `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --title-shots <dir>` (windowed):
+  the title, each rover in the truck, then START into the first world (log `[TitleShots] started ..., rover ...`).
 
 ## In-game menu and cameras
 `Scripts/Tools/SimMenu.cs`: **Esc** in Play / a player opens a menu with six tabs plus ADVANCED. Tab switches to the astronaut (see Actors). CONTROLS lists every hotkey except the menu's own

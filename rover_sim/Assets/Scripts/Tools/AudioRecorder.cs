@@ -37,7 +37,7 @@ public class AudioRecorder : MonoBehaviour
             UnityEngine.SceneManagement.SceneManager.LoadScene(scene);
             return;
         }
-        new GameObject("Audio Recorder").AddComponent<AudioRecorder>();
+        TitleScreen.DeferIfTitle(() => new GameObject("Audio Recorder").AddComponent<AudioRecorder>());
     }
 
     const int SR = 48000;
@@ -71,6 +71,7 @@ public class AudioRecorder : MonoBehaviour
 
     IEnumerator Start()
     {
+        while (TitleScreen.PendingRover >= 0) yield return null;     // a rover picked on the title screen is swapped in first
         offline = Arg("--audio-record") != null;
         dir = Arg(offline ? "--audio-record" : "--audio-capture");
         Directory.CreateDirectory(dir);

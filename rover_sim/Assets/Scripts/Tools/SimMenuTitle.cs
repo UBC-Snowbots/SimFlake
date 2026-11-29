@@ -1,0 +1,159 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+/// <summary>
+/// SimMenu's title page, shown while the title scene (<see cref="TitleScreen"/>) is loaded: pick a world and a rover
+/// (default: the 2026 chassis, shown waiting in the truck bed), START. Same look as the Esc menu. While it is up the
+/// Esc menu, keyboard drive and camera keys are off.
+/// Pictures: <c>&lt;player&gt; -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --title-shots &lt;dir&gt;</c> (windowed).
+/// </summary>
+public partial class SimMenu
+{
+    static bool OnTitle => TitleScreen.Instance != null && TitleScreen.Instance.isActiveAndEnabled;
+
+    int titleWorld = -1;
+    Vector2 titleScroll;
+    GUIStyle sBig, sStart, sWorldOn, sWorldOff;
+
+    static string Pretty(string scene) => Regex.Replace(scene, "(?<=[a-z])(?=[A-Z])", " ").ToUpperInvariant();
+
+    // worlds = every scene in the build except the title itself
+    List<int> TitleWorlds()
+    {
+        var list = new List<int>();
+        int here = SceneManager.GetActiveScene().buildIndex;
+        for (int i = 0; i < SceneManager.sceneCountInBuildSettings; i++) if (i != here) list.Add(i);
+        if (titleWorld < 0 || !list.Contains(titleWorld))
+        {
+            titleWorld = list.Count > 0 ? list[0] : -1;
+            foreach (int i in list) if (SceneName(i) == "UrcAutonomySite") titleWorld = i;     // the real place first
+        }
+        return list;
+    }
+
+    static string RoverBlurb(string label)
+    {
+        if (label.Contains("2026")) return "The 2026 big rover: rocker-bogie, 6 maxon drives, camera on a 1 m mast. Masses are estimates.";
+        if (label.Contains("2024")) return "chassis_2024: the 2024 rover, 35 kg (+15 kg arm), maxon drives, lidar, GPS, cameras.";
+        if (label.ToUpperInvariant().Contains("MINI")) return "The mini rover: 7.7 kg, brushed gearmotors, Scanse lidar.";
+        return "";
+    }
+
+    void TitleUpdate()
+    {
+        Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
+        if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) StartFromTitle();
+    }
+
+    void StartFromTitle()
+    {
+        TitleWorlds();
+        if (titleWorld < 0) { Toast("NO WORLD IN THIS BUILD"); return; }
+        TitleScreen.PendingRover = TitleScreen.ChosenRover;
+        LoadWorld(titleWorld);
+        followAfterLoad = true;          // start behind the rover
+    }
+
+    /// <summary>The world's rover was replaced from outside the menu (<see cref="PendingRoverSwap"/>): look again, keep following.</summary>
+    public void RoverReplaced()
+    {
+        FindRovers();
+        roverIndex = 0;
+        if (following) SetFollow(true);
+        RefreshScene();
+    }
+
+    void BuildTitleStyles()
+    {
+        sBig = new GUIStyle(sTitle) { fontSize = 64 };
+        sStart = new GUIStyle(sSegOn) { fontSize = 24, fontStyle = FontStyle.Bold };
+        sWorldOff = new GUIStyle(sSegOff) { alignment = TextAnchor.MiddleLeft, richText = true, padding = new RectOffset(14, 10, 6, 6), wordWrap = true };
+        sWorldOn = new GUIStyle(sSegOn) { alignment = TextAnchor.MiddleLeft, richText = true, padding = new RectOffset(14, 10, 6, 6), wordWrap = true };
+    }
+
+    void DrawTitle()
+    {
+        if (sBig == null) BuildTitleStyles();
+        float w = Mathf.Min(500, viewW * 0.42f), h = viewH - 64;
+        var panel = new Rect(32, 32, w, h);
+        GUI.Box(panel, GUIContent.none, sPanel);
+        var inner = new Rect(panel.x + 4, panel.y + 4, panel.width - 8, panel.height - 8);
+        GUI.DrawTextureWithTexCoords(inner, texGrid, new Rect(0, 0, inner.width / 32f, inner.height / 32f));
+
+        float x0 = panel.x + 28, cw = panel.width - 56;
+        GUI.Label(new Rect(x0 - 2, panel.y + 18, cw, 72), "SIMFLAKE", sBig);
+        GUI.Label(new Rect(x0, panel.y + 90, cw, 18), "UBC SNOWBOTS  //  ROVER SIMULATOR", sSub);
+        var stripes = new Rect(x0, panel.y + 114, cw, 10);
+        GUI.DrawTextureWithTexCoords(stripes, texStripes, new Rect(0, 0, stripes.width / 16f, 1));
+        bool blink = Mathf.Repeat(Time.unscaledTime, 1.2f) < 0.8f;
+        GUI.Label(new Rect(x0, panel.y + 132, cw, 22), $"<color=#{(blink ? "ffad2e" : "3a2a10")}>●</color>  STAGING AREA  ·  WAITING FOR TASK SETUP", sHead);
+
+        // worlds and rovers
+        var worlds = TitleWorlds();
+        var cat = RoverCatalog.Load();
+        float startY = panel.yMax - 118;
+        var area = new Rect(x0, panel.y + 168, cw, startY - (panel.y + 168) - 10);
+        GUILayout.BeginArea(area);
+        titleScroll = GUILayout.BeginScrollView(titleScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar);
+        Section("WORLD");
+        if (worlds.Count == 0) Hint(Application.isEditor ? "Play a world scene directly in the editor; a player build lists them here." : "This build has no worlds.");
+        foreach (int i in worlds)
+        {
+            string blurb = WorldBlurb(SceneName(i));
+            bool on = i == titleWorld;
+            string text = $"<b>{Pretty(SceneName(i))}</b>" + (blurb != "" ? $"\n<size=12><color=#{(on ? "1a1206" : "7a9499")}>{blurb}</color></size>" : "");
+            if (GUILayout.Button(text, on ? sWorldOn : sWorldOff, GUILayout.Height(blurb != "" ? 58 : 32), GUILayout.Width(cw - 24))) titleWorld = i;
+            GUILayout.Space(2);
+        }
+        if (cat != null && cat.rovers.Count > 0)
+        {
+            Section("ROVER");
+            var labels = new string[cat.rovers.Count];
+            for (int i = 0; i < labels.Length; i++) labels[i] = cat.rovers[i].label;
+            GUILayout.BeginHorizontal();
+            int n = Seg(TitleScreen.ChosenRover, labels);
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            if (n != TitleScreen.ChosenRover && TitleScreen.Instance != null) TitleScreen.Instance.ShowRover(n);
+            if (TitleScreen.ChosenRover >= 0) Hint(RoverBlurb(labels[TitleScreen.ChosenRover]));
+        }
+        GUILayout.EndScrollView();
+        GUILayout.EndArea();
+
+        // start / quit
+        Fill(new Rect(x0, startY - 6, cw, 1), CyanDim);
+        if (GUI.Button(new Rect(x0, startY + 4, cw, 54), "START  ▸", sStart)) StartFromTitle();
+        if (GUI.Button(new Rect(x0, startY + 66, 120, 30), "QUIT", sSegOff)) Application.Quit();
+        GUI.Label(new Rect(x0 + 136, startY + 66, cw - 136, 30), "ENTER starts  ·  Esc in a world opens the field PDA", sDim);
+    }
+
+    // windowed: the title, each rover in the truck, then START into a world and a look at what loaded
+    IEnumerator TitleShots(string dir)
+    {
+        System.IO.Directory.CreateDirectory(dir);
+        for (int i = 0; i < 90; i++) yield return null;
+        yield return Grab(dir, "title");
+        var cat = RoverCatalog.Load();
+        int chosen = TitleScreen.ChosenRover;
+        if (cat != null && TitleScreen.Instance != null)
+            for (int k = 0; k < cat.rovers.Count; k++)
+            {
+                TitleScreen.Instance.ShowRover(k);
+                for (int i = 0; i < 10; i++) yield return null;
+                yield return Grab(dir, "title_rover_" + cat.rovers[k].label.Replace(' ', '_').ToLowerInvariant());
+            }
+        if (TitleScreen.Instance != null) TitleScreen.Instance.ShowRover(chosen);
+        Debug.Log($"[TitleShots] default rover: {(cat != null && chosen >= 0 ? cat.rovers[chosen].label : "none")}");
+        StartFromTitle();
+        for (int i = 0; i < 400; i++) yield return null;
+        FindRovers();
+        string rover = rovers.Count > 0 && cat != null ? $"{rovers[0].root.name} (catalog {cat.IndexOf(rovers[0].root.gameObject)})" : "none";
+        Debug.Log($"[TitleShots] started {SceneManager.GetActiveScene().name}, rover {rover}, following {following}");
+        yield return Grab(dir, "started_" + SceneManager.GetActiveScene().name.ToLowerInvariant());
+        Debug.Log("[TitleShots] done: " + dir);
+        Application.Quit(0);
+    }
+}

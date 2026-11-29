@@ -38,14 +38,15 @@ public partial class SimMenu : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Create()
     {
-        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots"), gunShots = Arg("--shotgun-shots");
-        if ((Application.isBatchMode && shots == null && actorShots == null && gunShots == null) || Instance != null) return;
+        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots"), gunShots = Arg("--shotgun-shots"), titleShots = Arg("--title-shots");
+        if ((Application.isBatchMode && shots == null && actorShots == null && gunShots == null && titleShots == null) || Instance != null) return;
         var go = new GameObject("SimFlake Menu");
         DontDestroyOnLoad(go);
         var menu = go.AddComponent<SimMenu>();
         if (shots != null) menu.StartCoroutine(menu.Shots(shots));
         else if (actorShots != null) menu.StartCoroutine(menu.ActorShots(actorShots));
         else if (gunShots != null) menu.StartCoroutine(menu.ShotgunShots(gunShots));
+        else if (titleShots != null) menu.StartCoroutine(menu.TitleShots(titleShots));
     }
 
     static string Arg(string n) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
@@ -371,6 +372,7 @@ public partial class SimMenu : MonoBehaviour
             case "WaypointTask": return "chassis_2024 with GPS, lidar and cameras: waypoint task.";
             case "ArmScene": return "The arm on a table, with blocks to pick up.";
             case "SampleScene": return "Older all-in-one playground.";
+            case "TitleScreen": return "Back to the title screen (pick a world and a rover).";
             default: return "";
         }
     }
@@ -384,6 +386,7 @@ public partial class SimMenu : MonoBehaviour
     void Update()
     {
         fps = Mathf.Lerp(fps, 1f / Mathf.Max(Time.unscaledDeltaTime, 1e-4f), 0.05f);
+        if (OnTitle) { if (open) SetOpen(false); TitleUpdate(); return; }      // the title page instead of the Esc menu
 
         if (pendingSwap >= 0) { int k = pendingSwap; pendingSwap = -1; SwapRover(k); }
         ApplyPendingConfig();
@@ -723,7 +726,8 @@ public partial class SimMenu : MonoBehaviour
         if (shot) BeginShot();
         bool showToast = toast != null && Time.unscaledTime < toastUntil;
         bool actorHud = !open && Actor.Current != null;
-        if (!open && !showToast && !actorHud) { if (shot) EndShot(); return; }
+        bool title = OnTitle;
+        if (!open && !showToast && !actorHud && !title) { if (shot) EndShot(); return; }
         if (!themeReady) BuildTheme();
 
         GUI.depth = -100;
@@ -732,8 +736,9 @@ public partial class SimMenu : MonoBehaviour
         var oldMatrix = GUI.matrix;
         GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1));
 
-        if (open) DrawMenu();
-        if (actorHud) DrawActorHud();
+        if (title) DrawTitle();
+        else if (open) DrawMenu();
+        if (actorHud && !title) DrawActorHud();
         if (showToast)
         {
             var c = new GUIContent(toast);

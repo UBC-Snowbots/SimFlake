@@ -17,7 +17,7 @@ public class ArmTestRunner : MonoBehaviour
     static void Create()
     {
         if (!Environment.GetCommandLineArgs().Contains("--arm-test")) return;
-        new GameObject("Arm test").AddComponent<ArmTestRunner>();
+        TitleScreen.DeferIfTitle(() => new GameObject("Arm test").AddComponent<ArmTestRunner>());
     }
 
     static string Arg(string n) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }

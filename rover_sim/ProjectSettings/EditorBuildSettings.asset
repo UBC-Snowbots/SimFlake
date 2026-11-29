@@ -4,5 +4,29 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Scenes/TitleScreen.unity
+    guid: cbcc6758e6a6ddd939071e30bf56fb1b
+  - enabled: 1
+    path: Assets/Scenes/TaskWorlds/UrcAutonomySite.unity
+    guid: 183ef19908d1a97c4966959eea7bab9a
+  - enabled: 1
+    path: Assets/Scenes/ChassisPlayground.unity
+    guid: ca8fab1f761bc46ed944b3e972439bb7
+  - enabled: 1
+    path: Assets/Scenes/TaskWorlds/BadlandsTraversal.unity
+    guid: 3f8b21828768ba520b2c82f65c46413b
+  - enabled: 1
+    path: Assets/Scenes/TaskWorlds/WaypointTask.unity
+    guid: c5c54b2b6dd9f8bd4bd787902fe16ba3
+  - enabled: 1
+    path: Assets/Scenes/SoilYard.unity
+    guid: a317dc3d8c15342a6a0cf183b0120145
+  - enabled: 1
+    path: Assets/Scenes/ArmScene.unity
+    guid: 25c72936084ab7d4d861345372e47430
+  - enabled: 1
+    path: Assets/Scenes/SampleScene.unity
+    guid: 9fc0d4010bbf28b4594072e72b8655ab
   m_configObjects: {}
