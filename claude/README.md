@@ -2,6 +2,7 @@
 
 Topic notes (rules, references) and one file per investigated issue (what happened, the cause, how it was measured, what was
 fixed, and what is still open). `CLAUDE.md` keeps a one-line pointer to each. Add new ones here rather than growing `CLAUDE.md`.
+`cake/` is not indexed here: only open it when the user explicitly asks for it.
 
 | File | Topic |
 |---|---|

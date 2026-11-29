@@ -414,10 +414,8 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   the look (look up = arm up), RMB picks FOLLOW/STAY/FETCH/COME/GIVE, LMB sends with a little jab (`CommandDeviceItem.Sent` event + toast;
   not on ROS yet). `SignItem`: carried by the handle; LMB raises a 42 cm board with a 30 cm ArUco 4x4_50 tag in front of the chest, both
   hands on its edges (RMB next id, textures from `Resources/Textures/Aruco`). `ShotgunItem` (slot 3): a sawn-off double-barrel held low in
-  both hands, LMB fires a barrel, R breaks it open and reloads (R only: an empty gun clicks; only the fired cases pop out, as Rigidbodies),
-  RMB (hold) aims down the iron sights (rear notch + brass bead added on the rib in code; line of sight through the eye, view zoom
-  `aimZoom` 1.35, mouse slowed by the same factor, no crosshair). Items get R / held buttons / zoom through `ActorItem.Reload`, `Held`,
-  `Zoom`, `HidesCrosshair`. It damages robots, see Robot damage.
+  both hands, LMB fires a barrel, R reloads, RMB (hold) aims; it damages robots, see Robot damage. Items also get `ActorItem.Reload` (R),
+  `Held` (buttons held), `Zoom` (first-person FOV) and `HidesCrosshair`.
 - **Empty slots and poses:** hotbar slots after the items are empty (empty hands). **Hold T** = pose wheel (`SimMenuActors.UpdatePoseWheel`:
   8 places, the mouse flicks instead of turning, release to do it; tap T = stop). Poses are `ActorPose`s (`Scripts/Actors/ActorPose.cs`,
   list `ActorPose.All`), which fill the same hand targets as items (with an elbow `pole`), so the rover sees them; legs keep walking.
@@ -445,12 +443,10 @@ SimFlake.EditorTools.ShotgunSetup.SetUpFromCommandLine`, ~1 min: model import, m
 - **Model:** "Double Barrel Shotgun" by Jean PFP, CC0, OpenGameArt (`ThirdParty/OpenGameArt/DoubleBarrelShotgun`, LICENSE.txt there): the
   ~4.5k-triangle OBJ with 2k maps (the pack's 22k "high" version is only a .blend; no Blender here). `tools/shotgun/prepare_shotgun.py` turns
   the pack's baked Blender maps (near-black diffuse, roughness, gloss, AO) into Standard-shader maps, one set per OBJ material (Wood,
-  _Metal: their UV islands overlap, so a single map with a metal mask put wood grain on the receiver), and triangulates the 16/17-gon caps
-  (Unity drops them as "self-intersecting"; ear clipping now: an older version fanned them round centre vertices inserted mid-file without
-  renumbering, which scrambled the receiver and stock into shards; `--repair <obj>` undoes that). Without the .mtl Unity merges everything into one submesh. Prefab: origin = right-hand grip,
+  _Metal: their UV islands overlap, so a single map with a metal mask put wood grain on the receiver), and ear-clips the 5- to 17-gon caps
+  (Unity drops them as "self-intersecting"). Without the .mtl Unity merges everything into one submesh. Prefab: origin = right-hand grip,
   +z = out of the muzzle, children `Muzzle`, `Forend`, 0.66 m long.
-- **Ballistics:** 9 pellets (00 buck) per shell, each a ray in a 2.2 deg half-angle cone (0.77 m across at 10 m; set in the
-  astronaut prefab, which overrides the code default), converging on where the eyes
+- **Ballistics:** 9 pellets (00 buck) per shell, each a ray in a 2.2 deg half-angle cone (set in the astronaut prefab), converging on where the eyes
   look (first and third person: from the eyes, so an orbiting camera doesn't swing the gun). 25 hp per pellet up to 10 m, nothing at 40 m.
   Each pellet pushes what it hits (1.2 N·s, articulation bodies and rigidbodies). Sparks + a pellet mark on robots, dust on the ground.
 - **Parts** (`RobotDamage.EnsureAll`, run when the shotgun is selected / fired: added at runtime to every `MotorController` and
@@ -476,8 +472,7 @@ SimFlake.EditorTools.ShotgunSetup.SetUpFromCommandLine`, ~1 min: model import, m
   back via `ArmBreakage.Repair`). Sounds (shot, metal tink, pop) are synthesised once into AudioClips, at the master volume.
 - **Test:** `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --rover-config arm --shotgun-shots <dir>` (windowed, in
   UrcAutonomySite): shoots the camera, a motor, the forearm, then the electronics, repairs, logs `[ShotgunShots]` (checks that the scripts
-  are off / the wheel failed / the link broke / everything is back; iron sights: rear notch and bead on the view centre, 2 cases out
-  after two shots, 1 after one + R) and saves PNGs. The first spot can have a start-gate post in the way.
+  are off / the wheel failed / the link broke / everything is back) and saves PNGs. The first spot can have a start-gate post in the way.
 - **Not done:** other actors and props take no damage (pellets just push them); no `/diagnostics` for dead parts (a real driver would report
   them); destroyed cameras stop rather than show noise; no armour / materials per part (all metal).
 
@@ -798,6 +793,7 @@ Detailed write-ups live in `claude/` (index: `claude/README.md`); add new ones t
 - `claude/TODO.md`: the team's wish list with notes (character creator + saving, sound, lie-down pose, more task worlds). Check it before starting new features.
 - `claude/urc-rules.md`: URC 2027 rules (source, summary, astronaut sub-mission), what the task worlds model.
 - `claude/rosbridge-camera-starvation.md`: fast `/cmd_vel` starved by camera streams; joystick-rate "phantom" driving.
+- `claude/cake/`: never open, list or search it unless the user explicitly asks for `cake/` (not when exploring or looking for context).
 - `claude/sound-model.md`: the sound model in full (engine, every source's formulas and constants, tuning history from team feedback, metrics, open issues).
 
 ## Gotchas found during the Jazzy migration
