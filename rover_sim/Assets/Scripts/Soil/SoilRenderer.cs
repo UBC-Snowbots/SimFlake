@@ -189,7 +189,9 @@ public class SoilRenderer : MonoBehaviour
     void Upload(SoilField.Tile t)
     {
         int m = SoilField.TileSize * SoilField.TileSize;
-        for (int i = 0; i < m; i++) { buf[2 * i] = t.d[i]; buf[2 * i + 1] = t.mark[i]; }
+        // under a stamped stone the soil is drawn at its own level (inside the stone), not raised to the stone's top:
+        // the stone's collider is a convex hull, which would poke through the stone's mesh where that is concave
+        for (int i = 0; i < m; i++) { buf[2 * i] = SoilField.IsRock(t.sy[i]) ? Mathf.Min(t.d[i], 0) : t.d[i]; buf[2 * i + 1] = t.mark[i]; }
         t.gpuDirty = false;
         Push(t.tx, t.tz);
     }

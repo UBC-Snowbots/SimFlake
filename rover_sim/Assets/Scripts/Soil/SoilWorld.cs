@@ -61,6 +61,14 @@ public class SoilWorld : MonoBehaviour
     public bool Active => quality != SoilQuality.Off && Field != null;
     public event Action Rebuilt;
 
+    /// <summary>Embedded stones to stamp into the grid (a <see cref="StoneField"/>); kept across quality changes.</summary>
+    public SoilField.IRockSource Rocks
+    {
+        get => rocks;
+        set { rocks = value; if (Field != null) Field.rocks = value; }
+    }
+    SoilField.IRockSource rocks;
+
     readonly List<ISoilBase> bases = new List<ISoilBase>();
     ISoilBase lastBase;
     float defaultFixedDt;
@@ -102,7 +110,7 @@ public class SoilWorld : MonoBehaviour
         Field?.Clear();
         SoilNoise.Scale = relief;
         Current = Get(quality);
-        Field = quality == SoilQuality.Off ? null : new SoilField(Current.cell, FindBase);
+        Field = quality == SoilQuality.Off ? null : new SoilField(Current.cell, FindBase) { rocks = rocks };
         if (Application.isPlaying) Time.fixedDeltaTime = Current.fixedDt > 0 ? Mathf.Min(Current.fixedDt, defaultFixedDt) : defaultFixedDt;
         Version++;
         Rebuilt?.Invoke();

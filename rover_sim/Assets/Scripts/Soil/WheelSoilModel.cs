@@ -402,7 +402,7 @@ public class WheelSoilModel
 
                 float pT = 0, pV = 0, dzT = 0, aT = 0, aV = 0;
                 float aE = rr * dTheta * dY;
-                float levelT = 0, levelV = 0, hCell = 0; int cell = -1;
+                float levelT = 0, levelV = 0, hCell = 0; int cell = -1; bool onRock = false;
                 for (int sub = 0; sub < 2; sub++)
                 {
                     float frac = sub == 0 ? ld : 1f - ld;
@@ -431,6 +431,9 @@ public class WheelSoilModel
                         if (hs > sl) sl += Mathf.Min(hs - sl, slid);        // sliding onto fresh soil
                     }
                     else { sl = hs; sy = psy[kc]; }
+                    // an embedded stone neither gives way nor moves with the tread: an element sliding onto it meets its top
+                    bool rock = SoilField.IsRock(psy[kc]);
+                    if (rock) { onRock = true; if (sy < psy[kc]) sy = psy[kc]; if (hs > sl) sl = hs; }
                     if (sub == 0) levelT = sl; else levelV = sl;
                     float krr = (sub == 0 ? kTop : kVoid) / cb;
                     float p = Press(sl, sy, py, krr, rigid, sub == 0 ? ctx.ksT : ctx.ksV, en, invN, out float dz, out float ktan);
@@ -438,7 +441,7 @@ public class WheelSoilModel
                     // Behind a moving wheel there is only the rut it left, slumped soil and its own spoil: loose soil
                     // with a free face. It cannot push the wheel forwards harder than its passive strength (else a
                     // spinning wheel would climb any slope by leaning on its own spoil heap).
-                    if (rearCap > 0 && p > pPassive)
+                    if (rearCap > 0 && p > pPassive && !rock)
                     {
                         // from 20 deg behind the bottom of the wheel (full effect at 36 deg): closer in, the soil is the confined rut floor
                         float back = Mathf.Clamp01((-(dir.x * travel.x + dir.y * travel.y + dir.z * travel.z) - 0.34f) * 4f) * rearCap;
@@ -461,7 +464,7 @@ public class WheelSoilModel
                 float Ne = pT * aT + pV * aV;
 
                 // what this element leaves in the grid: the mean of the soil under its lug tops and under its voids
-                if (deform && Ne > 0 && cell >= 0)
+                if (deform && Ne > 0 && cell >= 0 && !SoilField.IsRock(psy[cell]))
                 {
                     float mean = ld >= 0.98f ? levelT : ld <= 0.02f ? levelV : ld * (pT > 0 ? levelT : hCell) + (1f - ld) * (pV > 0 ? levelV : hCell);
                     // The cell takes the height the tread has at the cell's centre, not at this element: follow the
@@ -509,7 +512,7 @@ public class WheelSoilModel
 
                 // shear strength of this element, along the rolling direction and across it
                 float capT = Grip(mu, pT) * pT * aT, capV = Grip(mu, pV) * pV * aV, cx, cy;
-                if (rigid) cx = cy = capT + capV;
+                if (rigid || onRock) cx = cy = capT + capV;      // rubber on stone: not limited by the soil's strength
                 else
                 {
                     capT = Mathf.Min(capT, (coh + pT * tanPhi) * aT);
@@ -591,7 +594,7 @@ public class WheelSoilModel
             if (dug > 0)
             {
                 float dh = dug / (nCells * cellArea);
-                for (int i = 0; i < nCells; i++) { ph[cells[i]] -= dh; pmark[cells[i]] = 1f; }
+                for (int i = 0; i < nCells; i++) { int k = cells[i]; if (SoilField.IsRock(psy[k])) continue; ph[k] -= dh; pmark[k] = 1f; }
                 Vector3 sdir = Vector3.ProjectOnPlane(slip, up).normalized;
                 for (int k = -1; k <= 1; k++)
                     Deposit(cp + sdir * (rMax + 2.5f * c) + axisH * (k * patchWid / 3f), dug / 3f, c, ox, oz, nx, nz);   // thrown clear of the tyre
@@ -630,6 +633,7 @@ public class WheelSoilModel
         int i = Mathf.FloorToInt(w.x / c - ox), j = Mathf.FloorToInt(w.z / c - oz);
         if (i < 0 || j < 0 || i >= nx || j >= nz) return;
         int k = j * nx + i;
+        if (SoilField.IsRock(patch.sy[k])) return;      // spoil landing on a stone rolls off (not tracked)
         patch.h[k] += volume / (c * c);
         patch.sy[k] = 0;            // loose spoil
         patch.mark[k] = 1f;
@@ -640,7 +644,7 @@ public class WheelSoilModel
     void Relax(float maxDiff, int passes)
     {
         int nx = patch.nx, nz = patch.nz;
-        float[] h = patch.h, mk = patch.mark;
+        float[] h = patch.h, mk = patch.mark, sy = patch.sy;
         for (int p = 0; p < passes; p++)
         for (int j = 0; j < nz - 1; j++)
         for (int i = 0; i < nx - 1; i++)
@@ -649,6 +653,7 @@ public class WheelSoilModel
             for (int d = 0; d < 2; d++)
             {
                 int o = k + (d == 0 ? 1 : nx);
+                if (SoilField.IsRock(sy[k]) || SoilField.IsRock(sy[o])) continue;     // stones don't slump, nor does soil onto them
                 float diff = h[k] - h[o];
                 if (diff > maxDiff && mk[k] > 0.4f) { float m = 0.25f * (diff - maxDiff); h[k] -= m; h[o] += m; if (mk[o] < 0.6f) mk[o] = 0.6f; }
                 else if (-diff > maxDiff && mk[o] > 0.4f) { float m = 0.25f * (-diff - maxDiff); h[o] -= m; h[k] += m; if (mk[k] < 0.6f) mk[k] = 0.6f; }

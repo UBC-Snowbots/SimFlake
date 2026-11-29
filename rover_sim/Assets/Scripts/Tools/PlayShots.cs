@@ -106,7 +106,7 @@ public class PlayShots : MonoBehaviour
         Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture,
             "[PlayShots] from ({11:F0}, {12:F0}) heading {13:F0} to ({14:F0}, {15:F0}) heading {16:F0}. Commanded {0:F2} m/s for {1:F0} s: made {2:F2} m/s good ({3:F1} m, path {4:F1} m), vertical accel RMS {5:F2} peak {6:F1} m/s2, body rocking RMS {7:F1} peak {8:F0} deg/s, climbed {9:+0.0;-0.0} m{10}",
             speed, seconds, made / seconds, made, path, Mathf.Sqrt(sumA / Mathf.Max(n - 1, 1)), peakA, Mathf.Sqrt(sumW / Mathf.Max(n - 1, 1)), peakW,
-            body.position.y - p0.y, stones != null && stones.enabled ? $", {stones.Alive} stones alive" : ", no stones",
+            body.position.y - p0.y, stones != null && stones.enabled ? $", {stones.Alive} stones alive ({stones.Stamped} stamped into the soil)" : ", no stones",
             p0.x, p0.z, h0, body.position.x, body.position.z, Heading()));
         yield return Shot("2_driving_tracks", body, new Vector3(-1.6f, 0.9f, -3.4f), new Vector3(0, 0.1f, -0.5f));
         yield return Shot("3_wheel", body, new Vector3(-1.1f, 0.25f, 0.3f), new Vector3(-0.3f, 0.1f, 0f));

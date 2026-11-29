@@ -128,6 +128,25 @@ public class SoilField
 
     public readonly float cell;
     public int maxTiles = 6000;
+
+    /// <summary>Yield pressure of a cell that is rock (an embedded stone): nothing presses it down, digs it or slumps it.</summary>
+    public const float RockYield = 5e6f;
+    public static bool IsRock(float yieldPressure) => yieldPressure >= RockYield;
+    /// <summary>Soil banked round a stamped stone: its edge is spread over this width (m), and at least 2 cells (a one-cell
+    /// step makes wheels hop; a width in cells would make the presets disagree).</summary>
+    public const float RockRimWidth = 0.02f;
+    int RockRim => Mathf.Max(2, Mathf.CeilToInt(RockRimWidth / cell));
+
+    /// <summary>Hard things embedded in the ground (<see cref="StoneField"/>): their colliders are stamped into the grid.</summary>
+    public interface IRockSource
+    {
+        /// <summary>Colliders of the stamped rocks whose bounds overlap [x0, x1] x [z0, z1] (world, m).</summary>
+        void Overlapping(float x0, float z0, float x1, float z1, List<Collider> into);
+    }
+    /// <summary>Asked for rocks whenever a tile is created. Rocks that appear later are added with <see cref="AddRock"/>.</summary>
+    public IRockSource rocks;
+    readonly List<Collider> rockList = new List<Collider>();
+    float[] rockTop = new float[0];
     public int frame;
     public event Action<Tile> TileChanged;
     readonly Dictionary<long, Tile> tiles = new Dictionary<long, Tile>();
@@ -176,9 +195,107 @@ public class SoilField
                 t.sy[j * TileSize + i] = crust;
             }
         }
+        if (rocks != null)
+        {
+            float m = (RockRim + 1) * cell, size = TileSize * cell;
+            rockList.Clear();
+            rocks.Overlapping(x0 - m, z0 - m, x0 + size + m, z0 + size + m, rockList);
+            foreach (var c in rockList) if (c != null) StampRock(t, c);
+        }
         tiles[Key(tx, tz)] = t;
         lastKey = Key(tx, tz); lastTile = t;
         return t;
+    }
+
+    /// <summary>Stamp a rock into the tiles that already exist (tiles made later ask <see cref="rocks"/> themselves).
+    /// Main thread, outside the soil step. Transforms must be synced (Physics.SyncTransforms) since it raycasts the collider.</summary>
+    public void AddRock(Collider c)
+    {
+        if (c == null) return;
+        var bb = c.bounds;
+        float m = (RockRim + 1) * cell, size = TileSize * cell;
+        int tx0 = Mathf.FloorToInt((bb.min.x - m) / size), tx1 = Mathf.FloorToInt((bb.max.x + m) / size);
+        int tz0 = Mathf.FloorToInt((bb.min.z - m) / size), tz1 = Mathf.FloorToInt((bb.max.z + m) / size);
+        for (int tz = tz0; tz <= tz1; tz++)
+        for (int tx = tx0; tx <= tx1; tx++)
+        {
+            var t = Find(tx, tz);
+            if (t == null || !StampRock(t, c) || !t.touched) continue;
+            t.gpuDirty = true; TileChanged?.Invoke(t);
+        }
+    }
+
+    /// <summary>
+    /// Raise the cells under a rock to its top (rays straight down onto its collider, so wheels meet exactly the shape the
+    /// lidar and cameras see) and make them rock (<see cref="RockYield"/>). Cells around it get a fillet of soil, the
+    /// edge spread over <see cref="RockRim"/> cells. Where the rock's top is below the soil surface (its buried part)
+    /// nothing changes. Returns true if any cell changed.
+    /// </summary>
+    bool StampRock(Tile t, Collider c)
+    {
+        var bb = c.bounds;
+        int R = RockRim;
+        // the rock's cells (world indices), and the part of the tile they can affect
+        int ra = Mathf.FloorToInt(bb.min.x / cell), rb = Mathf.FloorToInt(bb.max.x / cell);
+        int rc = Mathf.FloorToInt(bb.min.z / cell), rd = Mathf.FloorToInt(bb.max.z / cell);
+        int bx = t.tx * TileSize, bz = t.tz * TileSize;
+        int i0 = Mathf.Max(ra - R, bx), i1 = Mathf.Min(rb + R, bx + TileSize - 1);
+        int j0 = Mathf.Max(rc - R, bz), j1 = Mathf.Min(rd + R, bz + TileSize - 1);
+        if (i0 > i1 || j0 > j1) return false;
+        // rock tops on the window [i0 - R, i1 + R] x [j0 - R, j1 + R] clipped to the rock (NaN = no rock there)
+        int wa = Mathf.Max(i0 - R, ra), wb = Mathf.Min(i1 + R, rb), wc = Mathf.Max(j0 - R, rc), wd = Mathf.Min(j1 + R, rd);
+        if (wa > wb || wc > wd) return false;
+        int wn = wb - wa + 1, wm = wd - wc + 1;
+        if (rockTop.Length < wn * wm) rockTop = new float[wn * wm];
+        float yTop = bb.max.y + 0.05f, len = bb.size.y + 0.1f;
+        bool any = false;
+        for (int j = 0; j < wm; j++)
+        for (int i = 0; i < wn; i++)
+        {
+            var ray = new Ray(new Vector3((wa + i + 0.5f) * cell, yTop, (wc + j + 0.5f) * cell), Vector3.down);
+            bool hit = c.Raycast(ray, out var h, len);
+            rockTop[j * wn + i] = hit ? h.point.y : float.NaN;
+            any |= hit;
+        }
+        if (!any) return false;
+        bool changed = false;
+        float reach = R + 1f;
+        for (int iz = j0; iz <= j1; iz++)
+        for (int ix = i0; ix <= i1; ix++)
+        {
+            int k = (iz - bz) * TileSize + (ix - bx);
+            float s = t.b[k] + t.d[k];
+            if (ix >= wa && ix <= wb && iz >= wc && iz <= wd)
+            {
+                float top = rockTop[(iz - wc) * wn + (ix - wa)];
+                if (!float.IsNaN(top))
+                {
+                    if (top > s) { t.d[k] = top - t.b[k]; t.sy[k] = RockYield; changed = true; }
+                    continue;
+                }
+            }
+            if (IsRock(t.sy[k])) continue;
+            // fillet: soil leaning on the rock's edge, falling off linearly over R cells
+            float best = s;
+            for (int dj = -R; dj <= R; dj++)
+            {
+                int jz = iz + dj;
+                if (jz < wc || jz > wd) continue;
+                for (int di = -R; di <= R; di++)
+                {
+                    int ix2 = ix + di;
+                    if (ix2 < wa || ix2 > wb) continue;
+                    float top = rockTop[(jz - wc) * wn + (ix2 - wa)];
+                    if (float.IsNaN(top) || top <= s) continue;
+                    float dist = Mathf.Sqrt(di * di + dj * dj);
+                    if (dist >= reach) continue;
+                    float hgt = s + (top - s) * (1f - dist / reach);
+                    if (hgt > best) best = hgt;
+                }
+            }
+            if (best > s + 1e-5f) { t.d[k] = best - t.b[k]; changed = true; }
+        }
+        return changed;
     }
 
     void Evict()

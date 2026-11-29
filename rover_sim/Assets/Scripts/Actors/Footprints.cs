@@ -147,6 +147,7 @@ public class Footprints : MonoBehaviour
                 float q = Shape(x * fwd.x + z * fwd.z, x * right.x + z * right.z, a, b);
                 if (q <= 1f || q >= 1.7f) continue;
                 int idx = j * nx + i;
+                if (SoilField.IsRock(patch.sy[idx])) continue;
                 patch.h[idx] += perWeight * RimWeight(q);
                 patch.mark[idx] = Mathf.Max(patch.mark[idx], 0.5f);
             }

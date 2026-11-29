@@ -143,7 +143,16 @@ public class DriveWheel : MonoBehaviour
         axisLocal = (body.anchorRotation * Vector3.right).normalized;
         WheelSoilModel.Frame(axisLocal, out e1Local, out e2Local);
         WindingTemperature = housingTemperature = ambientTemperature;
+        // Own layer: stones stamped into the soil grid (StoneField, layer SoilStone) are felt through the soil model, so
+        // the wheel's PhysX collider must not hit them a second time. A wheel has a few simple colliders: cheap to move.
+        int wl = WheelLayer, sl = StoneLayer;
+        if (wl >= 0 && sl >= 0 && !Physics.GetIgnoreLayerCollision(wl, sl)) Physics.IgnoreLayerCollision(wl, sl, true);
+        if (wl >= 0) foreach (var c in GetComponentsInChildren<Collider>(true)) c.gameObject.layer = wl;
     }
+
+    /// <summary>Layer of the wheels' colliders ("RoverWheel"), and of stones stamped into the soil ("SoilStone"): they don't collide.</summary>
+    public static int WheelLayer => LayerMask.NameToLayer("RoverWheel");
+    public static int StoneLayer => LayerMask.NameToLayer("SoilStone");
 
     void Start()
     {

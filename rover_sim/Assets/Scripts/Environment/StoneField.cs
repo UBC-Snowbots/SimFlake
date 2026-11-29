@@ -15,9 +15,14 @@ using UnityEngine;
 ///
 /// Two kinds: embedded stones (most of them: a fixed collider, part buried) and loose ones (a Rigidbody that wakes
 /// when something touches it: wheels kick them, ride over them, or push them along).
-/// Wheels meet stones with their PhysX sphere collider, like any rock (see CLAUDE.md, Soil model).
+///
+/// On soil (a <see cref="SoilWorld"/> that is on), embedded stones are stamped into the soil grid: the cells under a
+/// stone take the height of its collider and become rock, so wheels meet them through the tyre model (rubber squash,
+/// tread, a contact patch) instead of the rigid PhysX sphere. Such a stone goes on layer SoilStone, which the wheels'
+/// layer ignores; the chassis, lidar, cameras and everything else still see its collider. Loose stones, stones standing
+/// taller than <see cref="stampMaxHeight"/> and stones under 3 soil cells across keep the PhysX contact.
 /// </summary>
-public class StoneField : MonoBehaviour
+public class StoneField : MonoBehaviour, SoilField.IRockSource
 {
     [Serializable]
     public class SoilStones
@@ -47,10 +52,17 @@ public class StoneField : MonoBehaviour
     public Vector3[] clearZones;
     [Tooltip("Also keep stones around the main camera (for looking around with the spectator camera).")]
     public bool aroundMainCamera = true;
+    [Tooltip("On soil, stamp embedded stones into the soil grid so wheels meet them through the tyre model (player flag --stones-physx turns it off).")]
+    public bool stampInSoil = true;
+    [Tooltip("Only stones standing up to this high above the ground are stamped (m). The soil model sees the ground as a height map under " +
+             "the lower part of the tyre: a step taller than ~0.8 x the wheel radius would not be felt (mini rover wheel 65 mm).")]
+    public float stampMaxHeight = 0.05f;
 
     public int Alive { get; private set; }
+    /// <summary>Embedded stones stamped into the soil grid right now.</summary>
+    public int Stamped { get; private set; }
 
-    class Stone { public GameObject go; public Rigidbody rb; public int pool; public Vector3 home; }
+    class Stone { public GameObject go; public Rigidbody rb; public Collider col; public int pool; public Vector3 home; public float d, ground; public bool stamped; }
     class Cell { public List<Stone> stones = new List<Stone>(); public bool big; public int cx, cz; }
     struct Moved { public Vector3 p; public Quaternion r; }
 
@@ -66,15 +78,22 @@ public class StoneField : MonoBehaviour
     float[] stoneH, rockH;                  // mesh height for 1 m width
     float nextScan;
     const float SmallCell = 3f, BigCell = 10f;
+    readonly List<Stone> pending = new List<Stone>();
+    SoilWorld soilWorld;
 
     void Start()
     {
         // --no-stones: switch the stones off in a player (to compare), --stone-abundance 2: twice as many
         var args = new List<string>(Environment.GetCommandLineArgs());
         if (args.Contains("--no-stones")) { enabled = false; return; }
+        if (args.Contains("--stones-physx")) stampInSoil = false;
         int ai = args.IndexOf("--stone-abundance");
         if (ai >= 0 && ai + 1 < args.Count && float.TryParse(args[ai + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float mul))
             foreach (var so in soils) so.rockAbundance *= mul;
+        // --stone-loose-scale 0: no loose stones (all embedded), 2: twice the loose share (capped at all of them)
+        ai = args.IndexOf("--stone-loose-scale");
+        if (ai >= 0 && ai + 1 < args.Count && float.TryParse(args[ai + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ls))
+            foreach (var so in soils) so.looseFraction = Mathf.Clamp01(so.looseFraction * ls);
         terrains = FindObjectsOfType<SoilTerrain>();
         rovers = FindObjectsOfType<MotorController>();
         if (soils == null || soils.Length == 0 || stonePrefabs == null || stonePrefabs.Length == 0 || terrains.Length == 0) { enabled = false; return; }
@@ -87,7 +106,70 @@ public class StoneField : MonoBehaviour
             smallMax = Mathf.Max(smallMax, smallDensity[i]); bigMax = Mathf.Max(bigMax, bigDensity[i]);
         }
         stoneH = Heights(stonePrefabs); rockH = Heights(rockPrefabs);
+        soilWorld = SoilWorld.Instance;
+        if (soilWorld != null && stampInSoil) { soilWorld.Rocks = this; soilWorld.Rebuilt += Restamp; }
         Scan(true);
+    }
+
+    void OnDestroy()
+    {
+        if (soilWorld == null) return;
+        soilWorld.Rebuilt -= Restamp;
+        if (soilWorld.Rocks == (SoilField.IRockSource)this) soilWorld.Rocks = null;
+    }
+
+    bool SoilOn => stampInSoil && soilWorld != null && soilWorld.Active;
+
+    /// <summary>Stamp or not: on soil, embedded, not too tall, at least 3 soil cells across. Needs synced transforms (bounds).</summary>
+    void Decide(Stone st, bool soil)
+    {
+        bool stamp = soil && st.rb == null && st.col != null && st.d >= 3f * soilWorld.Current.cell
+                     && st.col.bounds.max.y - st.ground <= stampMaxHeight;
+        if (stamp != st.stamped) Stamped += stamp ? 1 : -1;
+        st.stamped = stamp;
+        int layer = stamp ? DriveWheel.StoneLayer : 0;
+        if (layer >= 0 && st.col != null && st.col.gameObject.layer != layer) st.col.gameObject.layer = layer;
+        if (stamp) soilWorld.Field.AddRock(st.col);
+    }
+
+    void StampPending()
+    {
+        if (pending.Count == 0) return;
+        bool soil = SoilOn;
+        if (soil) Physics.SyncTransforms();         // the stones were just moved: bounds and raycasts need PhysX to know
+        foreach (var st in pending) Decide(st, soil);
+        pending.Clear();
+    }
+
+    // soil quality changed (or soil switched off): the grid is new, cell sizes may differ
+    void Restamp()
+    {
+        bool soil = SoilOn;
+        if (soil) Physics.SyncTransforms();
+        foreach (var c in cells.Values) foreach (var st in c.stones) if (st.rb == null) Decide(st, soil);
+    }
+
+    /// <summary>Stamped stones whose collider bounds overlap the rectangle (asked by the soil grid for each new tile).</summary>
+    public void Overlapping(float x0, float z0, float x1, float z1, List<Collider> into)
+    {
+        for (int b = 0; b < 2; b++)
+        {
+            bool big = b == 1;
+            float size = big ? BigCell : SmallCell, m = big ? 0.5f : 0.2f;     // a stone's bounds reach past its cell by up to half its size
+            int ca = Mathf.FloorToInt((x0 - m) / size), cb = Mathf.FloorToInt((x1 + m) / size);
+            int cc = Mathf.FloorToInt((z0 - m) / size), cd = Mathf.FloorToInt((z1 + m) / size);
+            for (int cz = cc; cz <= cd; cz++)
+            for (int cx = ca; cx <= cb; cx++)
+            {
+                if (!cells.TryGetValue(Key(big, cx, cz), out var cell)) continue;
+                foreach (var st in cell.stones)
+                {
+                    if (!st.stamped) continue;
+                    var bb = st.col.bounds;
+                    if (bb.max.x >= x0 && bb.min.x <= x1 && bb.max.z >= z0 && bb.min.z <= z1) into.Add(st.col);
+                }
+            }
+        }
     }
 
     static float[] Heights(GameObject[] prefabs)
@@ -137,6 +219,7 @@ public class StoneField : MonoBehaviour
             budget = Fill(f, false, budget);
             budget = Fill(f, true, budget);
         }
+        StampPending();
     }
 
     static Vector3 RoverPosition(MotorController r)
@@ -239,7 +322,7 @@ public class StoneField : MonoBehaviour
             var pos = new Vector3(x, h0, z) + n * (height * (0.5f - sink));
 
             var st = Take((useBig ? 2 : 0) + (isLoose ? 1 : 0), set[mi], mi);
-            st.home = pos;
+            st.home = pos; st.d = d; st.ground = h0;
             st.go.transform.localScale = Vector3.one * d;
             if (st.rb != null)
             {
@@ -250,6 +333,7 @@ public class StoneField : MonoBehaviour
             st.go.name = isLoose ? "stone (loose)" : "stone";
             st.go.SetActive(true);
             cell.stones.Add(st);
+            if (st.rb == null) pending.Add(st);
             Alive++;
         }
         // loose stones that were pushed before this patch was dropped go back to where they ended up
@@ -284,7 +368,7 @@ public class StoneField : MonoBehaviour
                 go.AddComponent<LooseStone>();
             }
         }
-        return new Stone { go = go, rb = go.GetComponent<Rigidbody>(), pool = pool };
+        return new Stone { go = go, rb = go.GetComponent<Rigidbody>(), col = go.GetComponentInChildren<Collider>(), pool = pool };
     }
 
     void Release(long key)
@@ -301,6 +385,7 @@ public class StoneField : MonoBehaviour
                 if (keep == null) keep = new Dictionary<int, Moved>();
                 keep[i] = new Moved { p = st.go.transform.position, r = st.go.transform.rotation };
             }
+            if (st.stamped) { Stamped--; st.stamped = false; }       // its rock stays in the soil grid: it comes back the same
             st.go.SetActive(false);
             pools[st.pool].Push(st.go);
             Alive--;
