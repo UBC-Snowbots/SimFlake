@@ -90,6 +90,12 @@ public class PlayShots : MonoBehaviour
         float vy = 0, sumA = 0, peakA = 0, sumW = 0, peakW = 0, path = 0; int n = 0;
         long soilT0 = SoilWorld.SoilTicks, soilS0 = SoilWorld.SoilSteps;
         var wait = new WaitForFixedUpdate();
+        // --play-shots-trace x.csv: every 0.1 s the body and each wheel (contact, load, slip, torque vs what the motor can give)
+        var trace = Arg("--play-shots-trace") != null ? new System.Text.StringBuilder("t,x,y,z,pitch,wheel,grounded,load_N,normal_y,slip,speed_rad_s,torque_Nm,avail_Nm,saturated,ground,soil_load_N,soil_rock_N,side_N,force_y,hx,hy,hz,px,py,pz\n") : null;
+        var traceWheels = mc.GetComponentsInChildren<DriveWheel>();
+        var bodyCols = trace != null ? mc.transform.root.GetComponentsInChildren<Collider>().Where(c => c.enabled && !c.isTrigger && c.GetComponentInParent<DriveWheel>() == null).ToArray() : null;
+        var touchBuf = new Collider[16];
+        float nextTrace = 0;
         for (float t = 0; t < seconds; t += Time.fixedDeltaTime)
         {
             mc.CmdVelCallback(cmd);
@@ -102,6 +108,42 @@ public class PlayShots : MonoBehaviour
             if (n > 0 && Mathf.Abs(a) > peakA) { peakA = Mathf.Abs(a); peakInfo = JoltInfo(mc, t); }
             path += Vector3.Distance(body.position, last);
             vy = v; last = body.position; lastUp = body.up; lastFwd = body.forward; n++;
+            if (trace != null && t >= nextTrace)
+            {
+                nextTrace = t + F("--play-shots-trace-dt", 0.1f);
+                var fwd = body.rotation * bodyToHeading * Vector3.forward;
+                float pitch = Mathf.Asin(Mathf.Clamp(fwd.y, -1, 1)) * Mathf.Rad2Deg;
+                // which parts of the rover other than wheels touch something (belly on a step edge...)
+                var touching = new System.Collections.Generic.HashSet<string>();
+                foreach (var bc in bodyCols)
+                {
+                    var bb = bc.bounds;
+                    int nt = Physics.OverlapBoxNonAlloc(bb.center, bb.extents, touchBuf, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
+                    for (int i = 0; i < nt; i++)
+                    {
+                        var o = touchBuf[i];
+                        if (o.transform.IsChildOf(mc.transform.root)) continue;
+                        if (Physics.ComputePenetration(bc, bc.transform.position, bc.transform.rotation, o, o.transform.position, o.transform.rotation, out _, out float dist) && dist > 0)
+                            touching.Add($"{bc.attachedArticulationBody?.name ?? bc.name}>{o.name}");
+                    }
+                }
+                if (touching.Count > 0) trace.AppendLine($"# {t:F2} body touches: {string.Join(" ", touching)}");
+                foreach (var tw in traceWheels)
+                    trace.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:F2},{1:F3},{2:F3},{3:F3},{4:F1},{5},{6},{7:F1},{8:F2},{9:F2},{10:F2},{11:F2},{12:F2},{13},{14},{15:F1},{16:F1},{17:F1},{18:F1},{19:F3},{20:F3},{21:F3},{22:F3},{23:F3},{24:F3}",
+                        t, body.position.x, body.position.y, body.position.z, pitch, tw.name, tw.Contact.grounded ? 1 : 0, tw.Contact.normalForce, tw.Contact.normal.y, tw.Contact.slipRatio,
+                        tw.Speed, tw.OutputTorque, tw.TorqueAvailable, tw.Saturated ? 1 : 0, tw.Contact.ground != null ? tw.Contact.ground.name : "-", tw.Soil.grounded ? tw.Soil.load : 0, tw.Soil.rockLoad, tw.Soil.sideLoad, tw.Soil.grounded ? tw.Soil.force.y : 0, tw.HubWorld.x, tw.HubWorld.y, tw.HubWorld.z, tw.Contact.point.x, tw.Contact.point.y, tw.Contact.point.z));
+            }
+        }
+        if (trace != null) File.WriteAllText(Arg("--play-shots-trace"), trace.ToString());
+        if (trace != null)
+        {
+            // suspension joints at the end: angle and limits (a rocker-bogie at its stops can't follow the ground)
+            var sj = new System.Text.StringBuilder("[PlayShots] suspension at the end:");
+            foreach (var ab in mc.transform.root.GetComponentsInChildren<ArticulationBody>())
+                if (!ab.isRoot && ab.jointType == ArticulationJointType.RevoluteJoint && ab.GetComponent<DriveWheel>() == null && ab.jointPosition.dofCount > 0)
+                    sj.AppendFormat(System.Globalization.CultureInfo.InvariantCulture, " {0} {1:F1} deg [{2:F0}, {3:F0}]", ab.name, ab.jointPosition[0] * Mathf.Rad2Deg,
+                        ab.twistLock == ArticulationDofLock.LimitedMotion ? ab.xDrive.lowerLimit : -999, ab.twistLock == ArticulationDofLock.LimitedMotion ? ab.xDrive.upperLimit : 999);
+            Debug.Log(sj.ToString());
         }
         var stones = FindObjectOfType<StoneField>();
         float made = Vector3.Distance(new Vector3(p0.x, 0, p0.z), new Vector3(body.position.x, 0, body.position.z));

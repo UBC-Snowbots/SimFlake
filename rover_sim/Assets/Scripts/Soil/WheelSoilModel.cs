@@ -71,6 +71,7 @@ public class WheelSoilModel
         public float displaced;           // m³ of soil moved this step
         public int elements;              // in contact
         public float rockLoad;            // N of the load carried by rock (stones in the grid, or rocks met by rays)
+        public float sideLoad;            // N on the tyre's flat sides (rays)
         public GroundSpec ground;
     }
 
@@ -90,6 +91,11 @@ public class WheelSoilModel
     int step;
     float kTop, kVoid, lastKt, lastKn, lastCap, spring, lastScale = 1f, lugWidth;
     Vector3 lastNormal = Vector3.up;
+    // The series spring's deflection as a vector (the tread sits springV from where the hub says). A vector, not a distance
+    // along last step's normal: in a corner (a step's top under the wheel, its riser in front) the normal swings from one
+    // face to the other every step, and shifting the tread along it pushed it into the other face each time (forces grew
+    // to 25 x the load and once tore the rover apart).
+    Vector3 springV;
     readonly SoilField.Patch patch = new SoilField.Patch();
     int[] cells = new int[256];
     int nCells;
@@ -113,10 +119,37 @@ public class WheelSoilModel
     readonly float[] sideD = new float[2 * SidePoints * 4];
     readonly Vector3[] sideP = new Vector3[2 * SidePoints * 4];
     readonly int[] sideS = new int[2 * SidePoints * 4], sideId = new int[2 * SidePoints * 4];
+    readonly float[] sideMu = new float[2 * SidePoints * 4];
     int nSide, nRayRows;
     bool hasSoil;
     /// <summary>Colliders near the wheel that it meets through this model by rays (main thread, before Begin).</summary>
     public void SetRayRocks(Collider[] cols, int n) { rayCols = cols; nRayCols = Mathf.Min(n, rayColId.Length); }
+
+    /// <summary>Rubber on rock (dry sandstone ~0.8): stones in the grid, and colliders without a PhysicMaterial.</summary>
+    public const float RockFriction = 0.8f;
+    /// <summary>Shear give of the tread against something rigid (the rubber's own, m), as on slickrock.</summary>
+    public const float RigidShearGive = 0.002f;
+    readonly float[] rayMu = new float[16];
+    GroundSpec rayGround;
+    static GroundSpec fallbackGround;
+
+    /// <summary>Scales the tread's grip on colliders met by rays (player flag --tyre-collider-grip 1.3; for experiments).</summary>
+    public static float ColliderGripScale = ParseArg("--tyre-collider-grip", 1f);
+    static float ParseArg(string n, float def)
+    {
+        var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n);
+        return i >= 0 && i + 1 < a.Length && float.TryParse(a[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : def;
+    }
+
+    // The tyre's peak grip on a collider: the collider material's static friction (what PhysX grips with until it slides) x the
+    // tyre's grip scale. Like on soil, the wheel's own PhysicMaterial is not used: it is a PhysX setting (the mini rover's
+    // is capped at 0.35 against rollovers in PhysX skid turns), not the rubber.
+    float ColliderFriction(Collider c)
+    {
+        var m = c.sharedMaterial;
+        float grip = (spec != null ? spec.gripScale : 1f) * ColliderGripScale;
+        return (m != null ? m.staticFriction : RockFriction) * grip;
+    }
 
     void PushRock(int id, Vector3 f, float k)
     {
@@ -185,18 +218,21 @@ public class WheelSoilModel
         kTop = 1f / (lugHeight / (2.5f * E) + h / (2f * E));
         // a lug is a small plate: narrow plates sink less in cohesive soil (the kc / b term)
         lugWidth = lugs && tread.lugCount > 0 ? Mathf.Clamp(tread.landRatio * 2 * Mathf.PI * rMax / tread.lugCount, 0.004f, width) : width;
-        spring = 0; lastKn = 0; lastScale = 1;
+        spring = 0; springV = Vector3.zero; lastKn = 0; lastScale = 1;
     }
 
     /// <summary>Forget slip history and stiffness adaptation (teleport/reset).</summary>
     public void Reset()
     {
         Array.Clear(stamp, 0, stamp.Length); Array.Clear(stT, 0, stT.Length); Array.Clear(stV, 0, stV.Length);
-        lastKt = lastKn = spring = 0; lastScale = 1; lastNormal = Vector3.up;
+        lastKt = lastKn = spring = 0; springV = Vector3.zero; lastScale = 1; lastNormal = Vector3.up;
     }
 
+    // Rubber grips a little less at high pressure. Pressure is capped at 1 MPa here: on a rigid edge (a step, a stone's
+    // corner) only a few tread rows touch and the model's pressure runs to several MPa, but a Shore 40 tread (modulus
+    // ~1.7 MPa) wraps round the edge instead, so its real contact pressure stays near that.
     float Grip(float mu, float p) =>
-        spec == null || spec.gripPressureExponent == 0 || p <= 0 ? mu : mu * Mathf.Clamp(MathF.Pow(p / 1e5f, spec.gripPressureExponent), 0.6f, 1.5f);
+        spec == null || spec.gripPressureExponent == 0 || p <= 0 ? mu : mu * Mathf.Clamp(MathF.Pow(Mathf.Min(p, 1e6f) / 1e5f, spec.gripPressureExponent), 0.6f, 1.5f);
 
     // One part (lug top or void) of an element against the soil under it. Pure: used by the trial pass and the real one.
     // s = soil level under this part, sy = pressure that soil has carried, py = height of the tread surface.
@@ -318,23 +354,30 @@ public class WheelSoilModel
         q = pose; field = f; active = false; nRockAcc = 0;
         res = new Result { stiffnessScale = 1 };
         step++;
-        if (field == null || soil == null) return false;
         cc = q.hub + q.axis * axialCentre;
+        hasSoil = false;
+        bool rays = CastRays();
+        if (field == null || soil == null)
+        {
+            // no soil here: only the colliders the rays found (steps, rocks, props on plain PhysX ground)
+            if (!rays) return false;
+            g = rayGround;
+            res.ground = g; res.handled = true;
+            return active = true;
+        }
         float c = field.cell;
         float baseH = soil.BaseHeight(cc.x, cc.z);
         res.handled = true;
         g = soil.SpecAt(cc.x, cc.z);
         res.ground = g;
         if (g == null) { res.handled = false; return false; }
-        bool rays = CastRays();
-        hasSoil = false;
         // nothing but a rock (if the rays found one) when the wheel is well above the ground or off the soil
-        if (cc.y - rMax > baseH + 0.25f) { if (!rays) { spring = 0; lastKn = 0; return false; } return active = true; }
+        if (cc.y - rMax > baseH + 0.25f) { if (!rays) { spring = 0; springV = Vector3.zero; lastKn = 0; return false; } return active = true; }
         float ext = rMax * 0.95f + width * 0.5f + 4f * c;
         int ix0 = Mathf.FloorToInt((cc.x - ext) / c), iz0 = Mathf.FloorToInt((cc.z - ext) / c);
         int nx = Mathf.CeilToInt(2 * ext / c) + 1;
         if (!field.Fetch(patch, ix0, iz0, nx, nx)) { if (!rays) { res.handled = false; return false; } return active = true; }
-        if (cc.y - rMax - Mathf.Abs(q.axis.y) * width * 0.5f > patch.maxH) { if (!rays) { spring = 0; lastKn = 0; return false; } return active = true; }
+        if (cc.y - rMax - Mathf.Abs(q.axis.y) * width * 0.5f > patch.maxH) { if (!rays) { spring = 0; springV = Vector3.zero; lastKn = 0; return false; } return active = true; }
         hasSoil = true;
         active = true;
         return true;
@@ -344,10 +387,11 @@ public class WheelSoilModel
     // from the axle (only rows that point at a rock's bounds), and sideways from inside the tyre for its flat sides.
     bool CastRays()
     {
-        nSide = 0; nRayRows = 0;
+        nSide = 0; nRayRows = 0; rayGround = null;
         if (rayCols == null || nRayCols == 0) return false;
         float sign = mirror ? -1f : 1f;
         float sideR = 0.65f * rMax, halfW = 0.5f * width;
+        float cosMin = -2;
         for (int ci = 0; ci < nRayCols; ci++)
         {
             var col = rayCols[ci];
@@ -356,13 +400,28 @@ public class WheelSoilModel
             var rock = field != null ? field.RockOf(col) : null;
             if (rock != null && rock.stamped) continue;         // in the grid already
             rayColId[ci] = rock != null ? rock.id : 0;
+            rayMu[ci] = ColliderFriction(col);
             var bb = col.bounds;
             bb.Expand(width + 0.02f);
             Vector3 cen = cc;
+            // A convex collider lies beyond the plane through its closest point: only directions within a cone round that
+            // point can reach it within the tyre's radius (a wheel resting on a big box casts ~10 rows, not all of them).
+            Vector3 nC = Vector3.zero; cosMin = -2;
+            if (col is BoxCollider || col is SphereCollider || col is CapsuleCollider || (col is MeshCollider mcv && mcv.convex))
+            {
+                Vector3 d = col.ClosestPoint(cen) - cen;
+                float dm = d.magnitude;
+                if (dm > 1e-4f)
+                {
+                    nC = d / dm;
+                    cosMin = (dm - halfW * Mathf.Abs(Vector3.Dot(q.axis, nC))) / (rMax + 0.005f) - 0.02f;
+                }
+            }
             for (int it = 0; it < nT; it++)
             {
                 float cs = cosT[it], sn = sinT[it];
                 Vector3 dir = q.e1 * cs + q.e2 * sn;
+                if (cosMin > -1.5f && Vector3.Dot(dir, nC) < cosMin) continue;
                 if (!bb.IntersectRay(new Ray(cen, dir), out float dist) || dist > rMax) continue;
                 bool first = rowStamp[it] != step;
                 for (int iy = 0; iy < nY; iy++)
@@ -374,6 +433,7 @@ public class WheelSoilModel
                     {
                         rayT[e] = hit.distance; rayC[e] = ci;
                         if (rowStamp[it] != step) { rowStamp[it] = step; nRayRows++; }
+                        if (rayGround == null) rayGround = GroundSpecTable.Lookup(col.sharedMaterial);
                     }
                 }
                 if (first && rowStamp[it] != step) rowStamp[it] = step - 1;    // reset done, nothing hit: not a ray row
@@ -386,9 +446,15 @@ public class WheelSoilModel
                 Vector3 o = cen + (q.e1 * Mathf.Cos(a) + q.e2 * Mathf.Sin(a)) * sideR;
                 Vector3 d = q.axis * sd;
                 if (!col.Raycast(new Ray(o, d), out var hit, halfW + 0.005f) || hit.distance >= halfW) continue;
-                sideD[nSide] = halfW - hit.distance; sideP[nSide] = hit.point; sideS[nSide] = sd; sideId[nSide] = rayColId[ci];
+                sideD[nSide] = halfW - hit.distance; sideP[nSide] = hit.point; sideS[nSide] = sd; sideId[nSide] = rayColId[ci]; sideMu[nSide] = rayMu[ci];
                 nSide++;
+                if (rayGround == null) rayGround = GroundSpecTable.Lookup(col.sharedMaterial);
             }
+        }
+        if (rayGround == null)
+        {
+            if (fallbackGround == null) { fallbackGround = ScriptableObject.CreateInstance<GroundSpec>(); fallbackGround.name = "Rock (no ground spec)"; fallbackGround.rubberFriction = RockFriction; fallbackGround.shearModulus = RigidShearGive; }
+            rayGround = fallbackGround;
         }
         return nRayRows > 0 || nSide > 0;
     }
@@ -421,7 +487,7 @@ public class WheelSoilModel
         if (active)
         {
             if (hasSoil) field.Store(patch);
-            for (int i = 0; i < nRockAcc; i++) field.AddRockLoad(rockAccId[i], rockAcc[i], rockAccK[i]);
+            if (field != null) for (int i = 0; i < nRockAcc; i++) field.AddRockLoad(rockAccId[i], rockAcc[i], rockAccK[i]);
             ShoveLooseRocks();
         }
         nRockAcc = 0;
@@ -439,7 +505,7 @@ public class WheelSoilModel
             if (float.IsNaN(q.hubVelocity.x + q.hub.x + q.angularVelocity.x) || q.hubVelocity.sqrMagnitude > 1e4f) return;
         }
         Vector3 axis = q.axis;
-        float c = field.cell;
+        float c = field != null ? field.cell : 0.01f;
         int ix0 = patch.ix0, iz0 = patch.iz0, nx = patch.nx, nz = patch.nz;
         bool rigid = !g.deformable;
         bool deform = s.deform && !rigid && hasSoil;
@@ -449,6 +515,9 @@ public class WheelSoilModel
         // (matters for heavy wheels on rock: 60 N on 2 mm of tread shear is at the limit for a 0.9 kg wheel at 5 ms).
         float K = Mathf.Max(Mathf.Max(g.shearModulus, 2e-4f), lastCap * dt * dt / (0.36f * q.stabilityMass));
         float mu = g.rubberFriction * (spec != null ? spec.gripScale : 1f);
+        // rubber against rock (stones in the grid, colliders met by rays): its own friction and shear give, not the soil's
+        float Krock = Mathf.Max(RigidShearGive, lastCap * dt * dt / (0.36f * q.stabilityMass));
+        float muRock = RockFriction * (spec != null ? spec.gripScale : 1f);
         float ox = ix0, oz = iz0, invC = 1f / c, cellArea = c * c;
         float[] ph = patch.h, psy = patch.sy, pmark = patch.mark, pb = patch.b;
         int[] prid = patch.rid;
@@ -460,11 +529,16 @@ public class WheelSoilModel
 
         // Series spring (see class comment): the tread sits `spring` metres further from the ground than the hub says.
         float Kc = s.stabilityFactor * q.stabilityMass / (dt * dt);
-        if (lastKn > 0) spring = Mathf.Max(0, spring - Vector3.Dot(q.hubVelocity, lastNormal) * dt * lastKn / (Kc + lastKn));
-        else spring = 0;
+        if (lastKn > 0 && spring > 1e-7f)
+        {
+            Vector3 sd = springV / spring;
+            spring = Mathf.Max(0, spring - Vector3.Dot(q.hubVelocity, sd) * dt * lastKn / (Kc + lastKn));
+            springV = sd * spring;
+        }
+        else { spring = 0; springV = Vector3.zero; }
         var ctx = new Ctx
         {
-            hub = q.hub + lastNormal * spring, axis = axis, e1 = q.e1, e2 = q.e2, ksT = g.Stiffness(lugWidth), ksV = g.Stiffness(width),
+            hub = q.hub + springV, axis = axis, e1 = q.e1, e2 = q.e2, ksT = g.Stiffness(lugWidth), ksV = g.Stiffness(width),
             en = en, invN = invN, invC = invC, ox = ox, oz = oz, rigid = rigid, nx = nx, nz = nz,
         };
         if (hasSoil && (lastKn <= 0 || lastScale < 0.75f || lastScale > 1.3f))
@@ -482,11 +556,12 @@ public class WheelSoilModel
                 bool done = Mathf.Abs(target - spring) < 0.1f * target;
                 spring = target;
                 ctx.hub = q.hub + lastNormal * spring;
+                springV = lastNormal * spring;
                 if (done && n0 > 0) break;
             }
         }
         Vector3 hub = ctx.hub;
-        float ccy = cc.y + lastNormal.y * spring;
+        float ccy = cc.y + springV.y;
 
         Vector3 up = Vector3.up;
         Vector3 axisH = Vector3.ProjectOnPlane(axis, up).normalized;
@@ -667,7 +742,8 @@ public class WheelSoilModel
                 float ejx = jx[e] + vt * dt, ejy = jy[e] + va * dt;
 
                 // shear strength of this element, along the rolling direction and across it
-                float capT = Grip(mu, pT) * pT * aT, capV = Grip(mu, pV) * pV * aV, cx, cy;
+                float muE = onRock ? (rayCi >= 0 ? rayMu[rayCi] : muRock) : mu, KE = onRock ? Krock : K;
+                float capT = Grip(muE, pT) * pT * aT, capV = Grip(muE, pV) * pV * aV, cx, cy;
                 if (rigid || onRock) cx = cy = capT + capV;      // rubber on stone: not limited by the soil's strength
                 else
                 {
@@ -681,16 +757,16 @@ public class WheelSoilModel
                 }
                 cx *= gripFactor; cy *= gripFactor;
                 float jm = MathF.Sqrt(ejx * ejx + ejy * ejy), ftx = 0, fty = 0;
-                if (jm > 4f * K) { float sc = 4f * K / jm; ejx *= sc; ejy *= sc; jm = 4f * K; }
+                if (jm > 4f * KE) { float sc = 4f * KE / jm; ejx *= sc; ejy *= sc; jm = 4f * KE; }
                 if (jm > 1e-9f)
                 {
-                    float m = 1f - MathF.Exp(-jm / K);
+                    float m = 1f - MathF.Exp(-jm / KE);
                     ftx = -cx * m * ejx / jm; fty = -cy * m * ejy / jm;
                 }
                 jx[e] = ejx; jy[e] = ejy;
-                ftx = Mathf.Clamp(ftx - cx / K * tauD * vt, -cx, cx);
-                fty = Mathf.Clamp(fty - cy / K * tauD * va, -cy, cy);
-                Kt += cx / K;
+                ftx = Mathf.Clamp(ftx - cx / KE * tauD * vt, -cx, cx);
+                fty = Mathf.Clamp(fty - cy / KE * tauD * va, -cy, cy);
+                Kt += cx / KE;
 
                 Vector3 f = new Vector3(-dir.x * Ne + tvec.x * ftx + axis.x * fty, -dir.y * Ne + tvec.y * ftx + axis.y * fty, -dir.z * Ne + tvec.z * ftx + axis.z * fty);
                 F += f; T += Vector3.Cross(arm, f);
@@ -708,7 +784,8 @@ public class WheelSoilModel
             }
         }
         lastKt = Kt; lastKn = Kn; lastCap = capSum;
-        // the tyre's flat sides against a rock the rays found: a spring as stiff as the step allows, with damping
+        // the tyre's flat sides against a rock the rays found: a spring as stiff as the step allows, with damping, and
+        // rubber friction against the side rubbing along it (smoothed below 2 cm/s so it doesn't chatter)
         Vector3 Fs = Vector3.zero, Ts = Vector3.zero;
         if (nSide > 0)
         {
@@ -720,21 +797,28 @@ public class WheelSoilModel
                 Vector3 vS = q.hubVelocity + Vector3.Cross(q.angularVelocity, armS);
                 float f = kS * sideD[i] - cS * Vector3.Dot(vS, n);
                 if (f <= 0) continue;
-                Fs += n * f; Ts += Vector3.Cross(armS, n * f);
+                Vector3 vt = vS - n * Vector3.Dot(vS, n);
+                Vector3 fr = -vt * (sideMu[i] * f * gripFactor / Mathf.Max(vt.magnitude, 0.02f));
+                Vector3 fs = n * f + fr;
+                Fs += fs; Ts += Vector3.Cross(armS, fs);
             }
         }
+        res.sideLoad = Fs.magnitude;
         if (N <= 0)
         {
-            spring = 0; lastScale = 1; nRockAcc = 0;
+            spring = 0; springV = Vector3.zero; lastScale = 1; nRockAcc = 0;
             if (Fs != Vector3.zero) { res.grounded = true; res.force = Fs; res.torque = Ts; res.normal = Fs.normalized; res.point = q.hub; }
             return;
         }
 
         // The spring carries what the contact carries: correct its deflection for next step and scale this step's
         // forces to match (in steady contact the scale is 1).
-        float want = (N + Kn * spring) / (Kc + Kn);
-        float scale = Mathf.Clamp(Kc * want / N, 1e-4f, 2f);   // a hard landing: the spring, not the rubber, sets the force
-        spring = want; lastScale = scale;
+        // (as vectors: the spring carries the net push of all the faces the tread touches)
+        Vector3 wantV = (nSum + Kn * springV) / (Kc + Kn);
+        float nNet = nSum.magnitude;
+        float scale = nNet > 1e-6f ? Mathf.Clamp(Kc * wantV.magnitude / nNet, 1e-4f, 2f) : 1f;   // a hard landing: the spring, not the rubber, sets the force
+        springV = Vector3.ClampMagnitude(wantV, 0.3f * rMax);
+        spring = springV.magnitude; lastScale = scale;
         F *= scale; T *= scale; N *= scale; capSum *= scale;
         // the tread on the rock hangs on the series spring: together they ease off as the rock gives way
         for (int i = 0; i < nRockAcc; i++) { rockAcc[i] *= scale; rockAccK[i] = rockAccK[i] * Kc / (rockAccK[i] + Kc); }

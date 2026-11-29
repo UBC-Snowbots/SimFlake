@@ -17,7 +17,7 @@ using UnityEngine;
 /// Headless (player built with SimFlakeTools.BuildLinux -scenes Assets/Scenes/Tests/DriveTest.unity):
 ///   rover_sim.x86_64 -batchmode -nographics --drive-test [--drive-test-out r.json] [--drive-test-timescale 20]
 ///                    [--drive-test-rovers chassis_2024,mini_rover] [--drive-test-grounds CustomDirt,Asphalt]
-///                    [--drive-test-only accel,top,spin,arc,stop,slope] [--fixed-dt 0.005] [--turnslip 1.6]
+///                    [--drive-test-only accel,top,spin,arc,stop,slope,step] [--fixed-dt 0.005] [--turnslip 1.6]
 /// Exit code 0 when all runs finished (the numbers are for people to judge; nothing is pass/fail except crashes).
 /// </summary>
 public class DriveTestRunner : MonoBehaviour
@@ -65,6 +65,7 @@ public class DriveTestRunner : MonoBehaviour
     float speedGain = -1, bogieDamping = -1, contactOffset = -1, integralTime = -1;
     int solverPos = -1, solverVel = -1;
     const float RampLength = 30f, RampWidth = 8f;
+    static readonly float[] StepHeights = { 0.05f, 0.08f, 0.11f, 0.14f, 0.17f, 0.2f };
 
     // ---------------------------------------------------------------- setup
 
@@ -601,6 +602,50 @@ public class DriveTestRunner : MonoBehaviour
                     d["hold_creep_m"] = p0 - Progress();
                 }
                 Despawn(r);
+            }
+
+        // ---- single steps (a box of the test ground's material across the path, 2 m deep): can it climb onto it?
+        // Height in mm in the test name. A rocker-bogie climbs steps above its wheel radius only with grip and push from behind.
+        if (Want("step"))
+            foreach (float h in StepHeights)
+            {
+                Vector3 front = new Vector3(-60f - 12f * Array.IndexOf(StepHeights, h), 0, 0);
+                var step = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                step.name = $"Step {h * 1000:0} mm";
+                step.transform.localScale = new Vector3(3f, h, 2f);
+                step.transform.position = front + new Vector3(0, h / 2, 1f);
+                var gc = ground.GetComponent<Collider>();
+                step.GetComponent<Collider>().sharedMaterial = gc != null ? gc.sharedMaterial : null;
+                yield return Spawn(rc, front + new Vector3(0, 0, -2.5f), x => r = x);
+                var d = NewResult(rc, g, $"step{h * 1000:0}");
+                var st = new Stats();
+                float best = -1e9f, stuckSince = 0, tEnd = 0, peakAz = 0, lastVy = 0; string outcome = "timeout";
+                var tw = new geometry_msgs.msg.Twist(); tw.linear.x = Mathf.Min(rc.testSpeed, 0.3f);
+                float t0 = Time.fixedTime;
+                while (Time.fixedTime - t0 < 25f)
+                {
+                    r.mc.CmdVelCallback(tw);
+                    yield return new WaitForFixedUpdate();
+                    r.Sample();
+                    float t = Time.fixedTime - t0, p = r.Pos.z - front.z;
+                    Trace(r, $"step{h * 1000:0} p={p:F2}");
+                    st.Add(r);
+                    float vy = r.vel.y; if (t > 0.1f) peakAz = Mathf.Max(peakAz, Mathf.Abs(vy - lastVy) / Time.fixedDeltaTime); lastVy = vy;
+                    // climbed: the whole rover is on the step (the rearmost wheel above its top)
+                    float lowest = r.wheels.Min(w => w.HubWorld.z - w.Radius);
+                    if (lowest > front.z + 0.05f && r.wheels.All(w => w.HubWorld.y > h)) { outcome = "climbed"; tEnd = t; break; }
+                    if (Vector3.Dot(r.root.transform.up, Vector3.up) < 0.3f) { outcome = "tipped"; tEnd = t; break; }
+                    if (p > best + 0.02f) { best = p; stuckSince = t; }
+                    else if (t - stuckSince > 5f) { outcome = "stalled"; tEnd = t; break; }
+                    tEnd = t;
+                }
+                d["outcome"] = outcome;
+                d["progress_m"] = r.Pos.z - front.z;
+                d["time_s"] = tEnd;
+                d["peak_vert_accel"] = peakAz;
+                st.Into(d);
+                Despawn(r);
+                Destroy(step);
             }
 
         float wall = Time.realtimeSinceStartup - wall0, sim = Time.fixedTime - sim0;

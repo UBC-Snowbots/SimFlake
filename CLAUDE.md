@@ -286,12 +286,19 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
       grid is rebuilt. The renderer draws soil under a stamped stone at its own level, not raised (the collider is a convex hull
       and would poke through a concave mesh). Tile creation and `SoilBegin` run on the main thread (only `Compute` is parallel),
       so the raycasts are safe there. An element on a rock cell reads the rock's top as it is now (not its remembered soil level).
-    - *Rays* (`WheelSoilModel.CastRays`): taller stones, stones under 3 cells, the scene's boulders (`StoneField.boulders`, default
-      the sibling `Boulders (from the aerial photo)`) and loose stones moving freely. `DriveWheel.SoilBegin` finds the `SoilStone`
-      (+ `LooseStone`) colliders within reach of the tyre (OverlapSphere); per tread element one ray from the axle along its
-      radius (only rows pointing at a rock's bounds), at any angle, so a face in front of the wheel pushes back too (the grid only
-      feels steps up to ~0.8 x wheel radius: elements within ~78 deg of straight down); plus 2 x 8 rays along the axle for the
-      tyre's flat sides. An element takes whichever of soil and rock presses harder. Works off the soil and in the air too.
+    - *Rays* (`WheelSoilModel.CastRays`): every static (or kinematic) collider near a tyre that is not a terrain, a robot or a
+      moving body: taller stones, stones under 3 cells, boulders, steps, ramps, props, shrubs, in any scene, with or without
+      soil (see Drive physics). `DriveWheel.GatherRayColliders` finds them (OverlapSphere each step, main thread) and has the
+      wheel's colliders ignore each one once (`Physics.IgnoreCollision`; layer `SoilStone` and, on soil, `LooseStone` are
+      ignored by the layer matrix). Per tread element one ray from the axle along its radius (only rows that can reach the
+      collider: for convex ones a cone round its closest point, else its bounds), at any angle, so a face in front of the
+      wheel pushes back too (the grid only feels steps up to ~0.8 x wheel radius); plus 2 x 8 rays along the axle for the
+      tyre's flat sides (a spring with damping and rubber friction). An element takes whichever of soil and rock presses
+      harder. Grip on a collider = its PhysicMaterial's static friction x the tyre's `gripScale` (no material: 0.8, rubber on dry
+      sandstone; the wheel's own PhysicMaterial is a PhysX setting and not used, as on soil); shear give 2 mm (the rubber's).
+      Stones in the grid grip 0.8 too. The URC stones and boulders use `Materials/Rock.physicMaterial` (0.8 / 0.7; they had
+      CustomDirt) with GroundSpec `Rock`. Flags: `--no-tyre-rays` (PhysX for every collider, as before),
+      `--tyre-collider-grip 1.3` (scale the grip on colliders, experiments).
     - *Pressed into the soil* (`SoilField.SettleRocks`, after all wheels each step): a stone the wheels push down sinks as a
       rigid footing by Bekker's law for its footprint (`p = (kc/b + kphi) z^n`, b = its width, p = push + weight over its
       footprint), once p passes what its soil has carried (crust, earlier pushes). The push eases off as the stone gives way
@@ -331,7 +338,8 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
     | relief, no stones (`--no-stones`) | 1.01 / 6.1, 10.7, 0.95 m/s | |
     | before (all stones PhysX, loose ones popping out of the collider; 3 runs) | 1.76-2.74 / 29-86, 12 | 2.07 / 24.7, 17.6, 0.78 m/s |
     | stamped + loose stones on the visible ground (3 runs) | 1.21-1.50 / 10.6-11.3, 12, 0.95 m/s | 1.69 / 7-8, 17.4, 0.84 m/s |
-    | **now** (+ rays, sinking, loose stones in the tyre model) | 1.27 / 8.7, 12, 0.95 m/s | 1.58 / 8.9, 17.0, 0.82 m/s (52 deg); 2.55 / 28.8 (30 deg path: the jolt is on soil at the talus toe, no stone near) |
+    | + rays, sinking, loose stones in the tyre model (rock grip = soil's) | 1.27 / 8.7, 12, 0.95 m/s | 1.58 / 8.9, 17.0, 0.82 m/s (52 deg); 2.55 / 28.8 (30 deg path: the jolt is on soil at the talus toe, no stone near) |
+    | **now** (+ rock grip 0.8, every collider by rays) | 1.51 / 16.0 (`--tyre-collider-grip 0.65`: 1.26 / 14.0) | 1.64 / 7.4, 0.84 m/s |
     | stamped, loose stones still on the terrain collider (intermediate) | 1.56 / 28.6, 12.4 | 1.66 / 15.0, 17.1 |
     | no loose stones, stamped (`--stone-loose-scale 0`) | 1.23 / 6.8 | |
     Wash sand, 3x stones (`--play-shots-at -622,588 --play-shots-heading 180 --stone-abundance 3`, 2 runs each, peaks are one
@@ -358,7 +366,7 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
     Use `-wheel-mass` = the real wheel (0.9 for chassis_2024): the rig's default 0.3 kg makes chassis_2024 bounce ~1 cm on flat sand.
   - *Limits:* stones are rigid footings: they sink straight down (no tilting, no rolling under the wheel while in the soil), a
     stone met by rays leaves no imprint round it, and a freed one leaves its dent but the soil it pushes along is not moved.
-    The tyre's flat sides against a rock are a spring without friction. Rills and vehicle ruts are not modelled as channels
+    Rills and vehicle ruts are not modelled as channels
     (they'd need a direction field in the relief shader): clay slopes only get high roughness. Shrubs and boulders stand on
     the plain terrain, so they can sit a few cm off the displaced surface. Shrubs (and grass clumps with colliders) are still PhysX.
 - **Made up:** the task layout (URC publishes targets at the competition), following the rules (which rule each item is for:
@@ -503,9 +511,26 @@ Code in `Scripts/Robot/Drivetrain/`, data in `Assets/Robots/Drivetrain/`, setup 
 - **Physics settings:** fixed timestep 5 ms (200 Hz; a rover-only scene still runs ~18x faster than real time), TGS
   solver, improved patch friction (the default patch friction exceeded Coulomb: the mini climbed 30 deg on 0.35 friction).
   `CustomDirt` is 0.6/0.5 (it was 0.03 static / 0.4), `Asphalt` 0.8/0.7. Tread material `RoverTread` = 1.0, Multiply.
+- **Wheels against colliders:** PhysX contacts only with terrains (soil terrains: the soil model), robots and moving bodies.
+  Every other collider (steps, ramps, rocks, props) meets the tyre model by rays (see the URC site's stones: *Rays*), on any
+  ground, so tyres squash, grip with rubber friction and climb with traction. `--no-tyre-rays` = PhysX as before.
+  Bench test `step` (box steps 5-20 cm of the test ground's material, 0.3 m/s; highest climbed, tyre model vs PhysX):
+  | rover | CustomDirt (0.6) | Asphalt (0.8) | PhysX CustomDirt / Asphalt |
+  |---|---|---|---|
+  | chassis_2024 (r 10.8 cm) | 8 cm | 20 cm | 20 / 20 |
+  | chassis_2024 + arm | 8 | 8 | 11 / 20 |
+  | chassis_2026 (r 10 cm) | 8 | 11 | 8 / 14 |
+  | mini_rover (r 6.5 cm) | 5 | 5 | 5 / none (0.35 cap) |
+  A step near the wheel radius is climbed only by friction on the riser: lift ~ mu x (push from the wheels behind, itself
+  ~ mu x their load), so it is marginal at mu 0.6. PhysX rigid contacts hop up harder steps. Ramps still climb as before
+  (chassis_2024 30 deg on CustomDirt; the mini now also 30 deg on Asphalt); holding still on a slope creeps back 9 cm in 3 s
+  (was 5-7: the tyre's own shear give), and the PhysX-ground bench runs ~14x real time instead of ~19x (rays on the ramps).
+  ChassisPlayground's stairs (hand-placed cubes): not climbed either way. Their risers (~8, 12 and 15 cm onto a 9 deg tilted
+  landing, the first step half buried) are 0.23 and 0.37 m apart, the wheel spacing is 0.25 and 0.42 m, so all three wheel pairs
+  meet a riser at once and none pushes from a tread; the rear wheels are on dirt (0.6). Even 1.6x grip doesn't help.
 - **HUD:** F8 in Play shows per-wheel setpoint, speed, torque, current, winding temperature, load, slip, ground.
 - **Test bench:** `tools/drive_bench.sh [--setup] [-- <flags>]` builds `Scenes/Tests/DriveTest` and runs it headless (no ROS):
-  per rover x ground, accel/cruise, top speed, point turn, arc, one side dead (`deadside`, see Dead motors), command timeout, 10/20/30 deg climbs + hold, perf. Table
+  per rover x ground, accel/cruise, top speed, point turn, arc, one side dead (`deadside`, see Dead motors), command timeout, 10/20/30 deg climbs + hold, steps 5-20 cm (`step`), perf. Table
   + JSON. Flags for experiments (no rebuild): `--drive-test-trace` (per-wheel state), `--fixed-dt`, `--turnslip`,
   `--speed-gain`, `--integral-time`, `--legacy-drive`, `--solver-iterations p,v`, `--contact-offset`, `--bogie-damping`,
   `--ground-shape box|terrain`, `--drive-test-rovers/-grounds/-only`. Open the scene and press Play to watch it.
@@ -621,10 +646,9 @@ Scenes with soil: `Scenes/SoilYard` and BadlandsTraversal's centre terrain.
   left at the old values, which match sand. In loose sand the mini rover sinks to within ~1 cm of its bogies' clearance.
 - **Known rough edges:** chassis_2024 on soil is less tested than the mini (on slickrock some wheels read unloaded ~13 % of
   steps at 1 m/s; its STL has no tread). On soil, stones and boulders on layer `SoilStone` meet the tyre model (stamped into the
-  grid or by rays, pressed into the soil; see the URC site's stones); other colliders (shrubs, props, ramps) still use the PhysX
-  sphere, so no tyre squash or tread there. The belly and rocks collide with the undeformed terrain. Only wheels deform soil. Wet soil is not modelled. Ruts
+  grid or by rays, pressed into the soil; see the URC site's stones), and so does every other static collider (rays). The belly and rocks collide with the undeformed terrain. Only wheels deform soil. Wet soil is not modelled. Ruts
   are not saved between runs, and only the window around the rover is drawn (the rest is kept in memory, up to 6000 tiles).
-- **Ideas not done:** rays against any collider (props, shrubs; only `SoilStone` rocks now); PI speed loops (the shear
+- **Ideas not done:** rays against terrains without soil (they stay PhysX: cheap and smooth); PI speed loops (the shear
   give should now allow it: test `--integral-time`); `ArticulationBody.velocity` bias; saving ruts; a tyre mesh that
   visibly squashes; calibrating soils and `turnSlipFactor` against the real rover (drawbar pull with a luggage scale,
   sinkage with a ruler, odometry vs GPS over 10 m are enough to pin the main numbers).
@@ -644,6 +668,13 @@ Read in this order: `WheelSoilModel.cs` (class comment, then `Compute`), `SoilFi
   traction vs weight along the slope showed the contact normal was tilted uphill. When a wheel hangs in the air, print hub
   height and the bogie joint angle, and compare with `--soil-quality off` (PhysX).
 - **Mistakes already made, don't repeat:**
+  - The series spring as a distance along last step's contact normal: in a corner (a step's top under the wheel, its riser or
+    the next step's face in front) the normal swung between the faces every step and the shift pushed the tread into the
+    other face: 25 x load spikes, once the rover's joints came apart (ChassisPlayground stairs). It is a vector now (`springV`).
+  - Grip falls with pressure (`gripPressureExponent`); on a rigid edge only a few tread rows touch and the model's pressure
+    runs to MPa. The pressure used for grip is capped at 1 MPa (a Shore 40 tread wraps the edge instead).
+  - Averaging a collider's static and dynamic friction for the tyre's grip (0.55 on CustomDirt < tan 30 deg) lost the 30 deg ramp,
+    and using the wheel's PhysicMaterial (the mini rover's 0.35 anti-rollover cap) lost 20 deg: static friction, no tread material.
   - Element soil memory on rock cells: an element kept the stone's old height after the stone was pressed in, so the wheel
     pushed on a phantom and the stone sank again and again. Rock cells are always read as they are now.
   - The series-spring solve (Newton, `Trial`) could jump past a hard contact (a stone's face): no contact left, the wheel fell
@@ -803,7 +834,7 @@ python3 tools/sim_check.py --drive          # topic rates + drives the rover (cm
 tools/drive_bench.sh                         # drivetrain test bench (no ROS), see Drive physics and Soil model
 /tmp/simbuild/rover_sim.x86_64 -batchmode -nographics --audio-record <dir>   # sound model: wavs + dB per part (see Sound model)
 /tmp/simbuild/rover_sim.x86_64 -batchmode --play-shots <dir> [--play-shots-drive 1.0] [--play-shots-seconds 12] \
-   [--play-shots-at x,z] [--play-shots-heading 135]   # any scene in Play (needs graphics): the rover drives straight, the log
+   [--play-shots-at x,z] [--play-shots-heading 135] [--play-shots-trace x.csv --play-shots-trace-dt 0.005]   # any scene in Play (needs graphics): the rover drives straight, the log
                                              # gets speed made good + ride roughness, <dir> gets pictures (Tools/PlayShots.cs):
                                              # 0a-0c = close-ups of the rover before it drives, then the drive and terrain views
 ```

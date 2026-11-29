@@ -104,7 +104,7 @@ namespace SimFlake.EditorTools
         static Color32[] groundColor;   // [z * ColorN + x], row 0 = south
         static Terrain[,] tiles;
         static Transform root;
-        static PhysicMaterial dirt;
+        static PhysicMaterial dirt, rock;
         static readonly StringBuilder report = new StringBuilder();
         static readonly List<Vector3> keepClear = new List<Vector3>();    // x, z, radius
         static readonly Dictionary<string, Material> mats = new Dictionary<string, Material>();
@@ -145,6 +145,7 @@ namespace SimFlake.EditorTools
             mats.Clear(); report.Clear(); keepClear.Clear();
             Random.InitState(2027);
             dirt = AssetDatabase.LoadAssetAtPath<PhysicMaterial>("Assets/Materials/CustomDirt.physicMaterial");
+            rock = AssetDatabase.LoadAssetAtPath<PhysicMaterial>("Assets/Materials/Rock.physicMaterial");   // stones and boulders: the tyre grips rock, not dirt
 
             LoadData();
             SnapLayout();
@@ -542,7 +543,7 @@ namespace SimFlake.EditorTools
                     go.AddComponent<MeshFilter>().sharedMesh = mesh;
                     go.AddComponent<MeshRenderer>().sharedMaterial = mat;
                     var mc = go.AddComponent<MeshCollider>();
-                    mc.sharedMesh = mesh; mc.convex = true; mc.sharedMaterial = dirt;
+                    mc.sharedMesh = mesh; mc.convex = true; mc.sharedMaterial = rock != null ? rock : dirt;
                     var prefab = PrefabUtility.SaveAsPrefabAsset(go, $"{Gen}/Prefabs/{go.name}.prefab");
                     Object.DestroyImmediate(go);
                     return prefab;

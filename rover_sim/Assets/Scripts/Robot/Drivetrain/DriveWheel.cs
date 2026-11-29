@@ -117,8 +117,9 @@ public class DriveWheel : MonoBehaviour
         foreach (var w in siblings) if (w != null && !(w.Contact.grounded && w.Contact.normalForce > 1f)) return false;
         return true;
     }
-    bool soilBegun;
+    bool soilBegun, connected;
     readonly Collider[] rockBuf = new Collider[16];
+    WheelContact physxContact;
     readonly System.Collections.Generic.List<Collider> ignoredTerrains = new System.Collections.Generic.List<Collider>();
     float integral;   // N·m, PI integral term
     Vector3 lastHub; float lastHubTime = -1; Vector3 hubVelocity;
@@ -246,11 +247,16 @@ public class DriveWheel : MonoBehaviour
             if (SoilBegin()) SoilCompute(dt);
             SoilEnd();
         }
+        physxContact = Contact;
         if (Soil.grounded)
         {
-            var k = new WheelContact { grounded = true, point = Soil.point, normal = Soil.normal, normalForce = Soil.load, groundSpec = Soil.ground };
-            FillSlip(ref k, Vector3.zero);
-            Contact = k;
+            if (Contact.grounded) Contact.normalForce += Soil.load;     // on PhysX ground and against a step or rock at once
+            else
+            {
+                var k = new WheelContact { grounded = true, point = Soil.point, normal = Soil.normal, normalForce = Soil.load, groundSpec = Soil.ground };
+                FillSlip(ref k, Vector3.zero);
+                Contact = k;
+            }
         }
 
         if (startTime < 0) startTime = Time.fixedTime;
@@ -471,10 +477,16 @@ public class DriveWheel : MonoBehaviour
         foreach (var t in ignoredTerrains) if (t != null) foreach (var c in myColliders) if (c != null) Physics.IgnoreCollision(c, t, false);
         ignoredTerrains.Clear();
         Soil = default;
-        if (soilWorld == null || !soilWorld.Active) { soilModel = null; return; }
+        connected = true;
+        bool onSoil = soilWorld != null && soilWorld.Active;
+        // Without soil the tyre model still meets rocks, steps and other colliders by rays (TyreRays): same tyre, High preset.
+        if (!onSoil && !TyreRays) { soilModel = null; return; }
         if (soilModel == null) soilModel = new WheelSoilModel();
         soilModel.axialCentre = tyreOffset; soilModel.mirror = treadMirror;
-        soilModel.Configure(wheel, Radius, wheel != null && wheel.width > 0 ? wheel.width : Radius * 0.7f, soilWorld.WheelSettings);
+        var p = SoilWorld.Get(SoilQuality.High);
+        var settings = onSoil ? soilWorld.WheelSettings : new WheelSoilModel.Settings { nTheta = p.nTheta, nY = p.nY, stabilityFactor = 1f };
+        soilModel.Configure(wheel, Radius, wheel != null && wheel.width > 0 ? wheel.width : Radius * 0.7f, settings);
+        if (!onSoil) return;
         foreach (var b in soilWorld.Bases)
             if (b is SoilTerrain st && st.Collider != null)
             {
@@ -490,12 +502,13 @@ public class DriveWheel : MonoBehaviour
         soilBegun = false;
         if (!isActiveAndEnabled || body == null || body.jointVelocity.dofCount == 0) return false;
         var w = SoilWorld.Instance;
-        if (w != soilWorld || (w != null && (w.Version != soilVersion || (w.Active && ignoredTerrains.Count != w.TerrainCount)))) ConnectSoil();
+        if (!connected || w != soilWorld || (w != null && (w.Version != soilVersion || (w.Active && ignoredTerrains.Count != w.TerrainCount)))) ConnectSoil();
         if (soilModel == null) return false;
         Kinematics();
         Vector3 hub = HubWorld;
-        var soil = soilWorld.FindBase(hub.x, hub.z);
-        if (soil == null) return false;
+        bool onSoil = soilWorld != null && soilWorld.Active;
+        var soil = onSoil ? soilWorld.FindBase(hub.x, hub.z) : null;
+        if (soil == null && !TyreRays) return false;
         Quaternion r = transform.rotation;
         var pose = new WheelSoilModel.Pose
         {
@@ -504,16 +517,46 @@ public class DriveWheel : MonoBehaviour
         };
         soilBegun = true;
         soilModel.gripFactor = settled ? 1f : 0.05f;   // settling at start: let the wheels find their place
-        // rocks on layer SoilStone near the tyre: the wheel's collider ignores them, the tyre model meets them (stamped ones
-        // through the soil grid, the rest by rays)
-        // (and loose stones moving freely, when StoneField has the wheels ignore them in PhysX: see StoneField.WheelsMeetLooseStones)
-        int sl = StoneLayer, ll = LayerMask.NameToLayer("LooseStone"), nr = 0;
-        int mask = (sl >= 0 ? 1 << sl : 0) | (ll >= 0 && WheelLayer >= 0 && Physics.GetIgnoreLayerCollision(WheelLayer, ll) ? 1 << ll : 0);
-        if (mask != 0)
-            nr = Physics.OverlapSphereNonAlloc(hub + pose.axis * tyreOffset, soilModel.Radius + soilModel.Width * 0.5f + 0.02f, rockBuf, mask, QueryTriggerInteraction.Ignore);
-        soilModel.SetRayRocks(rockBuf, nr);
-        return soilModel.Begin(soilWorld.Field, soil, pose);
+        soilModel.SetRayRocks(rockBuf, GatherRayColliders(hub + pose.axis * tyreOffset));
+        return soilModel.Begin(onSoil ? soilWorld.Field : null, soil, pose);
     }
+
+    /// <summary>The tyre model meets static colliders (steps, rocks, ramps, props) by rays instead of PhysX: rubber squash, tread,
+    /// friction from the collider's material. Terrains are the soil model's or PhysX's; robots and moving bodies stay PhysX.
+    /// Player flag --no-tyre-rays: PhysX for everything (as before).</summary>
+    public static bool TyreRays = Array.IndexOf(Environment.GetCommandLineArgs(), "--no-tyre-rays") < 0;
+    readonly System.Collections.Generic.Dictionary<Collider, bool> rayKind = new System.Collections.Generic.Dictionary<Collider, bool>();
+    readonly Collider[] scanBuf = new Collider[32];
+
+    // Colliders the tyre meets by rays this step: on layer SoilStone (stones, boulders) and loose stones the wheels ignore in
+    // PhysX (StoneField), and with TyreRays every static or kinematic collider near the tyre, which the wheel's own colliders
+    // then ignore (once per pair). A rock stamped into the soil grid is skipped by the model itself.
+    int GatherRayColliders(Vector3 centre)
+    {
+        int wl = WheelLayer, nr = 0;
+        int n = Physics.OverlapSphereNonAlloc(centre, soilModel.Radius + soilModel.Width * 0.5f + 0.02f, scanBuf,
+            wl >= 0 ? ~(1 << wl) : ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n && nr < rockBuf.Length; i++)
+        {
+            var c = scanBuf[i];
+            if (!rayKind.TryGetValue(c, out bool ray))
+            {
+                int layer = c.gameObject.layer;
+                bool layerIgnored = wl >= 0 && Physics.GetIgnoreLayerCollision(wl, layer);
+                var rb = c.attachedRigidbody;
+                ray = !(c is TerrainCollider) && !(c is CharacterController) && c.attachedArticulationBody == null
+                      && !c.transform.IsChildOf(robotRoot.root)
+                      && (layerIgnored ? layer == StoneLayer || layer == LooseLayerIndex
+                                       : TyreRays && (rb == null || rb.isKinematic));
+                if (ray && !layerIgnored) foreach (var mc in myColliders) if (mc != null) Physics.IgnoreCollision(mc, c, true);
+                rayKind[c] = ray;
+            }
+            if (ray) rockBuf[nr++] = c;
+        }
+        return nr;
+    }
+    static int looseLayer = -2;
+    static int LooseLayerIndex => looseLayer != -2 ? looseLayer : (looseLayer = LayerMask.NameToLayer("LooseStone"));
 
     /// <summary>Phase 2 (any thread): the contact itself. Only after SoilBegin returned true.</summary>
     public void SoilCompute(float dt) => soilModel.Compute(dt);
@@ -534,7 +577,9 @@ public class DriveWheel : MonoBehaviour
     void ApplyGroundForces(float dt)
     {
         RollingResistanceTorque = 0;
-        if (!rollingResistance || !Contact.grounded || Contact.groundSpec == null || Soil.grounded) return;   // soil: comes out of the model
+        // the tyre model's contacts (soil, rays) have their own rolling resistance: only the PhysX contact's part here
+        var Contact = physxContact;
+        if (!rollingResistance || !Contact.grounded || Contact.groundSpec == null) return;
         // Rolling resistance acts against the wheel's rotation relative to its carrier; fades in over ~5 cm/s so a
         // parked wheel doesn't jitter.
         Vector3 axis = AxisWorld;

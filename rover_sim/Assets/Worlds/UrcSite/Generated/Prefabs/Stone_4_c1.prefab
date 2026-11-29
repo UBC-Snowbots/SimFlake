@@ -91,7 +91,7 @@ MeshCollider:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 6350227292574376771}
-  m_Material: {fileID: 13400000, guid: 58fbc2d43def468bd9381cf3f3dcf88f, type: 2}
+  m_Material: {fileID: 13400000, guid: 1d95e708e6ea460d8b7a754249d3abe2, type: 2}
   m_IncludeLayers:
     serializedVersion: 2
     m_Bits: 0

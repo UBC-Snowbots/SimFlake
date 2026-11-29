@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 65ea568e61f89b673935602891860b8c, type: 3}
+  m_Name: Rock
+  m_EditorClassIdentifier: 
+  notes: 'Bare rock: stones, boulders (sandstone). Rigid. Wheels meet it through the tyre model (rays): grip = the Rock PhysicMaterial''s static friction (0.8, rubber on dry sandstone).'
+  material: {fileID: 13400000, guid: 1d95e708e6ea460d8b7a754249d3abe2, type: 2}
+  rollingResistance: 0.02
+  kc: 0.9
+  kphi: 1523.4
+  n: 1.1
+  cohesion: 1.04
+  frictionAngle: 28
+  shearModulus: 0.0254
+  deformable: 0
+  grainSize: 0
+  rollingNoise: 3e-06
+  slipNoise: 7.5e-06
