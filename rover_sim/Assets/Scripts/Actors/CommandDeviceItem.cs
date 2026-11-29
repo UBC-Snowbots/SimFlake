@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
 /// Hand-held command device (rule 1.e.vi, first way: "command given by a device carried by the astronaut", 5 points).
 /// RMB picks a command, LMB sends it: the screen flashes and <see cref="Sent"/> fires. Not on ROS yet: subscribe to
 /// <see cref="Sent"/> (or publish from it) once the rover side has a topic for it.
+/// Typed codes: while the device is in hand, letters typed on the keyboard (at most <see cref="CodeKeyGap"/> s apart) are
+/// matched against codes registered with <see cref="AddCode"/>; a match flashes the screen and runs the code's action.
 /// </summary>
 public class CommandDeviceItem : ActorItem
 {
@@ -13,6 +16,32 @@ public class CommandDeviceItem : ActorItem
 
     /// <summary>(astronaut, command) whenever a command is sent.</summary>
     public static event Action<AstronautController, string> Sent;
+
+    /// <summary>Most time between two keys of a typed code (s).</summary>
+    public const float CodeKeyGap = 1.5f;
+    static readonly Dictionary<string, Action<AstronautController>> codes = new Dictionary<string, Action<AstronautController>>();
+    /// <summary>Register a code (lower case letters/digits) typed with the device in hand.</summary>
+    public static void AddCode(string code, Action<AstronautController> action) { codes[code.ToLowerInvariant()] = action; }
+    string typed = "";
+    float lastKeyAt = -10f;
+
+    /// <summary>One typed character (from <see cref="ActorHotbar"/>; tests call it too). 'now' in unscaled seconds.</summary>
+    public void Typed(char c, float now)
+    {
+        if (now - lastKeyAt > CodeKeyGap) typed = "";
+        lastKeyAt = now;
+        if (!char.IsLetterOrDigit(c)) { typed = ""; return; }
+        typed += char.ToLowerInvariant(c);
+        if (typed.Length > 32) typed = typed.Substring(typed.Length - 32);
+        foreach (var kv in codes)
+            if (typed.EndsWith(kv.Key, StringComparison.Ordinal))
+            {
+                typed = "";
+                sentAt = Time.time;   // the screen flashes
+                kv.Value(Owner);
+                return;
+            }
+    }
 
     float sentAt = -10f, pressAt = -10f;
     Renderer worldScreen, viewScreen;

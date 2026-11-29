@@ -49,6 +49,12 @@ public class ActorHotbar : MonoBehaviour
         SwitchedAt = Time.time;
     }
 
+    /// <summary>A typed character: goes to the item in hand if it takes typed codes (the command device).</summary>
+    public void Typed(char c, float now)
+    {
+        if (Current is CommandDeviceItem d) d.Typed(c, now);
+    }
+
     void Update()
     {
         if (owner == null) return;
@@ -59,6 +65,10 @@ public class ActorHotbar : MonoBehaviour
             float s = Input.mouseScrollDelta.y;
             if (s != 0) Select((selected + (s < 0 ? 1 : -1) + Slots) % Slots);
         }
+        if (input && Input.GetKeyDown(KeyCode.E)) ItemPickup.Nearest(owner)?.PickUp(owner);
+        // typed codes: also while the pose wheel has the mouse (T is in the code, and fast typists still hold it on the next key)
+        if (owner.IsControlled && !SimMenu.IsOpen && !owner.scripted)
+            foreach (char c in Input.inputString) Typed(c, Time.unscaledTime);
         var it = Current;
         if (it == null) return;
         if (input)

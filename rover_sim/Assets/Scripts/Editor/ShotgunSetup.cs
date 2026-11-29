@@ -13,9 +13,9 @@ namespace SimFlake.EditorTools
     ///   - prefab Resources/Actors/Shotgun.prefab: origin = where the right hand grips the wrist of the stock, +z = out of
     ///     the muzzle, children Muzzle (between the barrels' ends) and Forend (left hand), 0.66 m long;
     ///   - Resources/Effects/ParticleAdditive + ParticleAlpha (legacy particle shaders, kept in player builds by Resources);
-    ///   - a ShotgunItem in the astronaut prefab's Items (third hotbar slot) if it has none.
+    ///   - removes a ShotgunItem an older setup put in the astronaut prefab (the gun is dropped at runtime: ShotgunItem.DropFor).
     /// Menu: SimFlake > Actors > Set Up Shotgun. Headless: -executeMethod SimFlake.EditorTools.ShotgunSetup.SetUpFromCommandLine
-    /// (AstronautSetup adds the item too when it rebuilds the astronaut.)
+    /// (AstronautSetup doesn't add it either.)
     /// </summary>
     public static class ShotgunSetup
     {
@@ -53,7 +53,7 @@ namespace SimFlake.EditorTools
             var steel = MakeMaterial("Shotgun_Steel");
             Remap(wood, steel);
             var prefab = Prefab(wood, steel);
-            AddToAstronaut(AstronautPrefab);
+            RemoveFromAstronaut(AstronautPrefab);
             AssetDatabase.SaveAssets();
             Debug.Log($"[ShotgunSetup] done: {PrefabPath}");
             return prefab != null;
@@ -178,37 +178,20 @@ namespace SimFlake.EditorTools
             t.localPosition = p;
         }
 
-        /// <summary>Put a ShotgunItem under the actor's Items (after the others) unless there is one.</summary>
-        public static void AddToAstronaut(string prefabPath)
+        /// <summary>The astronaut doesn't carry a shotgun from the start (it is dropped at runtime: ShotgunItem.DropFor):
+        /// remove one an older setup put in its Items.</summary>
+        public static void RemoveFromAstronaut(string prefabPath)
         {
             var root = PrefabUtility.LoadPrefabContents(prefabPath);
             try
             {
-                var existing = root.GetComponentInChildren<ShotgunItem>(true);
-                if (existing != null)
-                {
-                    if (existing.secret) return;
-                    existing.secret = true;
-                    PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
-                    Debug.Log("[ShotgunSetup] marked the shotgun secret in " + prefabPath);
-                    return;
-                }
-                var items = root.transform.Find("Items");
-                if (items == null) { Debug.LogError("[ShotgunSetup] astronaut prefab has no Items"); return; }
-                AddItem(items);
+                var guns = root.GetComponentsInChildren<ShotgunItem>(true);
+                if (guns.Length == 0) return;
+                foreach (var g in guns) UnityEngine.Object.DestroyImmediate(g.gameObject);
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
-                Debug.Log("[ShotgunSetup] added the shotgun to " + prefabPath);
+                Debug.Log("[ShotgunSetup] removed the shotgun from " + prefabPath);
             }
             finally { PrefabUtility.UnloadPrefabContents(root); }
-        }
-
-        public static ShotgunItem AddItem(Transform items)
-        {
-            var gun = new GameObject("Shotgun").AddComponent<ShotgunItem>();
-            gun.transform.SetParent(items, false);
-            gun.itemName = "SHOTGUN";
-            gun.secret = true;
-            return gun;
         }
     }
 }

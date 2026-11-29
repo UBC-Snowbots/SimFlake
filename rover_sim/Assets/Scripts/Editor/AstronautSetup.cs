@@ -113,7 +113,7 @@ namespace SimFlake.EditorTools
                 var items = new GameObject("Items").transform; items.SetParent(root.transform, false);
                 var dev = new GameObject("Command Device").AddComponent<CommandDeviceItem>(); dev.transform.SetParent(items, false); dev.itemName = "COMMAND DEVICE";
                 var sign = new GameObject("Sign").AddComponent<SignItem>(); sign.transform.SetParent(items, false); sign.itemName = "SIGN"; sign.tagId = 0;
-                ShotgunSetup.AddItem(items);   // model + materials: ShotgunSetup (Resources/Actors/Shotgun.prefab)
+                // no shotgun: it is dropped at runtime (ShotgunItem.DropFor); model + materials: ShotgunSetup
 
                 PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
             }

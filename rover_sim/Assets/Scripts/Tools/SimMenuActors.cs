@@ -175,6 +175,15 @@ public partial class SimMenu
             Fill(new Rect(viewW / 2 + 2, viewH / 2 - 1, 5, 2), new Color(1, 1, 1, 0.7f));
         }
 
+        // an item in reach
+        var pickup = ItemPickup.Nearest(a);
+        if (pickup != null && !wheelOpen)
+        {
+            var pr = new Rect(viewW / 2 - 160, viewH / 2 + 34, 320, 26);
+            Fill(pr, new Color(0.02f, 0.07f, 0.10f, 0.6f));
+            GUI.Label(pr, $"[E] PICK UP {pickup.label}", sItemStatus);
+        }
+
         // hotbar
         var hb = a.Hotbar;
         int n = ActorHotbar.Slots;
@@ -258,7 +267,8 @@ public partial class SimMenu
             new Hotkey { keys = "SPACE / CTRL", action = "Jump / crouch (hold)", available = on },
             new Hotkey { keys = "1-9 / SCROLL", action = "Pick a hotbar item", available = on },
             new Hotkey { keys = "LMB / RMB", action = "Use the item / item's second action (shotgun: aim, hold)", available = on },
-            new Hotkey { keys = "R", action = "Reload (shotgun)", available = on },
+            new Hotkey { keys = "R", action = "Reload", available = on },
+            new Hotkey { keys = "E", action = "Pick up the item in front of you", available = on },
             new Hotkey { keys = "V", action = "First / third person", available = on },
             new Hotkey { keys = "T (HOLD)", action = "Pose wheel: flick the mouse, release (tap = stop)", available = on },
             new Hotkey { keys = "M / P", action = "Suit camera mount / show the suit camera", available = on },

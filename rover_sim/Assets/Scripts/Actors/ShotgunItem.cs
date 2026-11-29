@@ -17,6 +17,39 @@ using UnityEngine;
 /// </summary>
 public class ShotgunItem : ActorItem
 {
+    // Not carried from the start: typing the code with the command device in hand drops one in front of the actor
+    // (ItemPickup, E picks it up).
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void RegisterCode() => CommandDeviceItem.AddCode("shotgun", a => DropFor(a));
+
+    /// <summary>Drop a shotgun 1.1 m in front of the actor, lying on its side, unless it already has one.</summary>
+    public static ItemPickup DropFor(AstronautController a)
+    {
+        if (a == null || a.GetComponentInChildren<ShotgunItem>(true) != null) return null;
+        foreach (var old in ItemPickup.All.ToArray()) if (old != null && old.label == "SHOTGUN") Destroy(old.gameObject);
+        var prefab = Resources.Load<GameObject>("Actors/Shotgun");
+        if (prefab == null) { Debug.LogError("[Shotgun] Resources/Actors/Shotgun missing"); return null; }
+        var model = Instantiate(prefab);
+        model.name = "Shotgun";
+        var t = a.transform;
+        Vector3 p = t.position + t.forward * 1.1f + Vector3.up * 0.9f;
+        var rot = Quaternion.LookRotation(t.right, Vector3.up) * Quaternion.Euler(0, 0, 90);   // across the path, on its side
+        var k = ItemPickup.Drop(model, "SHOTGUN", Give, p, rot, 2.7f);
+        k.GetComponent<Rigidbody>().angularVelocity = t.up * 1.5f;
+        Debug.Log($"[Shotgun] dropped for {a.displayName} at {p:F2}");
+        return k;
+    }
+
+    /// <summary>Add a shotgun to an actor's Items.</summary>
+    public static ShotgunItem Give(Transform items)
+    {
+        var gun = new GameObject("Shotgun").AddComponent<ShotgunItem>();
+        gun.transform.SetParent(items, false);
+        gun.itemName = "SHOTGUN";
+        gun.secret = true;
+        return gun;
+    }
+
     public int pelletsPerShell = 9;
     [Tooltip("Half-angle of the pellet cone (deg): 0.77 m across at 10 m. Cylinder bore: ~1 inch of pattern per yard (0.8 deg); sawn-off more.")]
     public float spreadDeg = 2.2f;

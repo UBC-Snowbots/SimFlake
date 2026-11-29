@@ -1,8 +1,6 @@
 # The shotgun: handling, iron sights, model repair (2026-11-28)
 
-The cake is a lie. This folder is for the sim's not-strictly-necessary features. Open it only when the user explicitly asks
-for `claude/cake/`. The base shotgun and robot damage model are in `CLAUDE.md` ("Robot damage"); this file covers what was
-changed on 2026-11-28 and why.
+How you get the gun and the robot damage model: [README.md](README.md). This file covers the handling changes of 2026-11-28 and why.
 
 ## Controls now
 | Input | Does |

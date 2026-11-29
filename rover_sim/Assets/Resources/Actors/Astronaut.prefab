@@ -1960,59 +1960,6 @@ MeshRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_AdditionalVertexStreams: {fileID: 0}
---- !u!1 &6457446983050088600
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 6123630993189273222}
-  - component: {fileID: 1630202154987502818}
-  m_Layer: 0
-  m_Name: Shotgun
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &6123630993189273222
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6457446983050088600}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 2754368611847298624}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1630202154987502818
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6457446983050088600}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: a1e43051da7e0e69dbc52537c05a4cb1, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  itemName: SHOTGUN
-  secret: 1
-  pelletsPerShell: 9
-  spreadDeg: 2.2
-  pelletDamage: 25
-  fullDamageRange: 10
-  range: 150
-  pelletImpulse: 1.2
-  reloadTime: 1.8
 --- !u!1 &6723101843430557668
 GameObject:
   m_ObjectHideFlags: 0
@@ -2219,7 +2166,6 @@ Transform:
   m_Children:
   - {fileID: 8545202808547655394}
   - {fileID: 5831002603943233476}
-  - {fileID: 6123630993189273222}
   m_Father: {fileID: 5115990635433348961}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &8880014572529385644

@@ -131,10 +131,48 @@ public partial class SimMenu
         a.scripted = true;
         yield return null;   // an astronaut brought in just now fills its hotbar in Start
         if (a.Hotbar.items.Count == 0) a.Hotbar.Refresh();
-        var gunIndex = a.Hotbar.items.FindIndex(it => it is ShotgunItem);
-        if (gunIndex < 0) { Debug.LogError("[ShotgunShots] the astronaut has no shotgun"); Application.Quit(1); yield break; }
-        a.Hotbar.Select(gunIndex);
-        var gun = (ShotgunItem)a.Hotbar.Current;
+        // 0. the gun is secret: type the code with the command device in hand, it drops in front, E picks it up
+        if (a.Hotbar.items.Any(it => it is ShotgunItem)) Debug.LogError("[ShotgunShots] the astronaut starts with a shotgun (should be secret)");
+        int devIndex = a.Hotbar.items.FindIndex(it => it is CommandDeviceItem), signIndex = a.Hotbar.items.FindIndex(it => it is SignItem);
+        System.Func<int> pickups = () => ItemPickup.All.Count(k => k != null && k.label == "SHOTGUN");
+        System.Collections.IEnumerator TypeCode(string text, float gap)
+        {
+            foreach (char c in text) { a.Hotbar.Typed(c, Time.unscaledTime); float t0 = Time.unscaledTime; while (Time.unscaledTime - t0 < gap) yield return null; }
+        }
+        if (signIndex >= 0) { a.Hotbar.Select(signIndex); yield return TypeCode("shotgun", 0.1f); }
+        Debug.Log($"[ShotgunShots] code typed with the sign in hand: pickups {pickups()} (want 0)");
+        if (devIndex < 0) { Debug.LogError("[ShotgunShots] the astronaut has no command device"); Application.Quit(1); yield break; }
+        a.Hotbar.Select(devIndex);
+        yield return TypeCode("shot", 0.2f);
+        { float t0 = Time.unscaledTime; while (Time.unscaledTime - t0 < 1.6f) yield return null; }
+        yield return TypeCode("gun", 0.2f);
+        Debug.Log($"[ShotgunShots] code typed with a 1.6 s pause: pickups {pickups()} (want 0)");
+        yield return TypeCode("shotgun", 1.3f);
+        Debug.Log($"[ShotgunShots] code typed with 1.3 s gaps: pickups {pickups()} (want 1)");
+        var drop = ItemPickup.All.FirstOrDefault(k => k != null && k.label == "SHOTGUN");
+        if (drop == null) { Debug.LogError("[ShotgunShots] no shotgun dropped"); Application.Quit(1); yield break; }
+        a.scriptPitch = 35;
+        yield return Wait(1.5f);
+        Vector3 rel = a.transform.InverseTransformPoint(drop.transform.position);
+        Debug.Log($"[ShotgunShots] dropped shotgun at {rel.x:F2} right, {rel.y:F2} up, {rel.z:F2} ahead of the astronaut, resting {drop.GetComponent<Rigidbody>().IsSleeping()}, " +
+                  $"in reach {ItemPickup.Nearest(a) == drop}");
+        yield return Grab(dir, "0a_shotgun_dropped");
+        ShotgunItem.DropFor(a);   // typed again before picking up: still one on the ground
+        yield return null;
+        Debug.Log($"[ShotgunShots] code typed again: pickups {pickups()} (want 1)");
+        drop = ItemPickup.All.FirstOrDefault(k => k != null && k.label == "SHOTGUN");
+        yield return Wait(1.5f);
+        var got = ItemPickup.Nearest(a)?.PickUp(a);
+        yield return null;
+        var gun = a.Hotbar.Current as ShotgunItem;
+        Debug.Log($"[ShotgunShots] E: picked up {got?.itemName}, selected {a.Hotbar.Current?.itemName} in slot {a.Hotbar.selected + 1}, pickups {pickups()} (want 0)");
+        if (gun == null) { Debug.LogError("[ShotgunShots] no shotgun in hand after picking up"); Application.Quit(1); yield break; }
+        a.Hotbar.Select(devIndex); yield return TypeCode("shotgun", 0.1f);
+        Debug.Log($"[ShotgunShots] code typed while carrying one: pickups {pickups()} (want 0)");
+        a.Hotbar.Select(a.Hotbar.items.IndexOf(gun));
+        a.scriptPitch = 0;
+        yield return Wait(0.6f);
+        yield return Grab(dir, "0b_shotgun_picked_up");
         yield return Wait(0.8f);
         var rd = CurrentRobotDamage();
         if (rd == null) { Debug.LogError("[ShotgunShots] no damage model on the rover"); Application.Quit(1); yield break; }
