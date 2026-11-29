@@ -121,6 +121,7 @@ public class SoilField
         public float[] d = new float[TileSize * TileSize];     // deformation, m (+ up)
         public float[] sy = new float[TileSize * TileSize];    // yield pressure, Pa
         public float[] mark = new float[TileSize * TileSize];  // 0..1 disturbed
+        public int[] rid;                                       // which rock a rock cell belongs to (null = no rock in this tile)
         public bool gpuDirty, touched;
         public int lastUsed;
         public ISoilBase soil;
@@ -142,11 +143,48 @@ public class SoilField
     {
         /// <summary>Colliders of the stamped rocks whose bounds overlap [x0, x1] x [z0, z1] (world, m).</summary>
         void Overlapping(float x0, float z0, float x1, float z1, List<Collider> into);
+        /// <summary>A wheel pressed this rock dz (m) further into the soil: move its object down (the grid already follows).</summary>
+        void Sunk(Collider c, float dz);
+        /// <summary>A loose rock was pushed sideways harder than the soil holds it (force on it, N): let it go (it has been
+        /// taken out of the grid already, leaving its dent).</summary>
+        void Freed(Collider c, Vector3 push);
     }
     /// <summary>Asked for rocks whenever a tile is created. Rocks that appear later are added with <see cref="AddRock"/>.</summary>
     public IRockSource rocks;
     readonly List<Collider> rockList = new List<Collider>();
     float[] rockTop = new float[0];
+
+    /// <summary>
+    /// A stamped rock as a rigid footing in the soil. Wheels pressing on its cells push it down: the soil under it gives
+    /// way by the same Bekker law as under a tyre (<c>p = (kc/b + kphi) z^n</c>, b = the rock's width, p = the wheels' push
+    /// + its own weight over its footprint), once p passes what that soil has carried (crust, or an earlier push). So a stone
+    /// in sand is pressed in and pushes back only as hard as the sand under it holds; on hardpack it stays put.
+    /// </summary>
+    public class Rock
+    {
+        public Collider col;
+        public int id;
+        public float area, width;       // m², m: the footprint (its horizontal outline, what bears on the soil)
+        public float carried;           // Pa the soil under it has carried
+        public float sunk;              // m pressed in so far
+        public float weight;            // N
+        public Vector3 load;            // N on the rock from the wheels, this step
+        public float k;                 // N/m: how fast that push falls as the rock gives way (tyre + its series spring)
+        public GroundSpec spec;
+        public bool stamped;            // in the grid; else a rock the wheels meet by rays (WheelSoilModel), not in the grid
+        public bool loose;              // lying loose: pushed sideways hard enough, it comes free (IRockSource.Freed)
+        // what stamping changed, to take it out again (a loose stone that comes free leaves its dent): cell, raise, old yield
+        public readonly List<Saved> saved = new List<Saved>();
+    }
+    public struct Saved { public Tile t; public int k; public float raise, sy; }
+    readonly Dictionary<Collider, Rock> rockOf = new Dictionary<Collider, Rock>();
+    readonly Dictionary<int, Rock> rockById = new Dictionary<int, Rock>();
+    readonly List<Rock> loaded = new List<Rock>();
+    int nextRockId = 1;
+    /// <summary>Rocks pushed into the soil since the grid was built, and how far in all (for logs and tests).</summary>
+    public int RocksSunk { get; private set; }
+    public float RockSinkTotal { get; private set; }
+    public Rock RockOf(Collider c) => c != null && rockOf.TryGetValue(c, out var r) ? r : null;
     public int frame;
     public event Action<Tile> TileChanged;
     readonly Dictionary<long, Tile> tiles = new Dictionary<long, Tile>();
@@ -208,10 +246,18 @@ public class SoilField
     }
 
     /// <summary>Stamp a rock into the tiles that already exist (tiles made later ask <see cref="rocks"/> themselves).
-    /// Main thread, outside the soil step. Transforms must be synced (Physics.SyncTransforms) since it raycasts the collider.</summary>
-    public void AddRock(Collider c)
+    /// Main thread, outside the soil step. Transforms must be synced (Physics.SyncTransforms) since it raycasts the collider.
+    /// carried: pressure (Pa) the soil under it has already carried (a stone that was pressed in before); weight in N.
+    /// stamp = false: not in the grid, only a footing the wheels push into the soil through their rays (taller stones).</summary>
+    public void AddRock(Collider c, float carried = 0, float weight = 0, bool stamp = true, bool loose = false)
     {
         if (c == null) return;
+        var rock = Register(c);
+        rock.loose = loose;
+        if (weight > 0) rock.weight = weight;
+        rock.carried = Mathf.Max(rock.carried, carried, rock.area > 0 ? rock.weight / rock.area : 0);
+        rock.stamped = stamp;
+        if (!stamp) return;
         var bb = c.bounds;
         float m = (RockRim + 1) * cell, size = TileSize * cell;
         int tx0 = Mathf.FloorToInt((bb.min.x - m) / size), tx1 = Mathf.FloorToInt((bb.max.x + m) / size);
@@ -225,6 +271,189 @@ public class SoilField
         }
     }
 
+    /// <summary>Forget a rock (its object goes away). Its cells stay in the grid. Returns the pressure its soil had carried, to
+    /// give back to <see cref="AddRock"/> when it returns.</summary>
+    public float RemoveRock(Collider c, bool unstamp = false)
+    {
+        if (c == null || !rockOf.TryGetValue(c, out var r)) return 0;
+        rockOf.Remove(c); rockById.Remove(r.id); loaded.Remove(r);
+        if (unstamp) Unstamp(r);
+        return r.carried;
+    }
+
+    // Take a rock out of the grid: its cells drop back to the soil it lay on, pressed in as far as it was (its dent), and
+    // carry what it pressed; the fillet round it goes. Later changes (ruts, heaped soil) stay.
+    void Unstamp(Rock r)
+    {
+        foreach (var sv in r.saved)
+        {
+            var t = sv.t;
+            if (t.d == null) continue;          // tile evicted since
+            bool mine = t.rid != null && t.rid[sv.k] == r.id;
+            if (sv.sy >= 0 && !mine) continue;  // another rock has this cell now
+            t.d[sv.k] -= sv.raise;
+            if (mine)
+            {
+                t.d[sv.k] -= r.sunk;            // what it pressed under it
+                t.sy[sv.k] = Mathf.Max(sv.sy, r.carried); t.rid[sv.k] = 0;
+                if (t.mark[sv.k] < 0.35f) t.mark[sv.k] = 0.35f;
+            }
+            if (!t.gpuDirty) { t.gpuDirty = true; t.touched = true; TileChanged?.Invoke(t); }
+        }
+        r.saved.Clear();
+    }
+
+    Rock Register(Collider c)
+    {
+        if (rockOf.TryGetValue(c, out var r)) return r;
+        r = new Rock { col = c, id = nextRockId++ };
+        // footprint: one ray straight down per cell over its bounds
+        var bb = c.bounds;
+        int ra = Mathf.FloorToInt(bb.min.x / cell), rb = Mathf.FloorToInt(bb.max.x / cell);
+        int rc = Mathf.FloorToInt(bb.min.z / cell), rd = Mathf.FloorToInt(bb.max.z / cell);
+        float yTop = bb.max.y + 0.05f, len = bb.size.y + 0.1f;
+        int hits = 0;
+        for (int iz = rc; iz <= rd; iz++)
+        for (int ix = ra; ix <= rb; ix++)
+            if (c.Raycast(new Ray(new Vector3((ix + 0.5f) * cell, yTop, (iz + 0.5f) * cell), Vector3.down), out _, len)) hits++;
+        r.area = Mathf.Max(hits, 1) * cell * cell;
+        r.width = Mathf.Sqrt(r.area);
+        var soil = findBase(bb.center.x, bb.center.z);
+        r.spec = soil != null ? soil.SpecAt(bb.center.x, bb.center.z) : null;
+        // a stone of rock (2300 kg/m3) about half as tall as it is wide, until the owner says otherwise
+        r.weight = 2300f * 9.81f * 0.5f * bb.size.x * bb.size.z * bb.size.y;
+        r.carried = Mathf.Max(r.spec != null ? r.spec.crustStrength * 1000f : 0, r.weight / r.area);
+        rockOf[c] = r; rockById[r.id] = r;
+        return r;
+    }
+
+    /// <summary>A wheel's push on a rock this step (force on the rock, N; k = how fast it falls per metre the rock gives way).
+    /// Main thread (the wheel's End phase).</summary>
+    public void AddRockLoad(int id, Vector3 f, float k)
+    {
+        if (!rockById.TryGetValue(id, out var r)) return;
+        if (r.load == Vector3.zero && r.k == 0) loaded.Add(r);
+        r.load += f; r.k += k;
+    }
+
+    /// <summary>Off = stamped rocks never sink (as before; for comparisons: rig -stone-fixed).</summary>
+    public static bool RockSinking = true;
+
+    /// <summary>
+    /// After all wheels' contacts this step: rocks pushed harder than their soil has carried sink to where Bekker's law
+    /// carries the push (plastic, like the soil under a tyre: it doesn't spring back). The soil they push aside heaps up
+    /// round them. Main thread.
+    /// </summary>
+    public void SettleRocks()
+    {
+        for (int i = 0; i < loaded.Count; i++)
+        {
+            var r = loaded[i];
+            float down = -r.load.y, k = r.k;
+            Vector3 push = r.load;
+            r.load = Vector3.zero; r.k = 0;
+            if (r.loose && r.col != null && rocks != null && r.spec != null)
+            {
+                // held by friction on the soil under it and, once pressed in, by the soil in front of it (passive pressure)
+                float z = r.sunk, gam = r.spec.density * 9.81f, Kp = r.spec.Kp;
+                float hold = r.spec.TanPhi * Mathf.Max(down + r.weight, 0) + r.width * (0.5f * gam * z * z * Kp + 2f * r.spec.cohesion * 1000f * z * Mathf.Sqrt(Kp));
+                if (new Vector2(push.x, push.z).magnitude > hold)
+                {
+                    var col = r.col;
+                    RemoveRock(col, unstamp: true);     // (also takes it off this list)
+                    i--;
+                    rocks.Freed(col, push);
+                    continue;
+                }
+            }
+            if (!RockSinking || down <= 0 || r.col == null || r.spec == null || !r.spec.deformable) continue;
+            float F0 = down + r.weight;
+            if (F0 <= r.carried * r.area) continue;
+            // The push eases off as the rock gives way (F0 - k dz); the soil under it carries A ks z^n. Sink to where the two
+            // meet (the same balance as the tyre against soil in WheelSoilModel.Press), not to what the full push would need.
+            float en = Mathf.Max(r.spec.n, 0.3f), ks = r.spec.Stiffness(r.width), aks = r.area * ks;
+            float z0 = MathF.Pow(r.carried / ks, 1f / en);
+            float lo = 0, hi = MathF.Pow(F0 / aks, 1f / en) - z0;
+            for (int it = 0; it < 24; it++)
+            {
+                float mid = 0.5f * (lo + hi);
+                if (F0 - k * mid > aks * MathF.Pow(z0 + mid, en)) lo = mid; else hi = mid;
+            }
+            float dz = 0.5f * (lo + hi);
+            r.carried = ks * MathF.Pow(z0 + dz, en);
+            if (dz < 1e-5f) continue;
+            Lower(r, dz);
+        }
+        loaded.Clear();
+    }
+
+    bool CellAt(int ix, int iz, out Tile t, out int k)
+    {
+        t = Find(ix >> TileShift, iz >> TileShift);
+        k = (iz & TileMask) * TileSize + (ix & TileMask);
+        return t != null && t.d != null;
+    }
+
+    bool[] lowerMask = new bool[0];
+
+    void Lower(Rock r, float dz)
+    {
+        if (!r.stamped)
+        {
+            // not in the grid: only the object moves (the soil round it is not tracked)
+            r.sunk += dz; RocksSunk += r.sunk == dz ? 1 : 0; RockSinkTotal += dz;
+            rocks?.Sunk(r.col, dz);
+            return;
+        }
+        var bb = r.col.bounds;
+        int R = RockRim;
+        int i0 = Mathf.FloorToInt(bb.min.x / cell) - R, i1 = Mathf.FloorToInt(bb.max.x / cell) + R;
+        int j0 = Mathf.FloorToInt(bb.min.z / cell) - R, j1 = Mathf.FloorToInt(bb.max.z / cell) + R;
+        int w = i1 - i0 + 1, h = j1 - j0 + 1;
+        if (lowerMask.Length < w * h) lowerMask = new bool[w * h];
+        int nRock = 0;
+        for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++)
+        {
+            bool isR = CellAt(i0 + i, j0 + j, out var t, out int k) && t.rid != null && t.rid[k] == r.id;
+            lowerMask[j * w + i] = isR;
+            if (!isR) continue;
+            t.d[k] -= dz; nRock++;
+            t.gpuDirty = true; t.touched = true;
+        }
+        if (nRock == 0) return;
+        // the soil it pushes aside heaps up round it (part of it is compacted, as under a wheel)
+        float vol = nRock * cell * cell * dz * (1f - r.spec.compaction);
+        int nRing = 0;
+        for (int pass = 0; pass < 2; pass++)
+        for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++)
+        {
+            if (lowerMask[j * w + i]) continue;
+            bool near = false;
+            for (int dj = -R; dj <= R && !near; dj++)
+            {
+                int jj = j + dj; if (jj < 0 || jj >= h) continue;
+                for (int di = -R; di <= R; di++) { int ii = i + di; if (ii >= 0 && ii < w && lowerMask[jj * w + ii]) { near = true; break; } }
+            }
+            if (!near || !CellAt(i0 + i, j0 + j, out var t, out int k) || IsRock(t.sy[k])) continue;
+            if (pass == 0) { nRing++; continue; }
+            t.d[k] += vol / (nRing * cell * cell);
+            if (t.mark[k] < 0.5f) t.mark[k] = 0.5f;
+            t.gpuDirty = true; t.touched = true;
+        }
+        // tell the renderer once per tile
+        for (int tz = j0 >> TileShift; tz <= j1 >> TileShift; tz++)
+        for (int tx = i0 >> TileShift; tx <= i1 >> TileShift; tx++)
+        {
+            var t = Find(tx, tz);
+            if (t != null && t.gpuDirty) TileChanged?.Invoke(t);
+        }
+        r.sunk += dz;
+        RocksSunk += r.sunk == dz ? 1 : 0; RockSinkTotal += dz;
+        rocks?.Sunk(r.col, dz);
+    }
+
     /// <summary>
     /// Raise the cells under a rock to its top (rays straight down onto its collider, so wheels meet exactly the shape the
     /// lidar and cameras see) and make them rock (<see cref="RockYield"/>). Cells around it get a fillet of soil, the
@@ -233,6 +462,8 @@ public class SoilField
     /// </summary>
     bool StampRock(Tile t, Collider c)
     {
+        var rock = Register(c);
+        rock.stamped = true;
         var bb = c.bounds;
         int R = RockRim;
         // the rock's cells (world indices), and the part of the tile they can affect
@@ -270,7 +501,10 @@ public class SoilField
                 float top = rockTop[(iz - wc) * wn + (ix - wa)];
                 if (!float.IsNaN(top))
                 {
-                    if (top > s) { t.d[k] = top - t.b[k]; t.sy[k] = RockYield; changed = true; }
+                    if (top > s) { rock.saved.Add(new Saved { t = t, k = k, raise = top - s, sy = t.sy[k] }); t.d[k] = top - t.b[k]; t.sy[k] = RockYield; changed = true; }
+                    else if (!IsRock(t.sy[k]) || top < s - 0.003f) continue;      // its buried part
+                    t.rid ??= new int[TileSize * TileSize];
+                    t.rid[k] = rock.id;         // (a stone that comes back takes its cells again)
                     continue;
                 }
             }
@@ -293,7 +527,7 @@ public class SoilField
                     if (hgt > best) best = hgt;
                 }
             }
-            if (best > s + 1e-5f) { t.d[k] = best - t.b[k]; changed = true; }
+            if (best > s + 1e-5f) { rock.saved.Add(new Saved { t = t, k = k, raise = best - s, sy = -1 }); t.d[k] = best - t.b[k]; changed = true; }
         }
         return changed;
     }
@@ -322,13 +556,14 @@ public class SoilField
     {
         public int ix0, iz0, nx, nz;
         public float[] b, h, sy, mark;     // h = b + d (current surface)
+        public int[] rid;                  // rock id of rock cells (see Rock), 0 = soil
         public float[] h0, sy0, mark0;     // as fetched: only cells that changed are written back
         public bool valid, modified;
         public float maxH, minH;
         public void Ensure(int n)
         {
             if (b != null && b.Length >= n) return;
-            b = new float[n]; h = new float[n]; sy = new float[n]; mark = new float[n];
+            b = new float[n]; h = new float[n]; sy = new float[n]; mark = new float[n]; rid = new int[n];
             h0 = new float[n]; sy0 = new float[n]; mark0 = new float[n];
         }
     }
@@ -355,6 +590,7 @@ public class SoilField
                 Array.Copy(t.b, src, p.b, dst, run);
                 Array.Copy(t.sy, src, p.sy, dst, run);
                 Array.Copy(t.mark, src, p.mark, dst, run);
+                if (t.rid != null) Array.Copy(t.rid, src, p.rid, dst, run); else Array.Clear(p.rid, dst, run);
                 for (int k = 0; k < run; k++)
                 {
                     float h = t.b[src + k] + t.d[src + k];

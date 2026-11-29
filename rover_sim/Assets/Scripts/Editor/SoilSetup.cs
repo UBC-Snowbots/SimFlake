@@ -166,9 +166,10 @@ namespace SimFlake.EditorTools
                     // -stone 0.1 [-stone-height 0.04] [-stone-shape sphere|box] [-speeds 0.3,1]: one embedded stone in the wheel's path
                     var speeds = (Arg("-speeds") ?? speed.ToString(CultureInfo.InvariantCulture)).Split(',').Select(v => float.Parse(v, CultureInfo.InvariantCulture));
                     float d = F("-stone", 0.1f);
+                    SoilField.RockSinking = Arg("-stone-fixed") == null && Array.IndexOf(Environment.GetCommandLineArgs(), "-stone-fixed") < 0;
                     var sb = new StringBuilder();
                     foreach (var w in wheelsToRun) foreach (var g in grounds) foreach (float v in speeds)
-                        sb.AppendLine(StoneRun(w, g, load, v, q, d, F("-stone-height", 0.4f * d), Arg("-stone-shape") ?? "sphere", F("-slip", 0.1f), wheelMass: F("-wheel-mass", 0.3f)));
+                        sb.AppendLine(StoneRun(w, g, load, v, q, d, F("-stone-height", 0.4f * d), Arg("-stone-shape") ?? "sphere", F("-slip", 0.1f), wheelMass: F("-wheel-mass", 0.3f), rays: Arg("-stone-mode") == "ray"));
                     Debug.Log("[WheelRig] stone in the path: hub rise vs the stone's height, normal force vs load\n" + sb);
                     EditorApplication.Exit(0);
                     return;
@@ -216,11 +217,15 @@ namespace SimFlake.EditorTools
         class OneRock : SoilField.IRockSource
         {
             public Collider c;
+            public bool rays;
             public void Overlapping(float x0, float z0, float x1, float z1, List<Collider> into)
             {
+                if (rays) return;
                 var b = c.bounds;
                 if (b.max.x >= x0 && b.min.x <= x1 && b.max.z >= z0 && b.min.z <= z1) into.Add(c);
             }
+            public void Sunk(Collider col, float dz) { col.transform.position += Vector3.down * dz; Physics.SyncTransforms(); }
+            public void Freed(Collider col, Vector3 push) { }
         }
 
         /// <summary>
@@ -229,7 +234,7 @@ namespace SimFlake.EditorTools
         /// up and down only (mass = load / g), like <see cref="Run"/>. Pass = the hub rises about as much as the stone is
         /// tall (no hop), the peak normal force is a few times the load, not tens.
         /// </summary>
-        public static string StoneRun(WheelSpec wheel, GroundSpec ground, float load, float speed, SoilQuality q, float d, float h, string shape, float slip, float dt = 0.005f, float wheelMass = 0.3f)
+        public static string StoneRun(WheelSpec wheel, GroundSpec ground, float load, float speed, SoilQuality q, float d, float h, string shape, float slip, float dt = 0.005f, float wheelMass = 0.3f, bool rays = false)
         {
             var preset = SoilWorld.Get(q);
             if (preset.fixedDt > 0) dt = preset.fixedDt;
@@ -241,7 +246,10 @@ namespace SimFlake.EditorTools
             Physics.SyncTransforms();
             try
             {
-                var field = new SoilField(preset.cell, (x, z) => soil) { rocks = new OneRock { c = col } };
+                // stamped into the grid (default), or met by the tyre's rays (-stone-mode ray, like taller stones and boulders)
+                var field = new SoilField(preset.cell, (x, z) => soil) { rocks = new OneRock { c = col, rays = rays } };
+                var rayCols = new[] { col };
+                if (rays) field.AddRock(col, stamp: false);
                 var model = new WheelSoilModel();
                 float radius = wheel.tread.Valid ? wheel.tread.tipRadius : wheel.radius;
                 model.Configure(wheel, radius, wheel.width, new WheelSoilModel.Settings
@@ -252,7 +260,7 @@ namespace SimFlake.EditorTools
                 float omega = speed / (radius * Mathf.Max(1f - slip, 0.05f));
                 float mass = load / 9.81f, vy = 0, angle = 0, t = 0;
                 Vector3 pos = new Vector3(0, radius + 0.002f, 0), vel = new Vector3(0, 0, speed);
-                var trace = Arg("-stone-trace") != null ? new StringBuilder("z,y,Fy,Fz,grounded,spring,scale\n") : null;
+                var trace = Arg("-stone-trace") != null ? new StringBuilder("z,y,Fy,Fz,grounded,spring,scale,ground,elements\n") : null;
                 double flatY = 0, flatN = 0; int nFlat = 0, air = 0, airRun = 0, airMax = 0;
                 float maxRise = float.MinValue, maxN = 0, maxAcc = 0, prevVy = 0, maxF = 0;
                 float zEnd = 1f + d / 2 + radius + 0.4f;
@@ -261,10 +269,12 @@ namespace SimFlake.EditorTools
                     var rot = Quaternion.AngleAxis(angle * Mathf.Rad2Deg, axis);
                     var pose = new WheelSoilModel.Pose { hub = pos, axis = axis, e1 = rot * e1, e2 = rot * e2, hubVelocity = vel + Vector3.up * vy,
                         angularVelocity = axis * omega, spin = omega, stabilityMass = wheelMass };
+                    if (rays) model.SetRayRocks(rayCols, 1);
                     var r = model.Step(field, soil, pose, dt);
+                    field.SettleRocks();
                     vy += (r.force.y / mass - 9.81f) * dt;
                     pos += (vel + Vector3.up * vy) * dt; angle += omega * dt; t += dt;
-                    if (trace != null && pos.z > 0.6f) trace.AppendLine(string.Format(CultureInfo.InvariantCulture, "{0:F4},{1:F5},{2:F2},{3:F2},{4},{5:F5},{6:F2}", pos.z, pos.y, r.force.y, r.force.z, r.grounded ? 1 : 0, r.spring, r.stiffnessScale));
+                    if (trace != null && pos.z > 0.6f) trace.AppendLine(string.Format(CultureInfo.InvariantCulture, "{0:F4},{1:F5},{2:F2},{3:F2},{4},{5:F5},{6:F2},{7:F5},{8}", pos.z, pos.y, r.force.y, r.force.z, r.grounded ? 1 : 0, r.spring, r.stiffnessScale, field.PeekHeight(pos.x, pos.z), r.elements));
                     bool near = pos.z > 1f - d / 2 - radius - 0.05f;
                     if (!near && pos.z > 0.3f) { flatY += pos.y; flatN += r.force.y; nFlat++; }
                     if (near)
@@ -280,8 +290,8 @@ namespace SimFlake.EditorTools
                 float baseY = (float)(flatY / Mathf.Max(nFlat, 1));
                 float rise = maxRise - baseY;
                 return string.Format(CultureInfo.InvariantCulture,
-                    "  {0} on {1}, {2} {3:F0} mm x {4:F0} mm tall, {5} ({6:F1} cm cells), {7:F2} m/s, slip {8:F2}, load {9:F0} N: hub rise {10:F1} mm ({11:F2} x stone; sunk {18:F1} mm on the flat before it), peak normal {12:F1} x load, peak force {13:F1} x load, peak accel {14:F0} m/s2, airborne {15} steps (longest {16} = {17:F0} ms)",
-                    wheel.name, ground.name, shape, d * 1000, h * 1000, q, preset.cell * 100, speed, slip, load, rise * 1000, rise / h, maxN / load, maxF / load, maxAcc, air, airMax, airMax * dt * 1000, (radius - baseY) * 1000);
+                    "  {0} on {1}, {2} {3:F0} mm x {4:F0} mm tall, {5} ({6:F1} cm cells), {7:F2} m/s, slip {8:F2}, load {9:F0} N: hub rise {10:F1} mm ({11:F2} x stone; sunk {18:F1} mm on the flat before it), peak normal {12:F1} x load, peak force {13:F1} x load, peak accel {14:F0} m/s2, airborne {15} steps (longest {16} = {17:F0} ms), stone pressed in {19:F1} mm",
+                    wheel.name + (rays ? " (rays)" : ""), ground.name, shape, d * 1000, h * 1000, q, preset.cell * 100, speed, slip, load, rise * 1000, rise / h, maxN / load, maxF / load, maxAcc, air, airMax, airMax * dt * 1000, (radius - baseY) * 1000, (field.RockOf(col)?.sunk ?? 0) * 1000);
             }
             finally { UnityEngine.Object.DestroyImmediate(go); }
         }

@@ -20,6 +20,12 @@ using UnityEngine;
 /// The soil grid is then updated: pressed down under the tread, part of that volume piled beside the rut, soil dug
 /// out and thrown back by slipping lugs (the wheel digs itself in), slopes slumped to the angle of repose.
 ///
+/// Rocks: stones stamped into the grid are rock cells (never give way; pushes on them are handed to
+/// SoilField.SettleRocks, which presses the stone into the soil). Other rocks near the tyre (taller stones, boulders,
+/// loose stones moving freely; the owner passes them with SetRayRocks) are met by rays from the axle along each element's
+/// radius, at any angle (a face in front of the wheel too), plus a few rays along the axle for the tyre's flat sides.
+/// An element takes whichever of soil and rock presses harder.
+///
 /// Numerics: forces are explicit, and real rubber on rock is far too stiff for a 5 ms step. So the tread hangs on a
 /// spring in series with the contact, as stiff as the time step allows (<see cref="Settings.stabilityFactor"/> x wheel
 /// mass / dt²): the hub sits ~1-2 mm lower than it would (think of it as the flex of the wheel hub and suspension
@@ -64,6 +70,7 @@ public class WheelSoilModel
         public float spring;              // m, deflection of the series spring (numerical give, see class comment)
         public float displaced;           // m³ of soil moved this step
         public int elements;              // in contact
+        public float rockLoad;            // N of the load carried by rock (stones in the grid, or rocks met by rays)
         public GroundSpec ground;
     }
 
@@ -86,6 +93,36 @@ public class WheelSoilModel
     readonly SoilField.Patch patch = new SoilField.Patch();
     int[] cells = new int[256];
     int nCells;
+    // pushes on stamped rocks this step (force on the rock), handed to the grid in End
+    readonly int[] rockAccId = new int[16];
+    readonly Vector3[] rockAcc = new Vector3[16];
+    readonly float[] rockAccK = new float[16];      // N/m: how fast the push eases off as the rock gives way
+    int nRockAcc;
+
+    // Rocks the rays found (colliders on layer SoilStone that are not stamped into the grid: taller stones, boulders), set
+    // by the owner before Begin. Per element: distance from the axle along the element's radius to the rock (rayT), which
+    // collider (rayC); rows with a hit this step have rowStamp == step. Plus sidewall hits (the tyre's flat sides).
+    Collider[] rayCols; int nRayCols;
+    readonly int[] rayColId = new int[16];
+    // pushes on rocks met by rays this step: a loose stone moving freely (a Rigidbody) is shoved by the tread in End
+    readonly Vector3[] rayPushF = new Vector3[16], rayPushP = new Vector3[16];
+    readonly float[] rayPushW = new float[16];
+    float lastDt = 0.005f;
+    float[] rayT; int[] rayC, rowStamp;
+    const int SidePoints = 8;
+    readonly float[] sideD = new float[2 * SidePoints * 4];
+    readonly Vector3[] sideP = new Vector3[2 * SidePoints * 4];
+    readonly int[] sideS = new int[2 * SidePoints * 4], sideId = new int[2 * SidePoints * 4];
+    int nSide, nRayRows;
+    bool hasSoil;
+    /// <summary>Colliders near the wheel that it meets through this model by rays (main thread, before Begin).</summary>
+    public void SetRayRocks(Collider[] cols, int n) { rayCols = cols; nRayCols = Mathf.Min(n, rayColId.Length); }
+
+    void PushRock(int id, Vector3 f, float k)
+    {
+        for (int i = 0; i < nRockAcc; i++) if (rockAccId[i] == id) { rockAcc[i] += f; rockAccK[i] += k; return; }
+        if (nRockAcc < rockAccId.Length) { rockAccId[nRockAcc] = id; rockAcc[nRockAcc] = f; rockAccK[nRockAcc++] = k; }
+    }
 
     public float Radius => rMax;
     public float Width => width;
@@ -136,6 +173,7 @@ public class WheelSoilModel
             if (nVoid[e] == 0) rVoid[e] = rTop[e];
             land[e] = (float)nTop[e] / Mathf.Max(1, nTop[e] + nVoid[e]);
         }
+        rayT = new float[n]; rayC = new int[n]; rowStamp = new int[nT];
         cosT = new float[nT]; sinT = new float[nT];
         for (int t = 0; t < nT; t++) { cosT[t] = MathF.Cos((t + 0.5f) * dTheta); sinT[t] = MathF.Sin((t + 0.5f) * dTheta); }
         float rLow = rMax;
@@ -277,7 +315,7 @@ public class WheelSoilModel
     /// <summary>Copy the ground under the wheel. False = nothing to compute (in the air, or not over soil).</summary>
     public bool Begin(SoilField f, ISoilBase soil, in Pose pose)
     {
-        q = pose; field = f; active = false;
+        q = pose; field = f; active = false; nRockAcc = 0;
         res = new Result { stiffnessScale = 1 };
         step++;
         if (field == null || soil == null) return false;
@@ -285,23 +323,108 @@ public class WheelSoilModel
         float c = field.cell;
         float baseH = soil.BaseHeight(cc.x, cc.z);
         res.handled = true;
-        if (cc.y - rMax > baseH + 0.25f) { spring = 0; lastKn = 0; return false; }           // well above the ground
-        float ext = rMax * 0.95f + width * 0.5f + 4f * c;
-        int ix0 = Mathf.FloorToInt((cc.x - ext) / c), iz0 = Mathf.FloorToInt((cc.z - ext) / c);
-        int nx = Mathf.CeilToInt(2 * ext / c) + 1;
-        if (!field.Fetch(patch, ix0, iz0, nx, nx)) { res.handled = false; return false; }
-        if (cc.y - rMax - Mathf.Abs(q.axis.y) * width * 0.5f > patch.maxH) { spring = 0; lastKn = 0; return false; }
         g = soil.SpecAt(cc.x, cc.z);
         res.ground = g;
         if (g == null) { res.handled = false; return false; }
+        bool rays = CastRays();
+        hasSoil = false;
+        // nothing but a rock (if the rays found one) when the wheel is well above the ground or off the soil
+        if (cc.y - rMax > baseH + 0.25f) { if (!rays) { spring = 0; lastKn = 0; return false; } return active = true; }
+        float ext = rMax * 0.95f + width * 0.5f + 4f * c;
+        int ix0 = Mathf.FloorToInt((cc.x - ext) / c), iz0 = Mathf.FloorToInt((cc.z - ext) / c);
+        int nx = Mathf.CeilToInt(2 * ext / c) + 1;
+        if (!field.Fetch(patch, ix0, iz0, nx, nx)) { if (!rays) { res.handled = false; return false; } return active = true; }
+        if (cc.y - rMax - Mathf.Abs(q.axis.y) * width * 0.5f > patch.maxH) { if (!rays) { spring = 0; lastKn = 0; return false; } return active = true; }
+        hasSoil = true;
         active = true;
         return true;
+    }
+
+    // Rays against the rocks near the wheel (main thread: Unity physics queries). One per tread element along its radius
+    // from the axle (only rows that point at a rock's bounds), and sideways from inside the tyre for its flat sides.
+    bool CastRays()
+    {
+        nSide = 0; nRayRows = 0;
+        if (rayCols == null || nRayCols == 0) return false;
+        float sign = mirror ? -1f : 1f;
+        float sideR = 0.65f * rMax, halfW = 0.5f * width;
+        for (int ci = 0; ci < nRayCols; ci++)
+        {
+            var col = rayCols[ci];
+            rayColId[ci] = 0;
+            if (col == null) continue;
+            var rock = field != null ? field.RockOf(col) : null;
+            if (rock != null && rock.stamped) continue;         // in the grid already
+            rayColId[ci] = rock != null ? rock.id : 0;
+            var bb = col.bounds;
+            bb.Expand(width + 0.02f);
+            Vector3 cen = cc;
+            for (int it = 0; it < nT; it++)
+            {
+                float cs = cosT[it], sn = sinT[it];
+                Vector3 dir = q.e1 * cs + q.e2 * sn;
+                if (!bb.IntersectRay(new Ray(cen, dir), out float dist) || dist > rMax) continue;
+                bool first = rowStamp[it] != step;
+                for (int iy = 0; iy < nY; iy++)
+                {
+                    int e = it * nY + iy;
+                    if (first) rayT[e] = float.MaxValue;
+                    float yoff = axialCentre + sign * ((iy + 0.5f) / nY - 0.5f) * width;
+                    if (col.Raycast(new Ray(q.hub + q.axis * yoff, dir), out var hit, rMax + 0.005f) && hit.distance < rayT[e])
+                    {
+                        rayT[e] = hit.distance; rayC[e] = ci;
+                        if (rowStamp[it] != step) { rowStamp[it] = step; nRayRows++; }
+                    }
+                }
+                if (first && rowStamp[it] != step) rowStamp[it] = step - 1;    // reset done, nothing hit: not a ray row
+            }
+            // the tyre's sides: from points 0.65 r out on the wheel's mid-plane, along the axle both ways
+            for (int sd = -1; sd <= 1; sd += 2)
+            for (int k = 0; k < SidePoints && nSide < sideD.Length; k++)
+            {
+                float a = k * (2 * Mathf.PI / SidePoints);
+                Vector3 o = cen + (q.e1 * Mathf.Cos(a) + q.e2 * Mathf.Sin(a)) * sideR;
+                Vector3 d = q.axis * sd;
+                if (!col.Raycast(new Ray(o, d), out var hit, halfW + 0.005f) || hit.distance >= halfW) continue;
+                sideD[nSide] = halfW - hit.distance; sideP[nSide] = hit.point; sideS[nSide] = sd; sideId[nSide] = rayColId[ci];
+                nSide++;
+            }
+        }
+        return nRayRows > 0 || nSide > 0;
+    }
+
+    // A rock met by rays that is a free Rigidbody (a loose stone that was pushed out) is shoved by the tread. Its mass is far
+    // below what the contact's stiffness is tuned for (the wheel's), so the push is a velocity change: up to the speed at
+    // which the tread closes on it (+ 0.1 m/s to clear an overlap), never more than the force over this step would give.
+    void ShoveLooseRocks()
+    {
+        for (int ci = 0; ci < nRayCols; ci++)
+        {
+            Vector3 F = rayPushF[ci];
+            if (F == Vector3.zero) continue;
+            rayPushF[ci] = Vector3.zero;
+            var col = rayCols[ci];
+            var rb = col != null ? col.attachedRigidbody : null;
+            if (rb == null || rb.isKinematic || rayPushW[ci] <= 0) continue;
+            float fm = F.magnitude;
+            Vector3 n = F / fm, p = rayPushP[ci] / rayPushW[ci];
+            Vector3 vt = q.hubVelocity + Vector3.Cross(q.angularVelocity, p - q.hub);
+            float closing = Mathf.Max(0, Vector3.Dot(vt - rb.GetPointVelocity(p), n));
+            float dv = Mathf.Min(fm * lastDt / rb.mass, closing + 0.1f);
+            rb.AddForceAtPosition(n * (dv * rb.mass / lastDt), p, ForceMode.Force);
+        }
     }
 
     /// <summary>Write the changed ground back and return the result.</summary>
     public Result End()
     {
-        if (active) field.Store(patch);
+        if (active)
+        {
+            if (hasSoil) field.Store(patch);
+            for (int i = 0; i < nRockAcc; i++) field.AddRockLoad(rockAccId[i], rockAcc[i], rockAccK[i]);
+            ShoveLooseRocks();
+        }
+        nRockAcc = 0;
         active = false;
         return res;
     }
@@ -319,7 +442,7 @@ public class WheelSoilModel
         float c = field.cell;
         int ix0 = patch.ix0, iz0 = patch.iz0, nx = patch.nx, nz = patch.nz;
         bool rigid = !g.deformable;
-        bool deform = s.deform && !rigid;
+        bool deform = s.deform && !rigid && hasSoil;
         float en = Mathf.Max(g.n, 0.3f), invN = 1f / en;
         float coh = g.cohesion * 1000f, tanPhi = g.TanPhi, Kp = g.Kp, sqrtKp = MathF.Sqrt(Kp);
         // Shear give: the ground's, but never so stiff that the explicit shear spring rings at this time step
@@ -328,6 +451,10 @@ public class WheelSoilModel
         float mu = g.rubberFriction * (spec != null ? spec.gripScale : 1f);
         float ox = ix0, oz = iz0, invC = 1f / c, cellArea = c * c;
         float[] ph = patch.h, psy = patch.sy, pmark = patch.mark, pb = patch.b;
+        int[] prid = patch.rid;
+        nRockAcc = 0; lastDt = dt;
+        for (int i = 0; i < nRayCols; i++) { rayPushF[i] = Vector3.zero; rayPushP[i] = Vector3.zero; rayPushW[i] = 0; }
+        float rockN = 0;
         float tauD = lastKt > 0 ? Mathf.Clamp(0.6f * MathF.Sqrt(q.stabilityMass * 4f / lastKt), dt, 0.03f) : 2 * dt;   // bristle damping time
         float sign = mirror ? -1f : 1f;
 
@@ -340,17 +467,24 @@ public class WheelSoilModel
             hub = q.hub + lastNormal * spring, axis = axis, e1 = q.e1, e2 = q.e2, ksT = g.Stiffness(lugWidth), ksV = g.Stiffness(width),
             en = en, invN = invN, invC = invC, ox = ox, oz = oz, rigid = rigid, nx = nx, nz = nz,
         };
-        if (lastKn <= 0 || lastScale < 0.75f || lastScale > 1.3f)
-            for (int itn = 0; itn < 3; itn++)
+        if (hasSoil && (lastKn <= 0 || lastScale < 0.75f || lastScale > 1.3f))
+        {
+            // Newton on Kc spring = N(spring), kept inside a bracket: on a hard hit (a stone's face) one Newton step can
+            // jump past the contact, and with no contact left the wheel would fall through the ground
+            float lo = -1, hi = -1;
+            for (int itn = 0; itn < 6; itn++)
             {
                 Trial(ctx, out float n0, out float k0);
-                if (n0 <= 0) break;
+                if (n0 <= 0 && itn == 0) break;
+                if (n0 > Kc * spring) lo = spring; else hi = spring;
                 float target = (n0 + k0 * spring) / (Kc + k0);
+                if (lo >= 0 && hi >= 0 && (target <= lo || target >= hi)) target = 0.5f * (lo + hi);
                 bool done = Mathf.Abs(target - spring) < 0.1f * target;
                 spring = target;
                 ctx.hub = q.hub + lastNormal * spring;
-                if (done) break;
+                if (done && n0 > 0) break;
             }
+        }
         Vector3 hub = ctx.hub;
         float ccy = cc.y + lastNormal.y * spring;
 
@@ -361,8 +495,8 @@ public class WheelSoilModel
 
         // slope of the undisturbed ground under the wheel (rise per metre along x and z)
         int last = (nz - 1) * nx;
-        float gradX = (pb[nx - 1] + pb[last + nx - 1] - pb[0] - pb[last]) / (2f * (nx - 1) * c);
-        float gradZ = (pb[last] + pb[last + nx - 1] - pb[0] - pb[nx - 1]) / (2f * (nz - 1) * c);
+        float gradX = hasSoil ? (pb[nx - 1] + pb[last + nx - 1] - pb[0] - pb[last]) / (2f * (nx - 1) * c) : 0;
+        float gradZ = hasSoil ? (pb[last] + pb[last + nx - 1] - pb[0] - pb[nx - 1]) / (2f * (nz - 1) * c) : 0;
 
         // direction the wheel is travelling over the ground, and how much the "nothing solid behind" rule applies
         Vector3 travel = Vector3.ProjectOnPlane(q.hubVelocity, lastNormal);
@@ -385,8 +519,11 @@ public class WheelSoilModel
             float cs = cosT[it], sn = sinT[it];
             Vector3 dir = new Vector3(q.e1.x * cs + q.e2.x * sn, q.e1.y * cs + q.e2.y * sn, q.e1.z * cs + q.e2.z * sn);
             float cb = -dir.y;
-            if (cb < 0.2f) continue;
-            if (!RowTouches(ctx, dir.x, dir.y, dir.z, c)) continue;
+            bool soilRow = hasSoil && cb >= 0.2f && RowTouches(ctx, dir.x, dir.y, dir.z, c);
+            bool rayRow = rowStamp[it] == step;
+            if (!soilRow && !rayRow) continue;
+            float shiftD = rayRow ? Vector3.Dot(hub - q.hub, dir) : 0;           // the series spring moved the tread
+            float cbR = Mathf.Max(0.2f, -Vector3.Dot(dir, lastNormal));         // ray contacts: share along the contact normal
             Vector3 tvec = Vector3.Cross(axis, dir);
             float rel = Mathf.DeltaAngle(thDown * Mathf.Rad2Deg, th * Mathf.Rad2Deg) * Mathf.Deg2Rad;
             for (int iy = 0; iy < nY; iy++)
@@ -400,62 +537,81 @@ public class WheelSoilModel
                 float vt = Vector3.Dot(v, tvec), va = Vector3.Dot(v, axis);
                 float slid = MathF.Sqrt(vt * vt + va * va) * dt;
 
-                float pT = 0, pV = 0, dzT = 0, aT = 0, aV = 0;
+                float pT = 0, pV = 0, dzT = 0, aT = 0, aV = 0, kEl = 0;
                 float aE = rr * dTheta * dY;
-                float levelT = 0, levelV = 0, hCell = 0; int cell = -1; bool onRock = false;
+                float levelT = 0, levelV = 0, hCell = 0; int cell = -1, rockId = 0, rayCi = -1; bool onRock = false;
                 for (int sub = 0; sub < 2; sub++)
                 {
                     float frac = sub == 0 ? ld : 1f - ld;
                     if (frac < 0.02f) continue;
                     float r = sub == 0 ? rr : rVoid[e];
-                    float px = bp.x + dir.x * r, py = bp.y + dir.y * r, pz = bp.z + dir.z * r;
-                    float fx = px * invC - 0.5f - ox, fz = pz * invC - 0.5f - oz;
-                    int i0 = (int)fx, j0 = (int)fz;
-                    if (fx < 0 || fz < 0 || i0 >= nx - 1 || j0 >= nz - 1) continue;
-                    float tx = fx - i0, tz = fz - j0;
-                    int k00 = j0 * nx + i0;
-                    float h0 = ph[k00] + (ph[k00 + 1] - ph[k00]) * tx, h1 = ph[k00 + nx] + (ph[k00 + nx + 1] - ph[k00 + nx]) * tx;
-                    float hs = h0 + (h1 - h0) * tz;
-                    int kc = (tz > 0.5f ? k00 + nx : k00) + (tx > 0.5f ? 1 : 0);
-                    cell = kc; hCell = hs;
-                    // The soil under a tread element that is in contact travels with it (no slip = same spot of ground):
-                    // its level and the pressure it has carried are remembered per element until it lifts off.
-                    bool was = (sub == 0 ? stT[e] : stV[e]) == step - 1 && !rigid;
-                    float sl, sy;
-                    if (was)
+                    float a = aE * frac, kR = sub == 0 ? kTop : kVoid;
+                    // a rock the rays found: rubber on rigid rock along the radius, at any angle (it can be a face in front)
+                    float pR = 0;
+                    if (rayRow && rayT[e] < float.MaxValue) { float pen = r - (rayT[e] - shiftD); if (pen > 0) pR = kR * pen; }
+                    float p = 0, dz = 0, ktan = 0, sl = 0, sy = 0, krr = kR / Mathf.Max(cb, 0.2f);
+                    int kc = -1; bool rock = false;
+                    float py = bp.y + dir.y * r;
+                    if (soilRow)
                     {
-                        sl = sub == 0 ? sT[e] : sV[e]; sy = sub == 0 ? syT[e] : syV[e];
-                        // a slipping element slides along the ground: on a slope the ground under it rises or falls
-                        // with it (without this a spinning wheel on a slope keeps pressing on soil it has left behind)
-                        sl += (v.x * gradX + v.z * gradZ) * dt;
-                        if (hs > sl) sl += Mathf.Min(hs - sl, slid);        // sliding onto fresh soil
-                    }
-                    else { sl = hs; sy = psy[kc]; }
-                    // an embedded stone neither gives way nor moves with the tread: an element sliding onto it meets its top
-                    bool rock = SoilField.IsRock(psy[kc]);
-                    if (rock) { onRock = true; if (sy < psy[kc]) sy = psy[kc]; if (hs > sl) sl = hs; }
-                    if (sub == 0) levelT = sl; else levelV = sl;
-                    float krr = (sub == 0 ? kTop : kVoid) / cb;
-                    float p = Press(sl, sy, py, krr, rigid, sub == 0 ? ctx.ksT : ctx.ksV, en, invN, out float dz, out float ktan);
-                    if (p <= 0) continue;
-                    // Behind a moving wheel there is only the rut it left, slumped soil and its own spoil: loose soil
-                    // with a free face. It cannot push the wheel forwards harder than its passive strength (else a
-                    // spinning wheel would climb any slope by leaning on its own spoil heap).
-                    if (rearCap > 0 && p > pPassive && !rock)
-                    {
-                        // from 20 deg behind the bottom of the wheel (full effect at 36 deg): closer in, the soil is the confined rut floor
-                        float back = Mathf.Clamp01((-(dir.x * travel.x + dir.y * travel.y + dir.z * travel.z) - 0.34f) * 4f) * rearCap;
-                        if (back > 0)
+                        float px = bp.x + dir.x * r, pz = bp.z + dir.z * r;
+                        float fx = px * invC - 0.5f - ox, fz = pz * invC - 0.5f - oz;
+                        int i0 = (int)fx, j0 = (int)fz;
+                        if (!(fx < 0 || fz < 0 || i0 >= nx - 1 || j0 >= nz - 1))
                         {
-                            float pc = p + (pPassive - p) * back;
-                            dz = Mathf.Min(sl - py, dz + (p - pc) / krr);
-                            p = pc; ktan *= 1f - back;
+                            float tx = fx - i0, tz = fz - j0;
+                            int k00 = j0 * nx + i0;
+                            float h0 = ph[k00] + (ph[k00 + 1] - ph[k00]) * tx, h1 = ph[k00 + nx] + (ph[k00 + nx + 1] - ph[k00 + nx]) * tx;
+                            float hs = h0 + (h1 - h0) * tz;
+                            kc = (tz > 0.5f ? k00 + nx : k00) + (tx > 0.5f ? 1 : 0);
+                            cell = kc; hCell = hs;
+                            // The soil under a tread element that is in contact travels with it (no slip = same spot of ground):
+                            // its level and the pressure it has carried are remembered per element until it lifts off.
+                            bool was = (sub == 0 ? stT[e] : stV[e]) == step - 1 && !rigid;
+                            if (was)
+                            {
+                                sl = sub == 0 ? sT[e] : sV[e]; sy = sub == 0 ? syT[e] : syV[e];
+                                // a slipping element slides along the ground: on a slope the ground under it rises or falls
+                                // with it (without this a spinning wheel on a slope keeps pressing on soil it has left behind)
+                                sl += (v.x * gradX + v.z * gradZ) * dt;
+                                if (hs > sl) sl += Mathf.Min(hs - sl, slid);        // sliding onto fresh soil
+                            }
+                            else { sl = hs; sy = psy[kc]; }
+                            // an embedded stone doesn't give way under the tread nor move with it: an element on it meets its top as it
+                            // is now (it may have been pressed into the soil since last step, SoilField.SettleRocks)
+                            rock = SoilField.IsRock(psy[kc]);
+                            if (rock) { onRock = true; rockId = prid[kc]; if (sy < psy[kc]) sy = psy[kc]; sl = hs; }
+                            if (sub == 0) levelT = sl; else levelV = sl;
+                            p = Press(sl, sy, py, krr, rigid, sub == 0 ? ctx.ksT : ctx.ksV, en, invN, out dz, out ktan);
+                            // Behind a moving wheel there is only the rut it left, slumped soil and its own spoil: loose soil
+                            // with a free face. It cannot push the wheel forwards harder than its passive strength (else a
+                            // spinning wheel would climb any slope by leaning on its own spoil heap).
+                            if (p > 0 && rearCap > 0 && p > pPassive && !rock)
+                            {
+                                // from 20 deg behind the bottom of the wheel (full effect at 36 deg): closer in, the soil is the confined rut floor
+                                float back = Mathf.Clamp01((-(dir.x * travel.x + dir.y * travel.y + dir.z * travel.z) - 0.34f) * 4f) * rearCap;
+                                if (back > 0)
+                                {
+                                    float pc = p + (pPassive - p) * back;
+                                    dz = Mathf.Min(sl - py, dz + (p - pc) / krr);
+                                    p = pc; ktan *= 1f - back;
+                                }
+                            }
                         }
                     }
+                    if (pR > 0 && pR >= p)
+                    {
+                        // the rock carries this part of the tread (the soil under it is left as it is)
+                        onRock = true; rayCi = rayC[e];
+                        if (rayColId[rayCi] != 0) rockId = rayColId[rayCi];
+                        Kn += kR * a * cbR; kEl += kR * a * cbR;
+                        if (sub == 0) { pT = pR; aT = a; levelT = hCell; } else { pV = pR; aV = a; levelV = hCell; }
+                        continue;
+                    }
+                    if (p <= 0 || kc < 0) continue;
                     sl -= dz;
                     if (p > sy) sy = p;
-                    float a = aE * frac;
-                    Kn += ktan * a * cb;
+                    Kn += ktan * a * cb; kEl += ktan * a * cb;
                     if (sub == 0) { pT = p; dzT = dz; aT = a; sT[e] = sl; syT[e] = sy; stT[e] = step; levelT = sl; }
                     else { pV = p; aV = a; sV[e] = sl; syV[e] = sy; stV[e] = step; levelV = sl; }
                     float sk = pb[kc] - sl;
@@ -487,7 +643,7 @@ public class WheelSoilModel
                 }
 
                 // soil against the tyre's sides (only matters once the wheel sits in a rut)
-                if (s.sideForces && !rigid && (iy == 0 || iy == nY - 1) && Ne > 0)
+                if (s.sideForces && !rigid && hasSoil && cell >= 0 && (iy == 0 || iy == nY - 1) && Ne > 0)
                 {
                     float so = sign * (iy == 0 ? -1f : 1f);
                     float r = rVoid[e];
@@ -538,6 +694,9 @@ public class WheelSoilModel
 
                 Vector3 f = new Vector3(-dir.x * Ne + tvec.x * ftx + axis.x * fty, -dir.y * Ne + tvec.y * ftx + axis.y * fty, -dir.z * Ne + tvec.z * ftx + axis.z * fty);
                 F += f; T += Vector3.Cross(arm, f);
+                if (rockId != 0) PushRock(rockId, -f, kEl);
+                if (rayCi >= 0) { float fw = f.magnitude; rayPushF[rayCi] -= f; rayPushP[rayCi] += (hub + arm) * fw; rayPushW[rayCi] += fw; }
+                if (onRock) rockN += Ne;
                 N += Ne; nSum -= dir * Ne; pSum += arm * Ne; slipSum += (tvec * vt + axis * va) * Ne;
                 area += (pT > 0 ? aT : 0) + (pV > 0 ? aV : 0); capSum += cx; voidLoad += pV * aV;
                 if (rel < thMin) thMin = rel;
@@ -549,7 +708,27 @@ public class WheelSoilModel
             }
         }
         lastKt = Kt; lastKn = Kn; lastCap = capSum;
-        if (N <= 0) { spring = 0; lastScale = 1; return; }
+        // the tyre's flat sides against a rock the rays found: a spring as stiff as the step allows, with damping
+        Vector3 Fs = Vector3.zero, Ts = Vector3.zero;
+        if (nSide > 0)
+        {
+            float kS = Kc / 6f, cS = 0.6f * MathF.Sqrt(kS * q.stabilityMass);
+            for (int i = 0; i < nSide; i++)
+            {
+                Vector3 n = -axis * sideS[i];          // away from the rock
+                Vector3 armS = sideP[i] - q.hub;
+                Vector3 vS = q.hubVelocity + Vector3.Cross(q.angularVelocity, armS);
+                float f = kS * sideD[i] - cS * Vector3.Dot(vS, n);
+                if (f <= 0) continue;
+                Fs += n * f; Ts += Vector3.Cross(armS, n * f);
+            }
+        }
+        if (N <= 0)
+        {
+            spring = 0; lastScale = 1; nRockAcc = 0;
+            if (Fs != Vector3.zero) { res.grounded = true; res.force = Fs; res.torque = Ts; res.normal = Fs.normalized; res.point = q.hub; }
+            return;
+        }
 
         // The spring carries what the contact carries: correct its deflection for next step and scale this step's
         // forces to match (in steady contact the scale is 1).
@@ -557,6 +736,10 @@ public class WheelSoilModel
         float scale = Mathf.Clamp(Kc * want / N, 1e-4f, 2f);   // a hard landing: the spring, not the rubber, sets the force
         spring = want; lastScale = scale;
         F *= scale; T *= scale; N *= scale; capSum *= scale;
+        // the tread on the rock hangs on the series spring: together they ease off as the rock gives way
+        for (int i = 0; i < nRockAcc; i++) { rockAcc[i] *= scale; rockAccK[i] = rockAccK[i] * Kc / (rockAccK[i] + Kc); }
+        for (int i = 0; i < nRayCols; i++) rayPushF[i] *= scale;
+        res.rockLoad = rockN * scale;
         res.stiffnessScale = scale;
 
         Vector3 nrm = nSum.normalized;
@@ -620,11 +803,11 @@ public class WheelSoilModel
         float crr = 0.3f * (spec != null ? spec.lossTangent : 0.1f) * halfA / (2f * rMax);
         T -= axis * (Mathf.Sign(q.spin) * Mathf.Clamp01(Mathf.Abs(q.spin) * rMax / 0.05f) * crr * N * rMax);
 
-        res.grounded = true; res.force = F; res.torque = T + Vector3.Cross(hub - q.hub, F); res.point = cp; res.normal = nrm; res.load = N;
+        res.grounded = true; res.force = F + Fs; res.torque = T + Vector3.Cross(hub - q.hub, F) + Ts; res.point = cp; res.normal = nrm; res.load = N;
         res.sinkage = sink; res.deflection = defl; res.patchLength = patchLen; res.patchWidth = patchWid;
         res.pressure = area > 0 ? N / area : 0; res.tractionLimit = capSum; res.displaced = vol; res.elements = count;
         res.traction = Vector3.Dot(F, Vector3.Cross(axis, nrm));   // along the rolling direction (sign: axis x normal)
-        if (float.IsNaN(F.x + F.y + F.z + T.x + T.y + T.z)) { Reset(); res.grounded = false; res.force = res.torque = Vector3.zero; }
+        if (float.IsNaN(F.x + F.y + F.z + T.x + T.y + T.z)) { Reset(); res.grounded = false; res.force = res.torque = Vector3.zero; nRockAcc = 0; }
         res.spring = spring;
     }
 

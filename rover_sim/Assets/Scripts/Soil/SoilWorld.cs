@@ -145,6 +145,7 @@ public class SoilWorld : MonoBehaviour
         else
             for (int i = 0; i < n; i++) if (begun[i]) wheels[i].SoilCompute(dt);
         for (int i = 0; i < n; i++) wheels[i].SoilEnd();
+        Field.SettleRocks();        // stones the wheels pushed into the soil
         SoilTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0; SoilSteps++;
     }
 

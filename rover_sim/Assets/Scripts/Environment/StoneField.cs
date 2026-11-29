@@ -16,11 +16,16 @@ using UnityEngine;
 /// Two kinds: embedded stones (most of them: a fixed collider, part buried) and loose ones (a Rigidbody that wakes
 /// when something touches it: wheels kick them, ride over them, or push them along).
 ///
-/// On soil (a <see cref="SoilWorld"/> that is on), embedded stones are stamped into the soil grid: the cells under a
-/// stone take the height of its collider and become rock, so wheels meet them through the tyre model (rubber squash,
-/// tread, a contact patch) instead of the rigid PhysX sphere. Such a stone goes on layer SoilStone, which the wheels'
-/// layer ignores; the chassis, lidar, cameras and everything else still see its collider. Loose stones, stones standing
-/// taller than <see cref="stampMaxHeight"/> and stones under 3 soil cells across keep the PhysX contact.
+/// On soil (a <see cref="SoilWorld"/> that is on), the wheels meet every stone through the tyre model (rubber squash,
+/// tread, a contact patch) instead of the rigid PhysX contact: such stones go on layer SoilStone, which the wheels' layer
+/// ignores; the chassis, lidar, cameras and everything else still see their colliders. Stones up to
+/// <see cref="stampMaxHeight"/> tall and at least 3 soil cells across are stamped into the soil grid (the cells under a stone
+/// take the height of its collider and become rock); taller ones, and the scene's <see cref="boulders"/>, are met by rays
+/// from the axle (WheelSoilModel). A wheel pushing on a stone presses it into the soil as a footing
+/// (<see cref="SoilField.SettleRocks"/>): in sand it goes in, on hardpack the crust carries it.
+/// Loose stones at rest are in the tyre model too (kinematic); a wheel pushing one sideways harder than the soil holds it
+/// frees it (<see cref="Freed"/>, leaving its dent): it becomes a Rigidbody that the tread shoves (still through the tyre
+/// model, the wheels' colliders ignore loose stones on soil), and goes back into the soil once it is at rest.
 ///
 /// A loose stone that has been touched is a Rigidbody. On soil it rests on the surface you see (terrain + relief), not on
 /// the terrain collider: that is the plain terrain, up to ~10 cm off the visible relief, so a woken stone used to pop out
@@ -59,19 +64,30 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
     public Vector3[] clearZones;
     [Tooltip("Also keep stones around the main camera (for looking around with the spectator camera).")]
     public bool aroundMainCamera = true;
-    [Tooltip("On soil, stamp embedded stones into the soil grid so wheels meet them through the tyre model (player flag --stones-physx turns it off).")]
+    [Tooltip("On soil, wheels meet the stones through the tyre model: stamped into the soil grid, or by rays (player flag --stones-physx: all PhysX).")]
     public bool stampInSoil = true;
     [Tooltip("Only stones standing up to this high above the ground are stamped (m). The soil model sees the ground as a height map under " +
              "the lower part of the tyre: a step taller than ~0.8 x the wheel radius would not be felt (mini rover wheel 65 mm).")]
     public float stampMaxHeight = 0.05f;
+    [Tooltip("On soil, wheels meet the stones that are not stamped (taller ones) and the scene's boulders through the tyre model too, by rays " +
+             "(player flag --no-rock-rays: the PhysX contact instead).")]
+    public bool rockRays = true;
+
+    [Tooltip("Boulders placed in the scene (static colliders) that wheels meet through the tyre model on soil. Empty = a sibling named Boulders...")]
+    public Transform boulders;
 
     public int Alive { get; private set; }
+    /// <summary>Embedded stones the wheels meet by the tyre's rays (too tall, or too small, to stamp).</summary>
+    public int RayRocks { get; private set; }
+    /// <summary>Loose stones pushed out of the soil by a wheel, and put back into it once they came to rest (for logs).</summary>
+    public int Freeings { get; private set; }
+    public int Recaptures { get; private set; }
     /// <summary>Embedded stones stamped into the soil grid right now.</summary>
     public int Stamped { get; private set; }
 
-    class Stone { public GameObject go; public Rigidbody rb; public Collider col; public int pool; public Vector3 home; public float d, ground; public bool stamped, onGround; public Vector3[] hull; }
+    class Stone { public GameObject go; public Rigidbody rb; public Collider col; public int pool; public Vector3 home; public float d, ground, weight, carried; public bool stamped, inField, onGround; public Vector3[] hull; }
     class Cell { public List<Stone> stones = new List<Stone>(); public bool big; public int cx, cz; }
-    struct Moved { public Vector3 p; public Quaternion r; }
+    struct Moved { public Vector3 p; public Quaternion r; public float carried; }
 
     readonly Dictionary<long, Cell> cells = new Dictionary<long, Cell>();
     readonly Dictionary<long, Dictionary<int, Moved>> moved = new Dictionary<long, Dictionary<int, Moved>>();
@@ -88,6 +104,7 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
     readonly List<Stone> pending = new List<Stone>();
     readonly Dictionary<Mesh, Vector3[]> hulls = new Dictionary<Mesh, Vector3[]>();
     readonly Dictionary<GameObject, Stone> byGo = new Dictionary<GameObject, Stone>();
+    readonly Dictionary<Collider, Stone> byCol = new Dictionary<Collider, Stone>();
     readonly HashSet<Stone> woken = new HashSet<Stone>();
     SoilWorld soilWorld;
 
@@ -97,6 +114,8 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
         var args = new List<string>(Environment.GetCommandLineArgs());
         if (args.Contains("--no-stones")) { enabled = false; return; }
         if (args.Contains("--stones-physx")) stampInSoil = false;
+        if (args.Contains("--no-rock-rays")) rockRays = false;                // taller stones and boulders: PhysX contact as before
+        if (args.Contains("--no-stone-sinking")) SoilField.RockSinking = false; // stones never pressed into the soil
         int ai = args.IndexOf("--stone-abundance");
         if (ai >= 0 && ai + 1 < args.Count && float.TryParse(args[ai + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float mul))
             foreach (var so in soils) so.rockAbundance *= mul;
@@ -118,11 +137,13 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
         stoneH = Heights(stonePrefabs); rockH = Heights(rockPrefabs);
         soilWorld = SoilWorld.Instance;
         if (soilWorld != null) { soilWorld.Rebuilt += Restamp; if (stampInSoil) soilWorld.Rocks = this; }
+        BoulderLayers(SoilOn);
         Scan(true);
     }
 
     void OnDestroy()
     {
+        if (wheelsIgnoredLoose != null && DriveWheel.WheelLayer >= 0 && LooseLayer >= 0) Physics.IgnoreLayerCollision(DriveWheel.WheelLayer, LooseLayer, wheelsIgnoredLoose.Value);
         if (groundData != null) Destroy(groundData);
         if (soilWorld == null) return;
         soilWorld.Rebuilt -= Restamp;
@@ -131,16 +152,77 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
 
     bool SoilOn => stampInSoil && soilWorld != null && soilWorld.Active;
 
-    /// <summary>Stamp or not: on soil, embedded, not too tall, at least 3 soil cells across. Needs synced transforms (bounds).</summary>
+    /// <summary>On soil every embedded stone meets the wheels through the tyre model (layer SoilStone): stamped into the grid if it
+    /// is not too tall and at least 3 soil cells across, else by the tyre's rays. Needs synced transforms (bounds).</summary>
     void Decide(Stone st, bool soil)
     {
-        bool stamp = soil && st.rb == null && st.col != null && st.d >= 3f * soilWorld.Current.cell
-                     && st.col.bounds.max.y - st.ground <= stampMaxHeight;
+        bool tyre = soil && (st.rb == null || st.rb.isKinematic) && st.col != null;     // embedded, or loose and at rest
+        bool stamp = tyre && st.d >= 3f * soilWorld.Current.cell && st.col.bounds.max.y - st.ground <= stampMaxHeight;
+        if (!rockRays) tyre = stamp;
         if (stamp != st.stamped) Stamped += stamp ? 1 : -1;
-        st.stamped = stamp;
-        int layer = stamp ? DriveWheel.StoneLayer : 0;
+        RayRocks += (tyre && !stamp ? 1 : 0) - (st.inField && !st.stamped ? 1 : 0);
+        var field = soilWorld != null ? soilWorld.Field : null;
+        if (st.inField && field != null) st.carried = Mathf.Max(st.carried, field.RemoveRock(st.col));
+        st.stamped = stamp; st.inField = tyre;
+        int layer = tyre ? DriveWheel.StoneLayer : st.rb != null ? LooseLayer : 0;
         if (layer >= 0 && st.col != null && st.col.gameObject.layer != layer) st.col.gameObject.layer = layer;
-        if (stamp) soilWorld.Field.AddRock(st.col);
+        if (tyre) field.AddRock(st.col, st.carried, st.weight, stamp, loose: st.rb != null);
+    }
+
+    // a loose stone leaves the tyre model (it was pushed out, or something else touched it): back to a PhysX body
+    void TakeOut(Stone st, bool unstamp)
+    {
+        if (!st.inField) return;
+        if (unstamp && soilWorld != null && soilWorld.Field != null) st.carried = Mathf.Max(st.carried, soilWorld.Field.RemoveRock(st.col, unstamp: true));
+        if (st.stamped) Stamped--; else RayRocks--;
+        st.stamped = st.inField = false;
+        if (LooseLayer >= 0) st.col.gameObject.layer = LooseLayer;
+    }
+
+    /// <summary>A wheel pushed a loose stone sideways harder than the soil holds it (<see cref="SoilField.SettleRocks"/>, which
+    /// has already taken it out of the grid): it becomes a Rigidbody, moving off with that push.</summary>
+    public void Freed(Collider c, Vector3 push)
+    {
+        if (c == null || !byCol.TryGetValue(c, out var st) || st.rb == null) return;
+        TakeOut(st, false);
+        Freeings++;
+        st.rb.isKinematic = false; st.rb.WakeUp();     // from here the tread's rays shove it (WheelSoilModel.ShoveLooseRocks)
+        woken.Add(st);
+    }
+
+    // On soil, loose stones moving freely meet the wheels through the tyre model too (rays, WheelSoilModel.ShoveLooseRocks):
+    // the wheels' colliders ignore them. Else the PhysX contact (and LooseStone wakes them on touch).
+    bool? wheelsIgnoredLoose;
+    void WheelsMeetLooseStones(bool on)
+    {
+        int wl = DriveWheel.WheelLayer, ll = LooseLayer;
+        if (wl < 0 || ll < 0) return;
+        if (wheelsIgnoredLoose == null) wheelsIgnoredLoose = Physics.GetIgnoreLayerCollision(wl, ll);
+        Physics.IgnoreLayerCollision(wl, ll, on);
+    }
+
+    // The scene's boulders (UrcSiteBuilder: "Boulders (from the aerial photo)") meet the wheels by the tyre's rays on soil too.
+    Collider[] boulderCols;
+    void BoulderLayers(bool soil)
+    {
+        if (boulderCols == null)
+        {
+            if (boulders == null && transform.parent != null)
+                foreach (Transform t in transform.parent) if (t.name.StartsWith("Boulders")) { boulders = t; break; }
+            boulderCols = boulders != null ? boulders.GetComponentsInChildren<Collider>(true) : new Collider[0];
+        }
+        WheelsMeetLooseStones(soil && rockRays);
+        int layer = soil && rockRays ? DriveWheel.StoneLayer : 0;
+        if (layer < 0) return;
+        foreach (var c in boulderCols) if (c != null && c.gameObject.layer != layer) c.gameObject.layer = layer;
+    }
+
+    /// <summary>A wheel pressed a stamped stone further into the soil (<see cref="SoilField.SettleRocks"/>): move it down with its cells.</summary>
+    public void Sunk(Collider c, float dz)
+    {
+        if (c == null || !byCol.TryGetValue(c, out var st)) return;
+        st.go.transform.position += Vector3.down * dz;
+        st.ground -= dz;
     }
 
     void StampPending()
@@ -159,7 +241,8 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
             foreach (var st in woken) if (st.onGround) { IgnoreTerrains(st, false); st.onGround = false; }     // back on the terrain collider
         bool soil = SoilOn;
         if (soil) Physics.SyncTransforms();
-        foreach (var c in cells.Values) foreach (var st in c.stones) if (st.rb == null) Decide(st, soil);
+        foreach (var c in cells.Values) foreach (var st in c.stones) if (st.rb == null || st.rb.isKinematic) Decide(st, soil);
+        BoulderLayers(soil);
     }
 
     void FixedUpdate()
@@ -167,8 +250,17 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
         // woken loose stones: on the visible-surface ground where it reaches, else on the terrain collider
         if (woken.Count == 0) return;
         float reach = GroundHalf - 0.3f;
+        bool soilOn = SoilOn;
         foreach (var st in woken)
         {
+            // come to rest on soil: back into the tyre model (kinematic, pressed into the soil by wheels, pushed out again)
+            // (not while a wheel is next to it: stamped back into the grid, the ground would jump up under the tyre)
+            if (soilOn && st.rb != null && !st.rb.isKinematic && st.rb.IsSleeping() && st.go.activeInHierarchy)
+            {
+                if (DriveWheel.WheelLayer < 0 || Physics.OverlapSphereNonAlloc(st.col.bounds.center, st.col.bounds.extents.magnitude + 0.05f, wheelProbe, 1 << DriveWheel.WheelLayer, QueryTriggerInteraction.Ignore) == 0)
+                    resting.Add(st);
+                continue;
+            }
             if (st.rb == null || st.rb.isKinematic || st.rb.IsSleeping() || !st.go.activeInHierarchy) continue;
             var p = st.rb.position;
             var t = TerrainAt(p.x, p.z);
@@ -191,7 +283,21 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
                 Debug.LogWarning($"[StoneField] a loose stone fell through the ground at ({p.x:F1}, {p.z:F1}); put back");
             }
         }
+        foreach (var st in resting)
+        {
+            woken.Remove(st);
+            if (st.onGround) { IgnoreTerrains(st, false); st.onGround = false; }
+            st.rb.isKinematic = true;
+            var p = st.rb.position;
+            var t = TerrainAt(p.x, p.z);
+            if (t != null) st.ground = Surface(t, p.x, p.z);
+            Decide(st, true);
+            Recaptures++;
+        }
+        resting.Clear();
     }
+    readonly List<Stone> resting = new List<Stone>();
+    readonly Collider[] wheelProbe = new Collider[1];
 
     // ---- loose stones' ground: a heightfield of the visible surface (terrain + relief) around the rover ----
     /// <summary>Layer of loose stones, and of their ground: the ground collides with loose stones only (layer matrix).</summary>
@@ -296,7 +402,9 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
     /// <summary>A loose stone was touched and is now a Rigidbody (<see cref="LooseStone"/>): on soil it leaves the terrain collider.</summary>
     public void Woke(LooseStone ls)
     {
-        if (byGo.TryGetValue(ls.gameObject, out var st)) woken.Add(st);       // FixedUpdate puts it on its ground
+        if (!byGo.TryGetValue(ls.gameObject, out var st)) return;
+        TakeOut(st, true);              // touched by something other than a wheel (chassis, another stone): out of the soil grid
+        woken.Add(st);                  // FixedUpdate puts it on its ground
     }
 
     void IgnoreTerrains(Stone st, bool ignore)
@@ -342,7 +450,7 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
                 float dm = Vector3.Distance(st.go.transform.position, st.home);
                 if (dm < 0.03f) continue;
                 moved++; sumMove += dm; maxMove = Mathf.Max(maxMove, dm);
-                if (field == null) continue;
+                if (field == null || st.inField) continue;      // in the tyre model: the grid there is the stone itself
                 st.hull ??= Hull(st.col);
                 float gap = float.MaxValue;
                 foreach (var lv in st.hull)
@@ -534,7 +642,8 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
             var pos = new Vector3(x, h0, z) + n * (height * (0.5f - sink));
 
             var st = Take((useBig ? 2 : 0) + (isLoose ? 1 : 0), set[mi], mi);
-            st.home = pos; st.d = d; st.ground = h0;
+            st.home = pos; st.d = d; st.ground = h0; st.carried = 0;
+            st.weight = rockDensity * 0.5f * d * d * height * 9.81f;
             st.go.transform.localScale = Vector3.one * d;
             if (st.rb != null)
             {
@@ -545,14 +654,21 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
             st.go.name = isLoose ? "stone (loose)" : "stone";
             st.go.SetActive(true);
             cell.stones.Add(st);
-            if (st.rb == null) pending.Add(st);
+            pending.Add(st);
             Alive++;
         }
-        // loose stones that were pushed before this patch was dropped go back to where they ended up
+        // stones that were pushed (loose ones moved, embedded ones pressed into the soil) before this patch was dropped go
+        // back to where they ended up
         if (moved.TryGetValue(key, out var was))
             foreach (var m in was)
-                if (m.Key < cell.stones.Count && cell.stones[m.Key].rb != null)
-                    cell.stones[m.Key].go.transform.SetPositionAndRotation(m.Value.p, m.Value.r);
+                if (m.Key < cell.stones.Count)
+                {
+                    var st = cell.stones[m.Key];
+                    st.go.transform.SetPositionAndRotation(m.Value.p, m.Value.r);
+                    st.carried = m.Value.carried;
+                    if (st.rb == null) st.ground -= st.home.y - m.Value.p.y;       // pressed into the soil
+                    else { var tt = TerrainAt(m.Value.p.x, m.Value.p.z); if (tt != null) st.ground = Surface(tt, m.Value.p.x, m.Value.p.z); }
+                }
         return cell.stones.Count + 1;
     }
 
@@ -582,6 +698,7 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
         }
         var st = new Stone { go = go, rb = go.GetComponent<Rigidbody>(), col = go.GetComponentInChildren<Collider>(), pool = pool };
         byGo[go] = st;
+        if (st.col != null) byCol[st.col] = st;
         if (st.rb != null)
         {
             go.GetComponent<LooseStone>().field = this;
@@ -599,16 +716,22 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
         for (int i = 0; i < cell.stones.Count; i++)
         {
             var st = cell.stones[i];
-            if (st.rb != null && (st.go.transform.position - st.home).sqrMagnitude > 0.0009f)
+            if (st.inField)
+            {
+                // a stamped stone's rock stays in the soil grid: it comes back the same
+                if (st.stamped) Stamped--; else RayRocks--;
+                st.stamped = st.inField = false;
+                if (soilWorld != null && soilWorld.Field != null) st.carried = Mathf.Max(st.carried, soilWorld.Field.RemoveRock(st.col));
+            }
+            if ((st.go.transform.position - st.home).sqrMagnitude > 1e-8f)
             {
                 // remember where a pushed stone ended up, by its place in this patch's list (rebuilt in the same order)
                 if (keep == null) keep = new Dictionary<int, Moved>();
-                keep[i] = new Moved { p = st.go.transform.position, r = st.go.transform.rotation };
+                keep[i] = new Moved { p = st.go.transform.position, r = st.go.transform.rotation, carried = st.carried };
             }
-            if (st.stamped) { Stamped--; st.stamped = false; }       // its rock stays in the soil grid: it comes back the same
             if (woken.Remove(st) && st.onGround) IgnoreTerrains(st, false);
             st.onGround = false;
-            byGo.Remove(st.go);
+            byGo.Remove(st.go); byCol.Remove(st.col);
             st.go.SetActive(false);
             pools[st.pool].Push(st.go);
             Alive--;

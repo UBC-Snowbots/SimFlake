@@ -118,6 +118,7 @@ public class DriveWheel : MonoBehaviour
         return true;
     }
     bool soilBegun;
+    readonly Collider[] rockBuf = new Collider[16];
     readonly System.Collections.Generic.List<Collider> ignoredTerrains = new System.Collections.Generic.List<Collider>();
     float integral;   // N·m, PI integral term
     Vector3 lastHub; float lastHubTime = -1; Vector3 hubVelocity;
@@ -150,7 +151,8 @@ public class DriveWheel : MonoBehaviour
         if (wl >= 0) foreach (var c in GetComponentsInChildren<Collider>(true)) c.gameObject.layer = wl;
     }
 
-    /// <summary>Layer of the wheels' colliders ("RoverWheel"), and of stones stamped into the soil ("SoilStone"): they don't collide.</summary>
+    /// <summary>Layer of the wheels' colliders ("RoverWheel"), and of rocks the tyre model meets on soil ("SoilStone": stones stamped
+    /// into the soil grid, and taller stones and boulders it meets by rays): they don't collide in PhysX.</summary>
     public static int WheelLayer => LayerMask.NameToLayer("RoverWheel");
     public static int StoneLayer => LayerMask.NameToLayer("SoilStone");
 
@@ -502,6 +504,14 @@ public class DriveWheel : MonoBehaviour
         };
         soilBegun = true;
         soilModel.gripFactor = settled ? 1f : 0.05f;   // settling at start: let the wheels find their place
+        // rocks on layer SoilStone near the tyre: the wheel's collider ignores them, the tyre model meets them (stamped ones
+        // through the soil grid, the rest by rays)
+        // (and loose stones moving freely, when StoneField has the wheels ignore them in PhysX: see StoneField.WheelsMeetLooseStones)
+        int sl = StoneLayer, ll = LayerMask.NameToLayer("LooseStone"), nr = 0;
+        int mask = (sl >= 0 ? 1 << sl : 0) | (ll >= 0 && WheelLayer >= 0 && Physics.GetIgnoreLayerCollision(WheelLayer, ll) ? 1 << ll : 0);
+        if (mask != 0)
+            nr = Physics.OverlapSphereNonAlloc(hub + pose.axis * tyreOffset, soilModel.Radius + soilModel.Width * 0.5f + 0.02f, rockBuf, mask, QueryTriggerInteraction.Ignore);
+        soilModel.SetRayRocks(rockBuf, nr);
         return soilModel.Begin(soilWorld.Field, soil, pose);
     }
 

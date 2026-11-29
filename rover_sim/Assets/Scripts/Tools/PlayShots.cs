@@ -88,6 +88,7 @@ public class PlayShots : MonoBehaviour
         float h0 = Heading();
         Vector3 p0 = body.position, last = p0, lastUp = body.up, lastFwd = body.forward;
         float vy = 0, sumA = 0, peakA = 0, sumW = 0, peakW = 0, path = 0; int n = 0;
+        long soilT0 = SoilWorld.SoilTicks, soilS0 = SoilWorld.SoilSteps;
         var wait = new WaitForFixedUpdate();
         for (float t = 0; t < seconds; t += Time.fixedDeltaTime)
         {
@@ -97,7 +98,8 @@ public class PlayShots : MonoBehaviour
             float v = (body.position.y - last.y) / dt, a = (v - vy) / dt;
             // rotation rate from how far the body's axes moved (Quaternion.Angle rounds small steps to zero)
             float w = Mathf.Sqrt(0.5f * ((body.up - lastUp).sqrMagnitude + (body.forward - lastFwd).sqrMagnitude + (Vector3.Cross(body.up, body.forward) - Vector3.Cross(lastUp, lastFwd)).sqrMagnitude)) / dt * Mathf.Rad2Deg;
-            if (n > 0) { sumA += a * a; peakA = Mathf.Max(peakA, Mathf.Abs(a)); sumW += w * w; peakW = Mathf.Max(peakW, w); }
+            if (n > 0) { sumA += a * a; sumW += w * w; peakW = Mathf.Max(peakW, w); }
+            if (n > 0 && Mathf.Abs(a) > peakA) { peakA = Mathf.Abs(a); peakInfo = JoltInfo(mc, t); }
             path += Vector3.Distance(body.position, last);
             vy = v; last = body.position; lastUp = body.up; lastFwd = body.forward; n++;
         }
@@ -106,9 +108,12 @@ public class PlayShots : MonoBehaviour
         Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture,
             "[PlayShots] from ({11:F0}, {12:F0}) heading {13:F0} to ({14:F0}, {15:F0}) heading {16:F0}. Commanded {0:F2} m/s for {1:F0} s: made {2:F2} m/s good ({3:F1} m, path {4:F1} m), vertical accel RMS {5:F2} peak {6:F1} m/s2, body rocking RMS {7:F1} peak {8:F0} deg/s, climbed {9:+0.0;-0.0} m{10}",
             speed, seconds, made / seconds, made, path, Mathf.Sqrt(sumA / Mathf.Max(n - 1, 1)), peakA, Mathf.Sqrt(sumW / Mathf.Max(n - 1, 1)), peakW,
-            body.position.y - p0.y, stones != null && stones.enabled ? $", {stones.Alive} stones alive ({stones.Stamped} stamped into the soil)" : ", no stones",
+            body.position.y - p0.y, stones != null && stones.enabled ? $", {stones.Alive} stones alive ({stones.Stamped} stamped into the soil, {stones.RayRocks} met by rays){SinkInfo()}, loose ones pushed out {stones.Freeings} times, back at rest {stones.Recaptures}" : ", no stones",
             p0.x, p0.z, h0, body.position.x, body.position.z, Heading()));
         if (stones != null && stones.enabled) Debug.Log($"[PlayShots] stones: {stones.LooseReport()}");
+        Debug.Log("[PlayShots] biggest jolt " + peakInfo);
+        if (SoilWorld.SoilSteps > soilS0)
+            Debug.Log($"[PlayShots] soil model {(SoilWorld.SoilTicks - soilT0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / (SoilWorld.SoilSteps - soilS0):F2} ms per physics step (all wheels)");
         yield return Shot("2_driving_tracks", body, new Vector3(-1.6f, 0.9f, -3.4f), new Vector3(0, 0.1f, -0.5f));
         yield return Shot("3_wheel", body, new Vector3(-1.1f, 0.25f, 0.3f), new Vector3(-0.3f, 0.1f, 0f));
         yield return Shot("3b_ground_ahead", body, new Vector3(0.9f, 0.45f, 0.6f), new Vector3(0.2f, 0f, 3.5f));
@@ -116,6 +121,38 @@ public class PlayShots : MonoBehaviour
         yield return Shot("5_above", body, new Vector3(-6f, 9f, -9f), new Vector3(0, 0, 2f));
         Debug.Log("[PlayShots] done: " + dir);
         Application.Quit(0);
+    }
+
+    string peakInfo = "";
+    static readonly Collider[] near = new Collider[16];
+
+    // where the biggest jolt happened and what each wheel was touching (soil model, or PhysX colliders next to it)
+    static string JoltInfo(MotorController mc, float t)
+    {
+        var sb = new System.Text.StringBuilder();
+        var b = mc.GetComponentsInChildren<ArticulationBody>().First(x => x.isRoot).transform.position;
+        sb.AppendFormat(System.Globalization.CultureInfo.InvariantCulture, "at {0:F2} s ({1:F1}, {2:F1}):", t, b.x, b.z);
+        foreach (var w in mc.GetComponentsInChildren<DriveWheel>())
+        {
+            var hub = w.HubWorld;
+            sb.AppendFormat(System.Globalization.CultureInfo.InvariantCulture, " | {0} soil {1:F0} N", w.name, w.Soil.grounded ? w.Soil.load : 0);
+            if (w.Soil.grounded && w.Soil.rockLoad > 0) sb.AppendFormat(System.Globalization.CultureInfo.InvariantCulture, " ({0:F0} on rock)", w.Soil.rockLoad);
+            if (w.Contact.grounded && !w.Soil.grounded) sb.AppendFormat(System.Globalization.CultureInfo.InvariantCulture, ", PhysX {0:F0} N on {1}", w.Contact.normalForce, w.Contact.ground != null ? w.Contact.ground.name : "?");
+            int n = Physics.OverlapSphereNonAlloc(hub, w.Radius + 0.05f, near, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                var c = near[i];
+                if (c is TerrainCollider || c.transform.IsChildOf(mc.transform.root)) continue;
+                sb.AppendFormat(", near {0} ({1}, {2:F2} m)", c.name, LayerMask.LayerToName(c.gameObject.layer), c.bounds.size.y);
+            }
+        }
+        return sb.ToString();
+    }
+
+    static string SinkInfo()
+    {
+        var w = SoilWorld.Instance;
+        return w != null && w.Active && w.Field.RocksSunk > 0 ? $", {w.Field.RocksSunk} pressed into the soil ({w.Field.RockSinkTotal * 1000 / w.Field.RocksSunk:F1} mm each on average)" : "";
     }
 
     /// <summary>Close-ups of the rover itself (front-left, right side, above the back), framed on its renderers' bounds, so they

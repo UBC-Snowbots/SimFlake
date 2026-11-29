@@ -271,23 +271,45 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
     12 cm, lag gravel 10 % / 15 cm, talus 20 % / 50 cm (7 per m2 + 1.6 bigger), sandstone 8 % / 40 cm. 30-60 % lie loose
     (`LooseStone`: kinematic until touched, then a Rigidbody, 2300 kg/m3); the rest are embedded (fixed, 30-65 % buried).
     No stones in the start lane and at task points (`clearZones`). Player flags: `--no-stones`, `--stone-abundance 2`,
-    `--stone-loose-scale 0` (no loose stones; 2 = twice the loose share), `--stones-physx` (don't stamp, see below).
-  - *Stamped into the soil* (on by default, `StoneField.stampInSoil`): on soil, every embedded stone up to
-    `stampMaxHeight` (5 cm standing out of the ground) and at least 3 soil cells across is stamped into the soil grid. The cells under it
-    take the height of its own collider (one ray straight down per cell, `SoilField.StampRock`: wheels meet exactly the
-    shape the lidar and cameras see), with yield pressure `SoilField.RockYield` (5 MPa: never pressed, dug, slumped or
-    covered with spoil). Soil is banked round it over 2 cm (`RockRimWidth`, at least 2 cells). So the tyre model meets it
-    (rubber, tread, patch) instead of the rigid PhysX sphere. The stone goes on layer `SoilStone`, which the wheels' layer
-    `RoverWheel` ignores (layer matrix; `DriveWheel.Awake` puts its colliders there). Chassis, lidar, cameras, the astronaut
-    and loose stones still collide with it. How it fits: `SoilField.IRockSource` (StoneField answers `Overlapping` when a tile
-    is created) + `SoilField.AddRock` for tiles that already exist when a stone appears; `SoilWorld.Rocks` keeps the source
-    across quality changes, and `StoneField.Restamp` decides again (cell size) when the grid is rebuilt. Soil Off = every stone
-    back on Default (PhysX). Not stamped: loose stones (they move), stones over 5 cm tall (the soil model only feels a step up to
-    ~0.8 x wheel radius: the elements less than ~78 deg from straight down), and stones smaller than 3 cells (5-7 cm at Low).
-    The renderer draws soil under a stamped stone at its own level, not raised: the collider is a convex hull and would poke
-    through a concave mesh. Tile creation and `SoilWorld.FixedUpdate`'s `SoilBegin` run on the main thread (only `Compute` is
-    parallel), so the raycasts are safe there.
-  - *Loose stones on the visible ground:* a touched loose stone becomes a Rigidbody. The terrain collider is the plain terrain,
+    `--stone-loose-scale 0` (no loose stones; 2 = twice the loose share), `--stones-physx` (all stones PhysX, as before any of
+    the below), `--no-rock-rays` (taller stones and boulders PhysX), `--no-stone-sinking` (stones never pressed into the soil).
+  - *Tyre model against stones* (on soil; `StoneField.stampInSoil`, `rockRays`): wheels meet every stone and boulder through the
+    tyre model (rubber, tread, patch) instead of the rigid PhysX sphere. Such colliders go on layer `SoilStone`, which the wheels'
+    layer `RoverWheel` ignores (layer matrix; `DriveWheel.Awake` puts its colliders there); chassis, lidar, cameras, the astronaut
+    and loose stones still collide with them. Soil Off = every stone and boulder back on Default (PhysX). Two ways in:
+    - *Stamped into the grid:* stones up to `stampMaxHeight` (5 cm out of the ground) and at least 3 soil cells across. The cells
+      under it take the height of its own collider (one ray straight down per cell, `SoilField.StampRock`: wheels meet exactly the
+      shape the lidar and cameras see), with yield pressure `SoilField.RockYield` (5 MPa: not pressed, dug, slumped or covered
+      with spoil by the tyre) and a rock id (`Tile.rid`). Soil is banked round it over 2 cm (`RockRimWidth`, at least 2 cells). How
+      it fits: `SoilField.IRockSource` (StoneField answers `Overlapping` when a tile is created) + `SoilField.AddRock` for tiles
+      that already exist; `SoilWorld.Rocks` keeps the source across quality changes, `StoneField.Restamp` decides again when the
+      grid is rebuilt. The renderer draws soil under a stamped stone at its own level, not raised (the collider is a convex hull
+      and would poke through a concave mesh). Tile creation and `SoilBegin` run on the main thread (only `Compute` is parallel),
+      so the raycasts are safe there. An element on a rock cell reads the rock's top as it is now (not its remembered soil level).
+    - *Rays* (`WheelSoilModel.CastRays`): taller stones, stones under 3 cells, the scene's boulders (`StoneField.boulders`, default
+      the sibling `Boulders (from the aerial photo)`) and loose stones moving freely. `DriveWheel.SoilBegin` finds the `SoilStone`
+      (+ `LooseStone`) colliders within reach of the tyre (OverlapSphere); per tread element one ray from the axle along its
+      radius (only rows pointing at a rock's bounds), at any angle, so a face in front of the wheel pushes back too (the grid only
+      feels steps up to ~0.8 x wheel radius: elements within ~78 deg of straight down); plus 2 x 8 rays along the axle for the
+      tyre's flat sides. An element takes whichever of soil and rock presses harder. Works off the soil and in the air too.
+    - *Pressed into the soil* (`SoilField.SettleRocks`, after all wheels each step): a stone the wheels push down sinks as a
+      rigid footing by Bekker's law for its footprint (`p = (kc/b + kphi) z^n`, b = its width, p = push + weight over its
+      footprint), once p passes what its soil has carried (crust, earlier pushes). The push eases off as the stone gives way
+      (tyre + series spring stiffness), so it sinks to where the two balance, not to what the peak force would need (sinking to
+      the full peak made the wheel hop). Stamped stones take their cells down and heap the displaced soil round them
+      (1 - compaction); the stone object moves down (`IRockSource.Sunk`); StoneField remembers depth and carried pressure when the
+      patch is dropped. Rig, 80 mm stone 35 mm out, chassis_2024 wheel at 57 N: wash sand 10-17 mm in (all presets), bentonite
+      3-11, gravel lag 0.4-3, hardpack 0 (its 60 kPa crust carries it).
+    - *Loose stones* at rest (kinematic) are in the tyre model too (stamped or rays) and get pressed in the same way. When a wheel
+      pushes one sideways harder than it is held (friction tan phi x (push down + weight) + passive soil pressure on its buried
+      depth), it comes free (`IRockSource.Freed`): taken out of the grid leaving its dent (`SoilField.Unstamp`: cells back to
+      what they were, minus how far it was pressed in), a Rigidbody on `LooseStone`. On soil the wheels' colliders ignore loose
+      stones too (`StoneField.WheelsMeetLooseStones` sets the layer matrix at runtime): the tread shoves it through the rays as
+      a velocity change (`WheelSoilModel.ShoveLooseRocks`: at most the tread's closing speed + 0.1 m/s, never more than the
+      force over the step: an explicit force from a contact tuned for a 0.9 kg wheel would fling a 0.1 kg stone). Once asleep
+      and no wheel is next to it, it goes back into the soil (`StoneField.FixedUpdate`, "back at rest" in the log).
+      Something else touching it (chassis, another stone) wakes it as before (`LooseStone`, it leaves the grid).
+  - *Loose stones on the visible ground:* a free loose stone is a Rigidbody. The terrain collider is the plain terrain,
     up to ~10 cm off the relief you see, so a woken stone used to pop out of the ground right under the wheel (that, not the
     rigid hit itself, was most of the 30-90 m/s2 peaks) or sink into it. On soil, loose stones (layer `LooseStone`) now rest
     on a 10 x 10 m heightfield of the visible surface (terrain + relief, 4 cm samples, `StoneField.UpdateGround`). It is on layer
@@ -296,38 +318,49 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
     colliders; outside it (kicked far, left behind) it goes back to them. Either way it is lifted onto the new ground if it
     would start under it, and one that falls > 1 m under the ground is put back (logs a warning). Ruts and stamped stones are
     not in that heightfield: a loose stone rests on the undisturbed relief (up to ~2 cm off a rut floor). Soil Off = the terrain
-    collider as before. Kicked stones sit within 1 mm of the visible surface (`PlayShots` logs `stones: ... lowest point vs soil surface`).
+    collider as before. Kicked stones sit within 1 mm of the visible surface (`PlayShots` logs `stones: ... lowest point vs soil
+    surface`, for stones not in the tyre model).
   - *Measured* (chassis_24, 1 m/s for 20 s, `PlayShots`, flats = default start `--play-shots-heading 135`, ridge =
     `--play-shots-at -301,258 --play-shots-heading 45`; vertical acceleration RMS / peak in m/s2, body rocking RMS in deg/s).
-    Peaks scatter between runs (same build, same flags): compare several runs, not one.
+    Peaks scatter between runs (same build, same flags): compare several runs, not one. The ridge run ends heading either
+    ~30 or ~52 deg (stalls on the talus toe; both happen in every configuration): compare like with like. `PlayShots` logs
+    where the biggest jolt was and what each wheel touched (`biggest jolt at ...`), and the soil model's cost per step.
     | run | flats | ridge |
     |---|---|---|
     | smooth (`--no-stones --soil-relief 0`) | 0.73 / 4.5, 4.6, 0.97 m/s | 1.06 / 5.3, 3.6, 0.87 m/s |
     | relief, no stones (`--no-stones`) | 1.01 / 6.1, 10.7, 0.95 m/s | |
     | before (all stones PhysX, loose ones popping out of the collider; 3 runs) | 1.76-2.74 / 29-86, 12 | 2.07 / 24.7, 17.6, 0.78 m/s |
-    | **now** (stamped + loose stones on the visible ground; 3 runs) | 1.21-1.50 / 10.6-11.3, 12, 0.95 m/s | 1.69 / 7-8, 17.4, 0.84 m/s |
+    | stamped + loose stones on the visible ground (3 runs) | 1.21-1.50 / 10.6-11.3, 12, 0.95 m/s | 1.69 / 7-8, 17.4, 0.84 m/s |
+    | **now** (+ rays, sinking, loose stones in the tyre model) | 1.27 / 8.7, 12, 0.95 m/s | 1.58 / 8.9, 17.0, 0.82 m/s (52 deg); 2.55 / 28.8 (30 deg path: the jolt is on soil at the talus toe, no stone near) |
     | stamped, loose stones still on the terrain collider (intermediate) | 1.56 / 28.6, 12.4 | 1.66 / 15.0, 17.1 |
     | no loose stones, stamped (`--stone-loose-scale 0`) | 1.23 / 6.8 | |
+    Wash sand, 3x stones (`--play-shots-at -622,588 --play-shots-heading 180 --stone-abundance 3`, 2 runs each, peaks are one
+    10 cm loose stone near the start): now 2.46-3.70 / 33 (one run stuck in a grass clump); `--no-stone-sinking` 3.05-3.17 / 32-34;
+    `--no-rock-rays` 2.65-2.70 / 24-28. ~10-14 stones pressed in per run (10-13 mm each), 6-11 loose ones pushed out.
+    Soil model cost 0.50 ms per physics step for 6 wheels at High (rays included; ~0.03 ms more than without the rock lookup).
     Earlier, 12 s drives: smooth -> PhysX stones = 0.7 -> 1.8 RMS, 4.5 -> 13 deg/s; straight at the T1 ridge from the
     south-west it stalls on the talus toe after ~19 m either way (0.48 -> 0.41 m/s, climbs 1.5 -> 0.7 m).
     Tried and dropped: capping the impulse of wheel-stone PhysX contacts at a tyre spring (k x depth, contact modification,
-    `Physics.ContactModifyEvent`): no better over 3 runs (peaks 11-21 vs 11), so the contact stays rigid. Also tried: moving
+    `Physics.ContactModifyEvent`): no better over 3 runs (peaks 11-21 vs 11). Also tried: moving
     stone-terrain contacts onto the relief by contact modification (shifting the separation): PhysX makes no contacts within
     the contact offset against a heightfield and does not push a stone out of a shifted deep penetration, and where the relief
-    is below the collider stones fell through. Hence the separate heightfield.
+    is below the collider stones fell through. Hence the separate heightfield. Freed loose stones first kept the PhysX contact
+    with the wheels (a 508 N single-step hit), then got a push of up to 1 m/s when freed (the wheel on it dropped: 15 m/s2):
+    both gone.
   - *Wheel rig* (`WheelRig ... -stone 0.1 [-stone-height 0.04] [-stone-shape sphere|box] [-speeds 0.3,1] [-wheel-mass 0.9]
-    [-stone-trace x.csv]`, one stamped stone 1 m ahead; the wheel is held at constant forward speed, free up and down):
-    at 0.3 m/s the hub rises exactly the stone's height + the sinkage it had, no hop, peak force 2.5-3.5 x load. At 0.6 m/s it
-    hops 1-2 cm above the stone, at 1 m/s about the stone's height again (peak force 6-10 x load, mostly the landing).
-    That is the geometry: held at speed, a rigid wheel meeting a 4 cm step at 67 deg would leave at 2.4 m/s and fly ~28 cm.
-    High and Ultra agree within ~5 % (they didn't with a rim 2 cells wide: Ultra's was half as wide and threw harder).
+    [-stone-mode ray] [-stone-fixed] [-stone-trace x.csv]`, one stone 1 m ahead, stamped or met by rays, pressed into the soil
+    unless `-stone-fixed`; the wheel is held at constant forward speed, free up and down; it logs how far the stone was pressed in).
+    Fixed stone: at 0.3 m/s the hub rises the stone's height + the sinkage it had, no hop, peak force 2.5-3.5 x load; at 1 m/s
+    it flies (sand: hub 106 mm up for a 35 mm stone, airborne 260 ms). That is the geometry: held at speed, a rigid wheel meeting
+    a 4 cm step at 67 deg would leave at 2.4 m/s and fly ~28 cm. Pressed into sand: 34 mm, 75 ms, peak 4.5 x load instead of 6.3.
+    Rays and stamping agree within ~10 % on the same stone; on a 90 mm stone (too tall to stamp) rays give 2.4 x load peak and
+    5 ms airborne vs the grid's 4.2 x and 45 ms. Low, High and Ultra agree (10-17 mm pressed in, hub rise 28-41 mm).
     Use `-wheel-mass` = the real wheel (0.9 for chassis_2024): the rig's default 0.3 kg makes chassis_2024 bounce ~1 cm on flat sand.
-  - *Limits:* loose stones (30-60 % of them; wheels mostly roll over them, ~1 per 20 m gets kicked), stones over 5 cm tall and
-    the boulders meet the wheels with the rigid PhysX sphere: a hit is a short jolt (peaks ~10 m/s2 on the flats; the IMU
-    sees spikes a real tyre would soften; trust the RMS, not the peaks). Rills and vehicle ruts are not modelled as channels
+  - *Limits:* stones are rigid footings: they sink straight down (no tilting, no rolling under the wheel while in the soil), a
+    stone met by rays leaves no imprint round it, and a freed one leaves its dent but the soil it pushes along is not moved.
+    The tyre's flat sides against a rock are a spring without friction. Rills and vehicle ruts are not modelled as channels
     (they'd need a direction field in the relief shader): clay slopes only get high roughness. Shrubs and boulders stand on
-    the plain terrain, so they can sit a few cm off the displaced surface. Next step if the remaining jolts matter: the tyre
-    model against PhysX rocks (rays, see Soil model ideas).
+    the plain terrain, so they can sit a few cm off the displaced surface. Shrubs (and grass clumps with colliders) are still PhysX.
 - **Made up:** the task layout (URC publishes targets at the competition), following the rules (which rule each item is for:
   `claude/urc-rules.md`): C2 + start gate on the real URC staging area (vehicle tracks in the photo), mission start on flat
   ground, static astronaut figure, rock pick hammer (Rigidbody), drone pad, T1 on a clay ridge 420 m away (+16 m; 26-30 deg from most sides, 22 deg straight in from the
@@ -567,7 +600,7 @@ Scenes with soil: `Scenes/SoilYard` and BadlandsTraversal's centre terrain.
   - Wheel test rig (no PhysX, seconds): `-executeMethod SimFlake.EditorTools.WheelRig.RunFromCommandLine [-wheel MiniRoverWheel]
     [-ground Utah_LooseSand,...] [-load 13] [-slope 20] [-summary 1] [-variants "smooth:lugs=0,tall:lugs=2,soft:shore=20,wide:width=1.5"]
     [-out x.csv]`: drawbar pull, torque, sinkage, efficiency vs slip for a wheel and changed copies of it. `-stone <d>`: roll over
-    one stamped stone instead (see the URC site's stones).
+    one stone instead, stamped or by rays (see the URC site's stones).
   - Bench: `tools/drive_bench.sh -- --drive-test-grounds none --soils LooseSand,Hardpack [--soil-quality high]
     [--soil-relief 0] [--soil-stability 1] [--no-ruts]` runs the same tests on a soil terrain (slopes in the heightmap).
   - `Scenes/SoilYard` (`SimFlake > World Generation > Build Soil Yard`): five 12 m lanes (sand, hardpack, bentonite, gravel,
@@ -587,11 +620,11 @@ Scenes with soil: `Scenes/SoilYard` and BadlandsTraversal's centre terrain.
   `turnSlipFactor` now depends on the ground (mini: 2.2-2.3 sand, 1.75 hardpack, 1.3 slickrock; chassis_2024 1.4-1.7):
   left at the old values, which match sand. In loose sand the mini rover sinks to within ~1 cm of its bogies' clearance.
 - **Known rough edges:** chassis_2024 on soil is less tested than the mini (on slickrock some wheels read unloaded ~13 % of
-  steps at 1 m/s; its STL has no tread). Embedded stones up to 5 cm tall are stamped into the grid (tyre model; see the URC
-  site's stones); loose stones, taller rocks, boulders and other colliders still use the PhysX sphere, so no tyre squash or tread
-  there. The belly and rocks collide with the undeformed terrain. Only wheels deform soil. Wet soil is not modelled. Ruts
+  steps at 1 m/s; its STL has no tread). On soil, stones and boulders on layer `SoilStone` meet the tyre model (stamped into the
+  grid or by rays, pressed into the soil; see the URC site's stones); other colliders (shrubs, props, ramps) still use the PhysX
+  sphere, so no tyre squash or tread there. The belly and rocks collide with the undeformed terrain. Only wheels deform soil. Wet soil is not modelled. Ruts
   are not saved between runs, and only the window around the rover is drawn (the rest is kept in memory, up to 6000 tiles).
-- **Ideas not done:** the same contact model against rocks (rays instead of the height grid); PI speed loops (the shear
+- **Ideas not done:** rays against any collider (props, shrubs; only `SoilStone` rocks now); PI speed loops (the shear
   give should now allow it: test `--integral-time`); `ArticulationBody.velocity` bias; saving ruts; a tyre mesh that
   visibly squashes; calibrating soils and `turnSlipFactor` against the real rover (drawbar pull with a luggage scale,
   sinkage with a ruler, odometry vs GPS over 10 m are enough to pin the main numbers).
@@ -611,6 +644,12 @@ Read in this order: `WheelSoilModel.cs` (class comment, then `Compute`), `SoilFi
   traction vs weight along the slope showed the contact normal was tilted uphill. When a wheel hangs in the air, print hub
   height and the bogie joint angle, and compare with `--soil-quality off` (PhysX).
 - **Mistakes already made, don't repeat:**
+  - Element soil memory on rock cells: an element kept the stone's old height after the stone was pressed in, so the wheel
+    pushed on a phantom and the stone sank again and again. Rock cells are always read as they are now.
+  - The series-spring solve (Newton, `Trial`) could jump past a hard contact (a stone's face): no contact left, the wheel fell
+    through the ground. It is bracketed now. (It also made chassis_2024's rig sinkage too deep: 17 -> 14 mm sand, 23 -> 9 bentonite,
+    now near Bekker's 15 and 8.5.)
+  - Sinking a stone to what the full push needs (ignoring that the push eases as it gives way) made it sink 3x too far and the wheel hop.
   - Softening the rubber for stability let lug voids touch rock. Fix: physical rubber + one series spring per wheel.
   - Stamping each cell to its lowest element made coarse presets sink more. Fix: stamp the wheel's round profile at the cell centre.
   - Storing an element's soil level as a fixed world height: on slopes a slipping wheel pushed on soil it had left. Fix: advect by the ground slope.
