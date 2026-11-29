@@ -400,6 +400,31 @@ public class SoilField
         }
     }
 
+    /// <summary>Current surface height at a point (bilinear) without creating tiles: where there is no tile yet, the undisturbed
+    /// base + relief (what a new tile would get, minus stamped stones). NaN off the soil. For tests and tools.</summary>
+    public float PeekHeight(float x, float z)
+    {
+        float fx = x / cell - 0.5f, fz = z / cell - 0.5f;
+        int ix = Mathf.FloorToInt(fx), iz = Mathf.FloorToInt(fz);
+        float tx = fx - ix, tz = fz - iz;
+        float a = PeekCell(ix, iz), b = PeekCell(ix + 1, iz), c = PeekCell(ix, iz + 1), d = PeekCell(ix + 1, iz + 1);
+        return (a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz;
+    }
+
+    float PeekCell(int ix, int iz)
+    {
+        if (tiles.TryGetValue(Key(ix >> TileShift, iz >> TileShift), out var t) && t.d != null)
+        {
+            int k = (iz & TileMask) * TileSize + (ix & TileMask);
+            return t.b[k] + t.d[k];
+        }
+        float x = (ix + 0.5f) * cell, z = (iz + 0.5f) * cell;
+        var soil = findBase(x, z);
+        if (soil == null) return float.NaN;
+        soil.Roughness(x, z, out float rf, out float rc);
+        return soil.BaseHeight(x, z) + SoilNoise.Relief(x, z, rf, rc);
+    }
+
     /// <summary>Current surface height at a point (bilinear), or NaN where there is no soil. For cameras/tools, not the hot path.</summary>
     public float Height(float x, float z, Patch scratch)
     {

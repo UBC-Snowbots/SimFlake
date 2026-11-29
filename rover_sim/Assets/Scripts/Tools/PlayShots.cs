@@ -108,6 +108,7 @@ public class PlayShots : MonoBehaviour
             speed, seconds, made / seconds, made, path, Mathf.Sqrt(sumA / Mathf.Max(n - 1, 1)), peakA, Mathf.Sqrt(sumW / Mathf.Max(n - 1, 1)), peakW,
             body.position.y - p0.y, stones != null && stones.enabled ? $", {stones.Alive} stones alive ({stones.Stamped} stamped into the soil)" : ", no stones",
             p0.x, p0.z, h0, body.position.x, body.position.z, Heading()));
+        if (stones != null && stones.enabled) Debug.Log($"[PlayShots] stones: {stones.LooseReport()}");
         yield return Shot("2_driving_tracks", body, new Vector3(-1.6f, 0.9f, -3.4f), new Vector3(0, 0.1f, -0.5f));
         yield return Shot("3_wheel", body, new Vector3(-1.1f, 0.25f, 0.3f), new Vector3(-0.3f, 0.1f, 0f));
         yield return Shot("3b_ground_ahead", body, new Vector3(0.9f, 0.45f, 0.6f), new Vector3(0.2f, 0f, 3.5f));

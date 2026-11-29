@@ -21,6 +21,13 @@ using UnityEngine;
 /// tread, a contact patch) instead of the rigid PhysX sphere. Such a stone goes on layer SoilStone, which the wheels'
 /// layer ignores; the chassis, lidar, cameras and everything else still see its collider. Loose stones, stones standing
 /// taller than <see cref="stampMaxHeight"/> and stones under 3 soil cells across keep the PhysX contact.
+///
+/// A loose stone that has been touched is a Rigidbody. On soil it rests on the surface you see (terrain + relief), not on
+/// the terrain collider: that is the plain terrain, up to ~10 cm off the visible relief, so a woken stone used to pop out
+/// of the ground (under a wheel: a 30 m/s2 jolt on the rover) or sink into it. Its ground is a 10 x 10 m heightfield of
+/// the visible surface around the rover (<see cref="UpdateGround"/>, layer StoneGround, which only loose stones (layer
+/// LooseStone) collide with), computed on a worker thread and moved along as the rover drives. A woken stone inside it
+/// ignores the terrain collider; outside it (rare: kicked far, or left behind) it falls back to the terrain collider.
 /// </summary>
 public class StoneField : MonoBehaviour, SoilField.IRockSource
 {
@@ -62,7 +69,7 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
     /// <summary>Embedded stones stamped into the soil grid right now.</summary>
     public int Stamped { get; private set; }
 
-    class Stone { public GameObject go; public Rigidbody rb; public Collider col; public int pool; public Vector3 home; public float d, ground; public bool stamped; }
+    class Stone { public GameObject go; public Rigidbody rb; public Collider col; public int pool; public Vector3 home; public float d, ground; public bool stamped, onGround; public Vector3[] hull; }
     class Cell { public List<Stone> stones = new List<Stone>(); public bool big; public int cx, cz; }
     struct Moved { public Vector3 p; public Quaternion r; }
 
@@ -79,6 +86,9 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
     float nextScan;
     const float SmallCell = 3f, BigCell = 10f;
     readonly List<Stone> pending = new List<Stone>();
+    readonly Dictionary<Mesh, Vector3[]> hulls = new Dictionary<Mesh, Vector3[]>();
+    readonly Dictionary<GameObject, Stone> byGo = new Dictionary<GameObject, Stone>();
+    readonly HashSet<Stone> woken = new HashSet<Stone>();
     SoilWorld soilWorld;
 
     void Start()
@@ -107,12 +117,13 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
         }
         stoneH = Heights(stonePrefabs); rockH = Heights(rockPrefabs);
         soilWorld = SoilWorld.Instance;
-        if (soilWorld != null && stampInSoil) { soilWorld.Rocks = this; soilWorld.Rebuilt += Restamp; }
+        if (soilWorld != null) { soilWorld.Rebuilt += Restamp; if (stampInSoil) soilWorld.Rocks = this; }
         Scan(true);
     }
 
     void OnDestroy()
     {
+        if (groundData != null) Destroy(groundData);
         if (soilWorld == null) return;
         soilWorld.Rebuilt -= Restamp;
         if (soilWorld.Rocks == (SoilField.IRockSource)this) soilWorld.Rocks = null;
@@ -144,9 +155,209 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
     // soil quality changed (or soil switched off): the grid is new, cell sizes may differ
     void Restamp()
     {
+        if (soilWorld == null || !soilWorld.Active)
+            foreach (var st in woken) if (st.onGround) { IgnoreTerrains(st, false); st.onGround = false; }     // back on the terrain collider
         bool soil = SoilOn;
         if (soil) Physics.SyncTransforms();
         foreach (var c in cells.Values) foreach (var st in c.stones) if (st.rb == null) Decide(st, soil);
+    }
+
+    void FixedUpdate()
+    {
+        // woken loose stones: on the visible-surface ground where it reaches, else on the terrain collider
+        if (woken.Count == 0) return;
+        float reach = GroundHalf - 0.3f;
+        foreach (var st in woken)
+        {
+            if (st.rb == null || st.rb.isKinematic || st.rb.IsSleeping() || !st.go.activeInHierarchy) continue;
+            var p = st.rb.position;
+            var t = TerrainAt(p.x, p.z);
+            if (t == null) continue;
+            bool inside = groundReady && Mathf.Abs(p.x - groundCentre.x) < reach && Mathf.Abs(p.z - groundCentre.y) < reach;
+            float below = st.col.bounds.min.y;
+            if (inside != st.onGround)
+            {
+                IgnoreTerrains(st, inside);
+                st.onGround = inside;
+                // the two grounds differ by the relief: a stone that would start under its new ground is lifted onto it
+                float g = inside ? Surface(t, p.x, p.z) : t.BaseHeight(p.x, p.z);
+                if (below < g) st.rb.position = p + Vector3.up * (g - below + 0.001f);
+            }
+            else if (below < Surface(t, p.x, p.z) - Mathf.Max(1f, st.d))
+            {
+                // fell through its ground somehow: put it back on top
+                st.rb.position = p + Vector3.up * (Surface(t, p.x, p.z) - below + 0.01f);
+                st.rb.velocity = Vector3.zero; st.rb.angularVelocity = Vector3.zero;
+                Debug.LogWarning($"[StoneField] a loose stone fell through the ground at ({p.x:F1}, {p.z:F1}); put back");
+            }
+        }
+    }
+
+    // ---- loose stones' ground: a heightfield of the visible surface (terrain + relief) around the rover ----
+    /// <summary>Layer of loose stones, and of their ground: the ground collides with loose stones only (layer matrix).</summary>
+    public static int LooseLayer => LayerMask.NameToLayer("LooseStone");
+    public static int GroundLayer => LayerMask.NameToLayer("StoneGround");
+    const int GroundRes = 257;
+    const float GroundStep = 0.04f;
+    static float GroundHalf => (GroundRes - 1) * GroundStep * 0.5f;
+    GameObject groundGo;
+    TerrainData groundData;
+    Vector2 groundCentre, jobCentre;
+    bool groundReady;
+    System.Threading.Tasks.Task<float[]> groundJob;
+
+    void UpdateGround()
+    {
+        bool on = soilWorld != null && soilWorld.Active && GroundLayer >= 0 && LooseLayer >= 0;
+        if (!on)
+        {
+            if (groundGo != null && groundGo.activeSelf) groundGo.SetActive(false);
+            groundReady = false;
+            return;
+        }
+        if (groundJob != null)
+        {
+            if (!groundJob.IsCompleted) return;
+            if (groundJob.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) ApplyGround(groundJob.Result);
+            groundJob = null;
+        }
+        Vector3 f;
+        MotorController r = null;
+        foreach (var m in rovers) if (m != null && m.isActiveAndEnabled) { r = m; break; }
+        if (r != null) f = RoverPosition(r);
+        else if (Camera.main != null) f = Camera.main.transform.position;
+        else return;
+        if (groundReady && Mathf.Abs(f.x - groundCentre.x) < 2.5f && Mathf.Abs(f.z - groundCentre.y) < 2.5f) return;
+        // new centre on the sample grid, so the surface doesn't shift by a fraction of a sample when it moves
+        jobCentre = new Vector2(Mathf.Round(f.x / GroundStep) * GroundStep, Mathf.Round(f.z / GroundStep) * GroundStep);
+        var ts = terrains;
+        float x0 = jobCentre.x - GroundHalf, z0 = jobCentre.y - GroundHalf;
+        // a terrain reads its arrays on first use, through the Unity API: do that here, on the main thread
+        foreach (var t in ts)
+        {
+            if (t == null || t.Terrain == null) continue;
+            Vector3 tp = t.transform.position, sz = t.Terrain.terrainData.size;
+            if (tp.x <= x0 + 2 * GroundHalf && tp.x + sz.x >= x0 && tp.z <= z0 + 2 * GroundHalf && tp.z + sz.z >= z0) t.Init();
+        }
+        // BaseHeight / Roughness / SoilNoise only read arrays built at start: safe on a worker thread
+        groundJob = System.Threading.Tasks.Task.Run(() =>
+        {
+            var h = new float[GroundRes * GroundRes];
+            SoilTerrain last = null;
+            for (int j = 0; j < GroundRes; j++)
+            for (int i = 0; i < GroundRes; i++)
+            {
+                float x = x0 + i * GroundStep, z = z0 + j * GroundStep;
+                if (last == null || !last.Contains(x, z)) { last = null; foreach (var t in ts) if (t != null && t.Contains(x, z)) { last = t; break; } }
+                if (last == null) { h[j * GroundRes + i] = float.NaN; continue; }
+                last.Roughness(x, z, out float rf, out float rc);
+                h[j * GroundRes + i] = last.BaseHeight(x, z) + SoilNoise.Relief(x, z, rf, rc);
+            }
+            return h;
+        });
+    }
+
+    void ApplyGround(float[] h)
+    {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        float lo = float.MaxValue, hi = float.MinValue;
+        foreach (float v in h) if (!float.IsNaN(v)) { lo = Mathf.Min(lo, v); hi = Mathf.Max(hi, v); }
+        if (lo > hi) return;        // nowhere on soil
+        if (groundGo == null)
+        {
+            groundGo = new GameObject("Stone ground (visible surface for loose stones)") { layer = GroundLayer };
+            groundGo.transform.SetParent(transform, false);
+            groundData = new TerrainData { heightmapResolution = GroundRes };
+            var tc = groundGo.AddComponent<TerrainCollider>();
+            tc.terrainData = groundData;
+            var src = terrains.Length > 0 && terrains[0] != null && terrains[0].Collider != null ? terrains[0].Collider.sharedMaterial : null;
+            tc.sharedMaterial = src;
+        }
+        float y0 = lo - 0.5f, range = hi - lo + 1f;
+        groundData.size = new Vector3((GroundRes - 1) * GroundStep, range, (GroundRes - 1) * GroundStep);
+        var a = new float[GroundRes, GroundRes];
+        for (int j = 0; j < GroundRes; j++)
+        for (int i = 0; i < GroundRes; i++)
+        {
+            float v = h[j * GroundRes + i];
+            a[j, i] = float.IsNaN(v) ? 0f : (v - y0) / range;       // off the soil: far below, never touched
+        }
+        groundData.SetHeights(0, 0, a);
+        groundGo.transform.SetPositionAndRotation(new Vector3(jobCentre.x - GroundHalf, y0, jobCentre.y - GroundHalf), Quaternion.identity);
+        if (!groundGo.activeSelf) groundGo.SetActive(true);
+        groundCentre = jobCentre;
+        if (!groundReady && groundApplies == 0)
+            Debug.Log($"[StoneField] loose stones' ground ready: {2 * GroundHalf:F1} m square at {GroundStep * 100:F0} cm, applied in {(System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} ms");
+        groundApplies++;
+        groundReady = true;
+    }
+    int groundApplies;
+
+    /// <summary>A loose stone was touched and is now a Rigidbody (<see cref="LooseStone"/>): on soil it leaves the terrain collider.</summary>
+    public void Woke(LooseStone ls)
+    {
+        if (byGo.TryGetValue(ls.gameObject, out var st)) woken.Add(st);       // FixedUpdate puts it on its ground
+    }
+
+    void IgnoreTerrains(Stone st, bool ignore)
+    {
+        if (st.col == null) return;
+        foreach (var t in terrains) if (t != null && t.Collider != null) Physics.IgnoreCollision(st.col, t.Collider, ignore);
+    }
+
+    // the stone's shape as points (collider mesh vertices, at most ~48), local to the collider; for LooseReport
+    Vector3[] Hull(Collider col)
+    {
+        Mesh mesh = col is MeshCollider mc ? mc.sharedMesh : null;
+        if (mesh != null && hulls.TryGetValue(mesh, out var cached)) return cached;
+        var pts = new List<Vector3>();
+        if (mesh != null && mesh.isReadable)
+        {
+            var seen = new HashSet<Vector3>();
+            foreach (var v in mesh.vertices) if (seen.Add(v)) pts.Add(v);
+            if (pts.Count > 48) { var thin = new List<Vector3>(); int step = Mathf.CeilToInt(pts.Count / 48f); for (int i = 0; i < pts.Count; i += step) thin.Add(pts[i]); pts = thin; }
+        }
+        if (pts.Count < 4)
+        {
+            Bounds b = mesh != null ? mesh.bounds : new Bounds(Vector3.zero, Vector3.one);
+            pts.Clear();
+            for (int i = 0; i < 8; i++) pts.Add(b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1)));
+        }
+        var arr = pts.ToArray();
+        if (mesh != null) hulls[mesh] = arr;
+        return arr;
+    }
+
+    /// <summary>For tests: loose stones that were moved, how far, and how their lowest point sits against the soil surface
+    /// (negative = sunk into it). On soil it should be a few mm at most.</summary>
+    public string LooseReport()
+    {
+        var field = soilWorld != null && soilWorld.Active ? soilWorld.Field : null;
+        int moved = 0, awakeCount = 0; float maxMove = 0, sumMove = 0, minGap = float.MaxValue, maxGap = float.MinValue, sumGap = 0; int gaps = 0;
+        foreach (var c in cells.Values)
+            foreach (var st in c.stones)
+            {
+                if (st.rb == null) continue;
+                if (!st.rb.isKinematic && !st.rb.IsSleeping()) awakeCount++;
+                float dm = Vector3.Distance(st.go.transform.position, st.home);
+                if (dm < 0.03f) continue;
+                moved++; sumMove += dm; maxMove = Mathf.Max(maxMove, dm);
+                if (field == null) continue;
+                st.hull ??= Hull(st.col);
+                float gap = float.MaxValue;
+                foreach (var lv in st.hull)
+                {
+                    var wp = st.col.transform.TransformPoint(lv);
+                    float h = field.PeekHeight(wp.x, wp.z);
+                    if (!float.IsNaN(h)) gap = Mathf.Min(gap, wp.y - h);
+                }
+                if (gap == float.MaxValue) continue;
+                minGap = Mathf.Min(minGap, gap); maxGap = Mathf.Max(maxGap, gap); sumGap += gap; gaps++;
+            }
+        if (moved == 0) return "no loose stone moved";
+        return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+            "{0} loose stones moved (mean {1:F2} m, max {2:F2} m), {3} awake; lowest point vs soil surface: mean {4:F1} mm, from {5:F1} to {6:F1} mm",
+            moved, sumMove / moved, maxMove, awakeCount, gaps > 0 ? sumGap / gaps * 1000 : 0, gaps > 0 ? minGap * 1000 : 0, gaps > 0 ? maxGap * 1000 : 0);
     }
 
     /// <summary>Stamped stones whose collider bounds overlap the rectangle (asked by the soil grid for each new tile).</summary>
@@ -199,6 +410,7 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
 
     void Update()
     {
+        UpdateGround();
         if (Time.time < nextScan) return;
         nextScan = Time.time + 0.2f;
         Scan(false);
@@ -368,7 +580,15 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
                 go.AddComponent<LooseStone>();
             }
         }
-        return new Stone { go = go, rb = go.GetComponent<Rigidbody>(), col = go.GetComponentInChildren<Collider>(), pool = pool };
+        var st = new Stone { go = go, rb = go.GetComponent<Rigidbody>(), col = go.GetComponentInChildren<Collider>(), pool = pool };
+        byGo[go] = st;
+        if (st.rb != null)
+        {
+            go.GetComponent<LooseStone>().field = this;
+            if (LooseLayer >= 0) st.col.gameObject.layer = LooseLayer;
+            st.rb.maxDepenetrationVelocity = 0.5f;   // a stone that starts a little sunk comes out gently, not flung
+        }
+        return st;
     }
 
     void Release(long key)
@@ -386,6 +606,9 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
                 keep[i] = new Moved { p = st.go.transform.position, r = st.go.transform.rotation };
             }
             if (st.stamped) { Stamped--; st.stamped = false; }       // its rock stays in the soil grid: it comes back the same
+            if (woken.Remove(st) && st.onGround) IgnoreTerrains(st, false);
+            st.onGround = false;
+            byGo.Remove(st.go);
             st.go.SetActive(false);
             pools[st.pool].Push(st.go);
             Alive--;

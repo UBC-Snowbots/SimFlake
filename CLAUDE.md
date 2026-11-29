@@ -287,19 +287,34 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
     The renderer draws soil under a stamped stone at its own level, not raised: the collider is a convex hull and would poke
     through a concave mesh. Tile creation and `SoilWorld.FixedUpdate`'s `SoilBegin` run on the main thread (only `Compute` is
     parallel), so the raycasts are safe there.
+  - *Loose stones on the visible ground:* a touched loose stone becomes a Rigidbody. The terrain collider is the plain terrain,
+    up to ~10 cm off the relief you see, so a woken stone used to pop out of the ground right under the wheel (that, not the
+    rigid hit itself, was most of the 30-90 m/s2 peaks) or sink into it. On soil, loose stones (layer `LooseStone`) now rest
+    on a 10 x 10 m heightfield of the visible surface (terrain + relief, 4 cm samples, `StoneField.UpdateGround`). It is on layer
+    `StoneGround`, which collides with loose stones only (layer matrix), is computed on a worker thread, and is moved when the
+    rover is 2.5 m from its centre (applying it costs ~7 ms on the main thread). A woken stone inside it ignores the terrain
+    colliders; outside it (kicked far, left behind) it goes back to them. Either way it is lifted onto the new ground if it
+    would start under it, and one that falls > 1 m under the ground is put back (logs a warning). Ruts and stamped stones are
+    not in that heightfield: a loose stone rests on the undisturbed relief (up to ~2 cm off a rut floor). Soil Off = the terrain
+    collider as before. Kicked stones sit within 1 mm of the visible surface (`PlayShots` logs `stones: ... lowest point vs soil surface`).
   - *Measured* (chassis_24, 1 m/s for 20 s, `PlayShots`, flats = default start `--play-shots-heading 135`, ridge =
-    `--play-shots-at -301,258 --play-shots-heading 45`; vertical acceleration RMS / peak in m/s2, body rocking RMS in deg/s):
+    `--play-shots-at -301,258 --play-shots-heading 45`; vertical acceleration RMS / peak in m/s2, body rocking RMS in deg/s).
+    Peaks scatter between runs (same build, same flags): compare several runs, not one.
     | run | flats | ridge |
     |---|---|---|
     | smooth (`--no-stones --soil-relief 0`) | 0.73 / 4.5, 4.6, 0.97 m/s | 1.06 / 5.3, 3.6, 0.87 m/s |
     | relief, no stones (`--no-stones`) | 1.01 / 6.1, 10.7, 0.95 m/s | |
-    | PhysX stones (`--stones-physx`) | 1.96 / 36.6, 12.0, 0.94 m/s | 2.07 / 24.7, 17.6, 0.78 m/s |
-    | stamped (default; ~half the stones near the rover are loose) | 1.56 / 28.6, 12.4, 0.95 m/s | 1.66 / 15.0, 17.1, 0.79 m/s |
-    | no loose stones, PhysX (`--stone-loose-scale 0 --stones-physx`) | 1.69 / 28.9 | |
+    | before (all stones PhysX, loose ones popping out of the collider; 3 runs) | 1.76-2.74 / 29-86, 12 | 2.07 / 24.7, 17.6, 0.78 m/s |
+    | **now** (stamped + loose stones on the visible ground; 3 runs) | 1.21-1.50 / 10.6-11.3, 12, 0.95 m/s | 1.69 / 7-8, 17.4, 0.84 m/s |
+    | stamped, loose stones still on the terrain collider (intermediate) | 1.56 / 28.6, 12.4 | 1.66 / 15.0, 17.1 |
     | no loose stones, stamped (`--stone-loose-scale 0`) | 1.23 / 6.8 | |
-    So stamped stones ride like relief (peaks ~7 m/s2); the jolts left by default come from **loose stones**.
     Earlier, 12 s drives: smooth -> PhysX stones = 0.7 -> 1.8 RMS, 4.5 -> 13 deg/s; straight at the T1 ridge from the
     south-west it stalls on the talus toe after ~19 m either way (0.48 -> 0.41 m/s, climbs 1.5 -> 0.7 m).
+    Tried and dropped: capping the impulse of wheel-stone PhysX contacts at a tyre spring (k x depth, contact modification,
+    `Physics.ContactModifyEvent`): no better over 3 runs (peaks 11-21 vs 11), so the contact stays rigid. Also tried: moving
+    stone-terrain contacts onto the relief by contact modification (shifting the separation): PhysX makes no contacts within
+    the contact offset against a heightfield and does not push a stone out of a shifted deep penetration, and where the relief
+    is below the collider stones fell through. Hence the separate heightfield.
   - *Wheel rig* (`WheelRig ... -stone 0.1 [-stone-height 0.04] [-stone-shape sphere|box] [-speeds 0.3,1] [-wheel-mass 0.9]
     [-stone-trace x.csv]`, one stamped stone 1 m ahead; the wheel is held at constant forward speed, free up and down):
     at 0.3 m/s the hub rises exactly the stone's height + the sinkage it had, no hop, peak force 2.5-3.5 x load. At 0.6 m/s it
@@ -307,13 +322,12 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
     That is the geometry: held at speed, a rigid wheel meeting a 4 cm step at 67 deg would leave at 2.4 m/s and fly ~28 cm.
     High and Ultra agree within ~5 % (they didn't with a rim 2 cells wide: Ultra's was half as wide and threw harder).
     Use `-wheel-mass` = the real wheel (0.9 for chassis_2024): the rig's default 0.3 kg makes chassis_2024 bounce ~1 cm on flat sand.
-  - *Limits:* loose stones (30-60 % of them), stones over 5 cm tall and the boulders still meet the wheels with the rigid PhysX sphere:
-    each hit is a one-step jolt (peaks of 25-40 m/s2 on the body; the IMU sees spikes a real tyre would soften; trust the RMS,
-    not the peaks). A loose stone is kinematic (infinitely heavy) for the contact that wakes it, which probably makes that
-    first hit harder than it should be (not tested). Rills and vehicle ruts are not modelled as channels (they'd need a direction field in the relief shader):
-    clay slopes only get high roughness. Shrubs and boulders stand on the plain terrain, so they can sit a few cm off the
-    displaced surface. Next steps if the jolts matter: wake loose stones before a wheel reaches them (careful: they rest on the
-    relief, not on the terrain collider, so a woken stone can pop up), or the tyre model against PhysX rocks (rays, see Soil model ideas).
+  - *Limits:* loose stones (30-60 % of them; wheels mostly roll over them, ~1 per 20 m gets kicked), stones over 5 cm tall and
+    the boulders meet the wheels with the rigid PhysX sphere: a hit is a short jolt (peaks ~10 m/s2 on the flats; the IMU
+    sees spikes a real tyre would soften; trust the RMS, not the peaks). Rills and vehicle ruts are not modelled as channels
+    (they'd need a direction field in the relief shader): clay slopes only get high roughness. Shrubs and boulders stand on
+    the plain terrain, so they can sit a few cm off the displaced surface. Next step if the remaining jolts matter: the tyre
+    model against PhysX rocks (rays, see Soil model ideas).
 - **Made up:** the task layout (URC publishes targets at the competition), following the rules (which rule each item is for:
   `claude/urc-rules.md`): C2 + start gate on the real URC staging area (vehicle tracks in the photo), mission start on flat
   ground, static astronaut figure, rock pick hammer (Rigidbody), drone pad, T1 on a clay ridge 420 m away (+16 m; 26-30 deg from most sides, 22 deg straight in from the
