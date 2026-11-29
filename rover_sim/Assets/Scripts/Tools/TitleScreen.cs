@@ -29,6 +29,8 @@ public class TitleScreen : MonoBehaviour
     public Camera viewCamera;
     [Tooltip("Truck placement (its rear edge, facing its z axis).")]
     public Transform truckSpot;
+    [Tooltip("The truck's hitch accessory (off for now; the code stays in PickupTruck.Dangle).")]
+    public bool hitchAccessory = false;
     [Tooltip("Degrees the camera sways left and right, and the period (s).")]
     public float swayDegrees = 3f, swayPeriod = 26f;
 
@@ -150,7 +152,7 @@ public class TitleScreen : MonoBehaviour
         bed = PickupTruck.Build(spot, new PickupTruck.Materials
         {
             paint = M("TruckPaint"), trim = M("TruckTrim"), glass = M("TruckGlass"), tire = M("Tyre"), rim = M("Rim"), chrome = M("Chrome"),
-            headlight = M("Headlight"), taillight = M("Taillight"), bedLiner = M("BedLiner"), plate = M("Plate"), hitchToy = M("HitchToy"),
+            headlight = M("Headlight"), taillight = M("Taillight"), bedLiner = M("BedLiner"), plate = M("Plate"), hitchToy = hitchAccessory ? M("HitchToy") : null,
         });
         truck = spot;
         BuildProps(spot);

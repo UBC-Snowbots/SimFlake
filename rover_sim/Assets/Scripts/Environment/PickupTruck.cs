@@ -72,7 +72,8 @@ public static class PickupTruck
         Box(root, "Valance", new Vector3(0, 0.36f, bz + 0.03f), new Vector3(1.6f, 0.07f, 0.16f), m.trim);
         Box(root, "Hitch receiver", new Vector3(0, 0.33f, bz - 0.08f), new Vector3(0.065f, 0.065f, 0.24f), m.trim);
         Rod(root, "Hitch pin", new Vector3(-0.05f, 0.33f, bz - 0.17f), new Vector3(0.05f, 0.33f, bz - 0.17f), 0.006f, m.chrome);
-        HitchToy = Dangle(root, new Vector3(-0.045f, 0.305f, bz - 0.17f), m.hitchToy, m.chrome);
+        // off for now (TitleScreen.hitchAccessory): no material, nothing hangs there
+        HitchToy = m.hitchToy != null ? Dangle(root, new Vector3(-0.045f, 0.305f, bz - 0.17f), m.hitchToy, m.chrome) : null;
 
         // lights
         foreach (float s in new[] { -1f, 1f })

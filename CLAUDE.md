@@ -397,8 +397,8 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
   `TitleScreen.Specs` on every build), and the project's Build Settings. Framing constants at the bottom of the builder.
 - `Tools/TitleScreen.cs` (in the scene) builds the truck (`Environment/PickupTruck.cs`: the team's deep blue Chevy Colorado,
   crew cab short box, from its size and shape with no badges and a made-up BC plate "SNOWBOT": extruded side profile with wheel
-  arches, open bed with wheel wells, tailgate down on cables, chrome step bumper, hitch receiver with the truck's own small
-  hitch accessory swaying under it, third brake light; visual only, no colliders) and props at run time,
+  arches, open bed with wheel wells, tailgate down on cables, chrome step bumper, hitch receiver (its small hitch accessory is
+  off for now: `TitleScreen.hitchAccessory`, code kept in `PickupTruck.Dangle`), third brake light; visual only, no colliders) and props at run time,
   and shows a still copy of the chosen catalog rover in the bed (its meshes only: no physics, scripts or ROS; renderers on
   cameras and text are left out), facing out over the tailgate. The camera sways a few degrees.
 - The menu is SimMenu's title page (`Tools/SimMenuTitle.cs`, same look as the Esc menu; Esc menu, keyboard drive and camera
