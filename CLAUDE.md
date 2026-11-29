@@ -446,7 +446,8 @@ SimFlake.EditorTools.ShotgunSetup.SetUpFromCommandLine`, ~1 min: model import, m
   ~4.5k-triangle OBJ with 2k maps (the pack's 22k "high" version is only a .blend; no Blender here). `tools/shotgun/prepare_shotgun.py` turns
   the pack's baked Blender maps (near-black diffuse, roughness, gloss, AO) into Standard-shader maps, one set per OBJ material (Wood,
   _Metal: their UV islands overlap, so a single map with a metal mask put wood grain on the receiver), and triangulates the 16/17-gon caps
-  (Unity drops them as "self-intersecting"). Without the .mtl Unity merges everything into one submesh. Prefab: origin = right-hand grip,
+  (Unity drops them as "self-intersecting"; ear clipping now: an older version fanned them round centre vertices inserted mid-file without
+  renumbering, which scrambled the receiver and stock into shards; `--repair <obj>` undoes that). Without the .mtl Unity merges everything into one submesh. Prefab: origin = right-hand grip,
   +z = out of the muzzle, children `Muzzle`, `Forend`, 0.66 m long.
 - **Ballistics:** 9 pellets (00 buck) per shell, each a ray in a 1.2 deg cone (cylinder bore ~1 inch per yard), converging on where the eyes
   look (first and third person: from the eyes, so an orbiting camera doesn't swing the gun). 25 hp per pellet up to 10 m, nothing at 40 m.
