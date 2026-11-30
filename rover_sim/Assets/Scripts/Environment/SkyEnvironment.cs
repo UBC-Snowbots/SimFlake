@@ -89,9 +89,18 @@ public class SkyEnvironment : MonoBehaviour
     Material instance;
     Cubemap reflection;
 
+    /// <summary>Time of day picked on the title screen for the world being started: that world's SkyEnvironment takes it
+    /// when it wakes (over its own and --time-of-day). Cleared once the world has loaded, used or not (worlds without a sky).</summary>
+    public static TimeOfDay? Pending;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void HookSceneLoads() =>
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += (scene, mode) => { if (FindObjectOfType<TitleScreen>() == null) Pending = null; };
+
     void Awake()
     {
         if (!Application.isEditor) ReadCommandLine();
+        if (Pending.HasValue) timeOfDay = Pending.Value;
     }
 
     void OnEnable() => Apply();

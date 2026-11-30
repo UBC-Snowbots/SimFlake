@@ -17,6 +17,8 @@ public static class PickupTruck
 
     // Colorado crew cab, short box: 1.88 m wide, 3.26 m wheelbase, 1.57 m bed, ~1.8 m tall
     public const float WheelRadius = 0.38f, WheelWidth = 0.26f, RearAxleZ = 0.80f, FrontAxleZ = 4.06f, Track = 1.58f;
+    /// <summary>Top of the bed sides (truck space).</summary>
+    public const float BedTopY = BedTop;
     const float HalfW = 0.94f, BodyBottom = 0.50f, FloorY = 0.86f, BedTop = 1.34f, BedInner = 0.735f, BedFrontZ = 1.67f, BedRearZ = 0.10f;
     const float Tailgate = 0.48f, ArchR = 0.47f;
 

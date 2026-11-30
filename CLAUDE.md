@@ -415,7 +415,11 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
 - The menu is SimMenu's title page (`Tools/SimMenuTitle.cs`, same look as the Esc menu; Esc menu, keyboard drive and camera
   keys are off there): WORLD (every scene in the build but the title; default UrcAutonomySite), ROVER (catalog; **default
   CHASSIS 2026**, `TitleScreen.DefaultRover`), CONFIGURATION (NONE / ARM / ROVER LAB, like the Esc menu's: what the rover can't
-  carry is greyed out, the rover lab isn't modelled yet; the arm shows on the rover in the truck), START (or Enter), QUIT.
+  carry is greyed out, the rover lab isn't modelled yet; the arm shows on the rover in the truck), TIME OF DAY (random at start-up or
+  `--time-of-day`, then kept for the session; `TitleScreen.ChosenTime`, live on the title; START hands it to the world through
+  `SkyEnvironment.Pending`, which the world's sky takes in Awake; WaypointTask and SampleScene have no sky), START (or Enter), QUIT.
+  At night the truck's headlights, taillights, cab cargo lamp and bed-rail LED strips, a work light on a stand behind the tailgate
+  (aimed at the rover) and a lantern under the canopy come on (`BuildNightLights`; lamp materials are runtime copies).
   START loads the world in the follow camera and `PendingRoverSwap` swaps the world's rover for the chosen kind a frame after it
   loads (so its GPS frame carries over: real URC coordinates on the site), then mounts the configuration (`RoverPayload.Apply`). Worlds opened directly in the editor keep their own rover.
 - Skipped in automated runs: `-batchmode` or any test flag (`--play-shots`, `--audio-record`, `--sim-menu-shots`, ...) loads the
@@ -423,7 +427,8 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
   themselves on the first scene (PlayShots, AudioRecorder, ArmTestRunner) wait for the world (`TitleScreen.DeferIfTitle`) and
   for the rover swap. The Esc menu's world list includes TitleScreen (back to the title).
 - Pictures + a start test: `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --title-shots <dir>` (windowed):
-  the title, each rover in the truck, then START into the first world (log `[TitleShots] started ..., rover ...`).
+  the title, each rover in the truck, each time of day (`title_time_*.png`), then START into the first world at night (log
+  `[TitleShots] started ..., rover ..., time of day Night (picked Night)`).
 
 ## Performance
 Measured 2026-11-29 on the URC site (RTX 3060, 2560x1440): **main-thread bound** (main ~84 %, render thread 28 %, GPU 38 %), so

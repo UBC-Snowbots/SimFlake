@@ -91,6 +91,16 @@ public class TitleScreen : MonoBehaviour
         ("ExtCord",      new Color(0.95f, 0.36f, 0.06f), 0.4f, 0f, Color.black),
         ("Cardboard",    new Color(0.63f, 0.48f, 0.30f), 0.1f, 0f, Color.black),
         ("WaterJug",     new Color(0.20f, 0.42f, 0.75f), 0.7f, 0f, Color.black),
+        ("LedStrip",     new Color(0.80f, 0.82f, 0.85f), 0.6f, 0f, new Color(0.02f, 0.02f, 0.02f)),  // lamps: lit at night (SetTimeOfDay)
+        ("WorkLight",    new Color(0.95f, 0.70f, 0.05f), 0.4f, 0f, Color.black),
+    };
+
+    /// <summary>Emission of the lamp materials at night (by day they keep their Specs emission).</summary>
+    static readonly (string name, Color emission)[] NightEmission =
+    {
+        ("Headlight", new Color(2.4f, 2.3f, 2.1f)),
+        ("Taillight", new Color(1.6f, 0.03f, 0.02f)),
+        ("LedStrip",  new Color(1.9f, 1.95f, 2.0f)),
     };
 
     public static Material MakeMaterial(string name)
@@ -155,10 +165,19 @@ public class TitleScreen : MonoBehaviour
         return -1;
     }
 
+    /// <summary>Time of day on the title screen (TIME OF DAY on the menu), carried into the world started from it. Random at
+    /// start-up (or --time-of-day), then kept for the session.</summary>
+    public static int ChosenTime = -1;
+    SkyEnvironment sky;
+    readonly List<Light> nightLights = new List<Light>();
+
     void Awake()
     {
         Instance = this;
         if (ChosenRover < 0) ChosenRover = DefaultRover();
+        // runtime copies, so lamps switched on at night never change the material assets (in the editor)
+        for (int i = 0; i < materials.Count; i++)
+            if (materials[i] != null) materials[i] = new Material(materials[i]) { name = materials[i].name };
     }
 
     void OnDestroy() { if (Instance == this) Instance = null; }
@@ -188,12 +207,98 @@ public class TitleScreen : MonoBehaviour
         BuildGround(spot);
         BuildComms(spot);
         BuildScenery(spot);
+        BuildNightLights(spot);
         ShowRover(ChosenRover);
         if (viewCamera == null) viewCamera = Camera.main;
         if (viewCamera != null)
         {
             camPos0 = viewCamera.transform.position; camRot0 = viewCamera.transform.rotation;
             pivot = truck.TransformPoint(new Vector3(0, bed.floorY, bed.centreZ));
+        }
+        sky = FindObjectOfType<SkyEnvironment>();
+        if (ChosenTime < 0)
+            ChosenTime = Arg("--time-of-day") != null && sky != null ? (int)sky.timeOfDay
+                       : UnityEngine.Random.Range(0, Enum.GetValues(typeof(SkyEnvironment.TimeOfDay)).Length);
+        SetTimeOfDay((SkyEnvironment.TimeOfDay)ChosenTime);
+    }
+
+    /// <summary>Sets the title's time of day (sky, sun, and at night the truck's lamps and the camp lights).</summary>
+    public void SetTimeOfDay(SkyEnvironment.TimeOfDay t)
+    {
+        ChosenTime = (int)t;
+        if (sky != null) sky.Set(t, sky.weather);
+        bool night = t == SkyEnvironment.TimeOfDay.Night;
+        foreach (var l in nightLights) if (l != null) l.enabled = night;
+        foreach (var (name, glow) in NightEmission)
+        {
+            var m = M(name);
+            Color day = Color.black;
+            foreach (var sp in Specs) if (sp.name == name) day = sp.emission;
+            m.EnableKeyword("_EMISSION");
+            m.SetColor("_EmissionColor", night ? glow : day);
+        }
+    }
+
+    // ---- night: headlights, the cab's cargo lamp and LED strips under the bed rails (so the rover in the bed shows), a
+    // battery work light on a stand behind the tailgate aimed at the bed, a lantern under the canopy. Off by day.
+
+    void BuildNightLights(Transform spot)
+    {
+        Light Lamp(Transform parent, string name, Vector3 pos, Vector3 aim, LightType type, Color color, float intensity, float range,
+                   float angle = 0, bool shadows = false)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            if (aim != Vector3.zero) go.transform.localRotation = Quaternion.LookRotation(aim);
+            var l = go.AddComponent<Light>();
+            l.type = type; l.color = color; l.intensity = intensity; l.range = range;
+            if (type == LightType.Spot) { l.spotAngle = angle; l.innerSpotAngle = angle * 0.6f; }
+            l.shadows = shadows ? LightShadows.Soft : LightShadows.None;
+            l.renderMode = LightRenderMode.ForcePixel;
+            l.enabled = false;
+            nightLights.Add(l);
+            return l;
+        }
+        var lights = new GameObject("Night lights").transform;
+        lights.SetParent(spot, false);
+        Color warm = new Color(1f, 0.93f, 0.82f), cool = new Color(0.92f, 0.96f, 1f);
+
+        // headlights down the track ahead (they light the comms station)
+        foreach (float x in new[] { -0.69f, 0.69f })
+            Lamp(lights, "Headlight", new Vector3(x, 0.93f, 5.05f), new Vector3(x * 0.15f, -0.12f, 1), LightType.Spot, warm, 2.6f, 35f, 70f, x < 0);
+        // cargo lamp under the third brake light, shining back into the bed
+        PickupTruck.Box(lights, "Cargo lamp", new Vector3(0, 1.755f, 1.775f), new Vector3(0.18f, 0.025f, 0.035f), M("LedStrip"));
+        Lamp(lights, "Cargo lamp light", new Vector3(0, 1.72f, 1.70f), new Vector3(0, -1f, -0.7f), LightType.Spot, warm, 2.4f, 5f, 115f, true);
+        // LED strips under both bed rails, and the light they spread in the bed
+        float rail = bed.width / 2 - 0.012f, top = PickupTruck.BedTopY - 0.045f;
+        foreach (float sx in new[] { -1f, 1f })
+            PickupTruck.Box(lights, "Bed LED strip", new Vector3(sx * rail, top, bed.centreZ), new Vector3(0.012f, 0.012f, bed.length - 0.1f), M("LedStrip"));
+        Lamp(lights, "Bed light", new Vector3(0, PickupTruck.BedTopY - 0.08f, bed.centreZ), Vector3.zero, LightType.Point, cool, 1.3f, 2.6f);
+
+        // work light on a stand behind the tailgate (right, by the cooler), aimed into the bed: lights the rover's face
+        var stand = new GameObject("Work light").transform;
+        stand.SetParent(spot, false);
+        stand.localPosition = new Vector3(1.75f, 0, -1.9f);
+        Tripod(stand, collar: 0.45f, foot: 0.35f, brace: 0.18f, legR: 0.009f, M("StandBlack"), M("CableBlack"));
+        PickupTruck.Rod(stand, "Pole", new Vector3(0, 0.15f, 0), new Vector3(0, 1.45f, 0), 0.012f, M("StandBlack"));
+        var target = new Vector3(0, bed.floorY + 0.35f, bed.centreZ - 0.3f);
+        var head = new GameObject("Head").transform;
+        head.SetParent(stand, false);
+        head.localPosition = new Vector3(0, 1.55f, 0);
+        head.rotation = Quaternion.LookRotation(spot.TransformPoint(target) - head.position);
+        PickupTruck.Box(head, "Housing", new Vector3(0, 0, -0.02f), new Vector3(0.24f, 0.18f, 0.07f), M("WorkLight"));
+        PickupTruck.Box(head, "Lens", new Vector3(0, 0, 0.017f), new Vector3(0.2f, 0.14f, 0.005f), M("LedStrip"));
+        PickupTruck.Box(head, "Bracket", new Vector3(0, -0.1f, -0.02f), new Vector3(0.03f, 0.06f, 0.03f), M("StandBlack"));
+        Lamp(head, "Work light beam", new Vector3(0, 0, 0.03f), Vector3.forward, LightType.Spot, cool, 2.2f, 9f, 60f, true);
+
+        // lantern hanging under the canopy roof
+        var canopy = spot.Find("Staging area/Pop-up canopy");
+        if (canopy != null)
+        {
+            PickupTruck.Rod(canopy, "Lantern hook", new Vector3(0, 2.25f, 0), new Vector3(0, 2.1f, 0), 0.004f, M("CableBlack"));
+            PickupTruck.Box(canopy, "Lantern", new Vector3(0, 2.03f, 0), new Vector3(0.1f, 0.14f, 0.1f), M("LedStrip"));
+            Lamp(canopy, "Lantern light", new Vector3(0, 1.9f, 0), Vector3.zero, LightType.Point, warm, 1.4f, 6f, 0, true);
         }
     }
 

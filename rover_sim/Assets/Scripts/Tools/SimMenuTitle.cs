@@ -54,6 +54,7 @@ public partial class SimMenu
         if (titleWorld < 0) { Toast("NO WORLD IN THIS BUILD"); return; }
         TitleScreen.PendingRover = TitleScreen.ChosenRover;
         TitleScreen.PendingConfig = (int)TitleScreen.ChosenConfig;
+        if (TitleScreen.ChosenTime >= 0) SkyEnvironment.Pending = (SkyEnvironment.TimeOfDay)TitleScreen.ChosenTime;
         LoadWorld(titleWorld);
         followAfterLoad = true;          // start behind the rover
     }
@@ -67,6 +68,9 @@ public partial class SimMenu
         SetFollow(true);
         RefreshScene();
     }
+
+    static readonly string[] TimeLabels = System.Array.ConvertAll((SkyEnvironment.TimeOfDay[])System.Enum.GetValues(typeof(SkyEnvironment.TimeOfDay)),
+                                                                   v => v.ToString().ToUpperInvariant());
 
     static Rect titlePanel;   // screen pixels, top-left origin
 
@@ -174,6 +178,16 @@ public partial class SimMenu
                 ? "This rover carries nothing (the mini rover was never meant to carry the full arm). ROVER LAB is not modelled yet."
                 : "ARM mounts the arm on the deck (/arm/command, /joint_states, like the real one). ROVER LAB is not modelled yet.");
         }
+        if (TitleScreen.Instance != null && TitleScreen.ChosenTime >= 0)
+        {
+            Section("TIME OF DAY");
+            GUILayout.BeginHorizontal();
+            int t = Seg(TitleScreen.ChosenTime, TimeLabels);
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            if (t != TitleScreen.ChosenTime) TitleScreen.Instance.SetTimeOfDay((SkyEnvironment.TimeOfDay)t);
+            Hint("Picked at random when the sim starts. The world starts at this time too (Esc > ROVER AND WORLD > ENVIRONMENT changes it there).");
+        }
         GUILayout.EndScrollView();
         GUILayout.EndArea();
 
@@ -204,6 +218,15 @@ public partial class SimMenu
         if (TitleScreen.Instance != null) TitleScreen.Instance.ShowRover(chosen);
         for (int i = 0; i < 10; i++) yield return null;
         yield return Grab(dir, "title_arm");
+        // every time of day (the lamps come on at night), then start the world at night: it should take it
+        Debug.Log($"[TitleShots] time of day at start-up: {(SkyEnvironment.TimeOfDay)TitleScreen.ChosenTime}");
+        if (TitleScreen.Instance != null)
+            foreach (SkyEnvironment.TimeOfDay t in System.Enum.GetValues(typeof(SkyEnvironment.TimeOfDay)))
+            {
+                TitleScreen.Instance.SetTimeOfDay(t);
+                for (int i = 0; i < 10; i++) yield return null;
+                yield return Grab(dir, "title_time_" + t.ToString().ToLowerInvariant());
+            }
         Debug.Log($"[TitleShots] default rover: {(cat != null && chosen >= 0 ? cat.rovers[chosen].label : "none")}");
         // the hitch easter egg: hover until "Certify Truck?" is up, click, the accessory hangs on
         var ts = TitleScreen.Instance;
@@ -230,7 +253,9 @@ public partial class SimMenu
         string rover = rovers.Count > 0 && cat != null ? $"{rovers[0].root.name} (catalog {cat.IndexOf(rovers[0].root.gameObject)})" : "none";
         var pl = rovers.Count > 0 ? rovers[0].root.GetComponent<RoverPayload>() : null;
         rover += pl != null ? $", carrying {pl.configuration} (arm present: {pl.Arm != null})" : "";
-        Debug.Log($"[TitleShots] started {SceneManager.GetActiveScene().name}, rover {rover}, following {following}");
+        var worldSky = FindObjectOfType<SkyEnvironment>();
+        Debug.Log($"[TitleShots] started {SceneManager.GetActiveScene().name}, rover {rover}, following {following}, " +
+                  $"time of day {(worldSky != null ? worldSky.timeOfDay.ToString() : "no sky")} (picked {(SkyEnvironment.TimeOfDay)TitleScreen.ChosenTime})");
         yield return Grab(dir, "started_" + SceneManager.GetActiveScene().name.ToLowerInvariant());
         Debug.Log("[TitleShots] done: " + dir);
         Application.Quit(0);
