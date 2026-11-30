@@ -13,42 +13,132 @@ namespace SimFlake.EditorTools
     /// Editor helpers. Also usable headless, e.g.
     ///   Unity -batchmode -quit -projectPath rover_sim -executeMethod SimFlake.EditorTools.SimFlakeTools.BuildLinux \
     ///         -scenes Assets/Scenes/ChassisPlayground.unity -out Builds/sim/rover_sim.x86_64
+    /// BuildWindows / BuildMac take the same arguments (they need the editor's Windows / Mac Build Support (Mono) modules);
+    /// BuildAll [-out-dir Builds/SimFlake] builds all three into Linux/, Windows/, macOS/.
     /// </summary>
     public static class SimFlakeTools
     {
-        [MenuItem("SimFlake/Build Linux Player (scenes in Build Settings)", priority = 300)]
-        public static void BuildLinuxMenu()
+        /// <summary>Default file name and folder per platform (under Builds/SimFlake). Linux last, so BuildAll ends on it.</summary>
+        static readonly (BuildTarget target, string dir, string file)[] Platforms =
+        {
+            (BuildTarget.StandaloneWindows64, "Windows", "SimFlake.exe"),
+            (BuildTarget.StandaloneOSX, "macOS", "SimFlake.app"),
+            (BuildTarget.StandaloneLinux64, "Linux", "rover_sim.x86_64"),
+        };
+
+        static string[] BuildSettingsScenes()
         {
             var scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
-            if (scenes.Length == 0) scenes = new[] { UnityEngine.SceneManagement.SceneManager.GetActiveScene().path };
-            Build(scenes, "Builds/SimFlake/rover_sim.x86_64", false);
+            return scenes.Length > 0 ? scenes : new[] { UnityEngine.SceneManagement.SceneManager.GetActiveScene().path };
         }
 
-        public static void BuildLinux()
+        static string DefaultOut(BuildTarget t)
         {
-            string scenesArg = Arg("-scenes");
-            string outPath = Arg("-out") ?? "Builds/SimFlake/rover_sim.x86_64";
-            string[] scenes = string.IsNullOrEmpty(scenesArg)
-                ? EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray()
-                : scenesArg.Split(',');
-            bool ok = Build(scenes, outPath, Environment.GetCommandLineArgs().Contains("-development"));
+            var p = Platforms.First(x => x.target == t);
+            return p.target == BuildTarget.StandaloneLinux64 ? "Builds/SimFlake/" + p.file : $"Builds/SimFlake/{p.dir}/{p.file}";
+        }
+
+        [MenuItem("SimFlake/Build Linux Player (scenes in Build Settings)", priority = 300)]
+        public static void BuildLinuxMenu() => Build(BuildSettingsScenes(), DefaultOut(BuildTarget.StandaloneLinux64), false);
+
+        [MenuItem("SimFlake/Build Windows Player (scenes in Build Settings)", priority = 301)]
+        public static void BuildWindowsMenu() => Build(BuildSettingsScenes(), DefaultOut(BuildTarget.StandaloneWindows64), false, BuildTarget.StandaloneWindows64);
+
+        [MenuItem("SimFlake/Build macOS Player (scenes in Build Settings)", priority = 302)]
+        public static void BuildMacMenu() => Build(BuildSettingsScenes(), DefaultOut(BuildTarget.StandaloneOSX), false, BuildTarget.StandaloneOSX);
+
+        [MenuItem("SimFlake/Build All Players (Linux, Windows, macOS)", priority = 303)]
+        public static void BuildAllMenu() => BuildAllTo("Builds/SimFlake");
+
+        public static void BuildLinux() => BuildFromCommandLine(BuildTarget.StandaloneLinux64);
+        public static void BuildWindows() => BuildFromCommandLine(BuildTarget.StandaloneWindows64);
+        public static void BuildMac() => BuildFromCommandLine(BuildTarget.StandaloneOSX);
+
+        public static void BuildAll()
+        {
+            bool ok = BuildAllTo(Arg("-out-dir") ?? "Builds/SimFlake");
             if (Application.isBatchMode) EditorApplication.Exit(ok ? 0 : 1);
         }
 
-        static bool Build(string[] scenes, string outPath, bool development)
+        static bool BuildAllTo(string outDir)
         {
+            bool dev = Environment.GetCommandLineArgs().Contains("-development");
+            var scenes = ScenesArg();
+            var before = EditorUserBuildSettings.activeBuildTarget;
+            bool all = true;
+            foreach (var p in Platforms)
+                all &= Build(scenes, Path.Combine(outDir, p.dir, p.file), dev, p.target, restoreTarget: false);
+            RestoreTarget(before);
+            return all;
+        }
+
+        static string[] ScenesArg()
+        {
+            string scenesArg = Arg("-scenes");
+            return string.IsNullOrEmpty(scenesArg) ? BuildSettingsScenes() : scenesArg.Split(',');
+        }
+
+        static void BuildFromCommandLine(BuildTarget target)
+        {
+            bool ok = Build(ScenesArg(), Arg("-out") ?? DefaultOut(target), Environment.GetCommandLineArgs().Contains("-development"), target);
+            if (Application.isBatchMode) EditorApplication.Exit(ok ? 0 : 1);
+        }
+
+        static bool Build(string[] scenes, string outPath, bool development, BuildTarget target = BuildTarget.StandaloneLinux64,
+                          bool restoreTarget = true)
+        {
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, target))
+            {
+                Debug.LogError($"[SimFlake] {target} needs the editor's build support module: Unity Hub > Installs > " +
+                               $"{Application.unityVersion} > Add modules > {(target == BuildTarget.StandaloneOSX ? "Mac" : target == BuildTarget.StandaloneWindows64 ? "Windows" : "Linux")} Build Support (Mono)");
+                return false;
+            }
+            if (target == BuildTarget.StandaloneOSX) SetMacUniversal();
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath)));
             var opts = new BuildPlayerOptions
             {
                 scenes = scenes,
                 locationPathName = outPath,
-                target = BuildTarget.StandaloneLinux64,
+                target = target,
+                targetGroup = BuildTargetGroup.Standalone,
                 options = development ? BuildOptions.Development : BuildOptions.None,
             };
-            Debug.Log("[SimFlake] Building " + string.Join(", ", scenes) + " -> " + outPath);
+            var before = EditorUserBuildSettings.activeBuildTarget;
+            Debug.Log($"[SimFlake] Building {target}: " + string.Join(", ", scenes) + " -> " + outPath);
             BuildReport report = BuildPipeline.BuildPlayer(opts);
-            Debug.Log($"[SimFlake] Build {report.summary.result}: {report.summary.totalSize / 1e6:F0} MB, {report.summary.totalErrors} errors");
+            Debug.Log($"[SimFlake] Build {target} {report.summary.result}: {report.summary.totalSize / 1e6:F0} MB, {report.summary.totalErrors} errors");
+            if (restoreTarget) RestoreTarget(before);
             return report.summary.result == BuildResult.Succeeded;
+        }
+
+        /// <summary>
+        /// BuildPlayer leaves the project's active build target on the platform it built (saved in Library/), so the next
+        /// editor start would open on Windows / macOS: switch back to the one before.
+        /// </summary>
+        static void RestoreTarget(BuildTarget before)
+        {
+            if (EditorUserBuildSettings.activeBuildTarget == before) return;
+            Debug.Log($"[SimFlake] switching the active build target back to {before}");
+            EditorUserBuildSettings.SwitchActiveBuildTarget(BuildPipeline.GetBuildTargetGroup(before), before);
+        }
+
+        /// <summary>
+        /// macOS player as a Universal binary (Intel + Apple Silicon). The setting lives in the Mac module's editor assembly
+        /// (UnityEditor.OSXStandalone.UserBuildSettings), which only exists when the module is installed: set by reflection
+        /// so this file compiles without it.
+        /// </summary>
+        static void SetMacUniversal()
+        {
+            var t = AppDomain.CurrentDomain.GetAssemblies()
+                .Select(a => a.GetType("UnityEditor.OSXStandalone.UserBuildSettings", false)).FirstOrDefault(x => x != null);
+            var prop = t?.GetProperty("architecture", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+            if (prop == null) { Debug.LogWarning("[SimFlake] can't set the macOS architecture (no OSXStandalone.UserBuildSettings): Unity's default is used"); return; }
+            try
+            {
+                prop.SetValue(null, Enum.Parse(prop.PropertyType, "x64ARM64"));
+                Debug.Log("[SimFlake] macOS architecture: " + prop.GetValue(null));
+            }
+            catch (Exception e) { Debug.LogWarning("[SimFlake] can't set the macOS architecture: " + e.Message); }
         }
 
         static string Arg(string name)

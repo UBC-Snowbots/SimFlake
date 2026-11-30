@@ -15,6 +15,7 @@ namespace SimFlake.Ros
         // rosapi_node, launched next to the main rosbridge: answers /rosapi/subscribers for RosTopicWatch (cameras only
         // render when something subscribes). Not counted in Running.
         static Process rosapi;
+        static bool warnedUnsupported;
 
         public static bool Running { get { foreach (var p in procs.Values) if (RosProcess.Alive(p)) return true; return false; } }
         public static bool RunningOn(int port) => procs.TryGetValue(port, out var p) && RosProcess.Alive(p);
@@ -22,6 +23,12 @@ namespace SimFlake.Ros
         public static void Launch(int port, string nodeName = "rosbridge_websocket")
         {
             if (RunningOn(port)) return;
+            if (!RosProcess.Supported)
+            {
+                if (!warnedUnsupported) Debug.LogWarning($"[ROS] Nothing listening on port {port}. " + RosProcess.UnsupportedHint);
+                warnedUnsupported = true;
+                return;
+            }
             string tag = nodeName == "rosbridge_websocket" ? "[rosbridge] " : "[" + nodeName + "] ";
             string check =
                 "if ! ros2 pkg prefix rosbridge_server >/dev/null 2>&1; then " +

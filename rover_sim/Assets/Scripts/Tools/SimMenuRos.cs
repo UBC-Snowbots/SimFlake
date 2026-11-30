@@ -49,6 +49,13 @@ public partial class SimMenu
         RosStyles();
         float w = Mathf.Min(900, viewW - 120);
 
+        if (!SimFlake.Ros.RosProcess.Supported)
+        {
+            Section("ON THIS COMPUTER");
+            GUILayout.Label("The buttons below that start ROS nodes only work on Linux.", sWarn, GUILayout.Height(28));
+            Hint(SimFlake.Ros.RosProcess.UnsupportedHint);
+        }
+
         Section("DRIVE INPUT");
         Row("WHEELS LISTEN TO");
         var mode = (MotorController.DriveInput)Seg((int)MotorController.InputMode, InputNames);

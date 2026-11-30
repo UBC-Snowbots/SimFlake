@@ -31,6 +31,37 @@ Unity Hub and the exact Unity version the project uses. Then, in Unity Hub: **Pr
 
 Topics, conventions and how the ROS link works are documented in [CLAUDE.md](CLAUDE.md).
 
+## Windows and macOS
+The sim runs on Windows 10/11 (x64) and macOS 10.13+ (Intel and Apple Silicon) as a standalone player. ROS stays on Linux:
+the player connects to a rosbridge running somewhere else. Not tested on real Windows / Mac hardware yet: please report what you see.
+
+**Get the player:** someone on Linux runs `tools/build_players.sh` (needs the editor's Windows and Mac Build Support
+(Mono) modules) and shares `Builds/Players/SimFlake-<commit>-windows.zip` / `-macos.zip`. Unzip it.
+- Windows: run `SimFlake.exe`. SmartScreen may say "Windows protected your PC": More info > Run anyway.
+- macOS: the app isn't notarized. In Terminal, `xattr -cr SimFlake.app` once (otherwise macOS calls it damaged), then open it.
+
+**Connect ROS:** the sim can't start rosbridge or ROS nodes itself there (the Esc > ROS buttons only work on Linux). Run rosbridge
+where ROS 2 Jazzy is, together with RoverFlake2's nodes:
+```bash
+ros2 launch rosbridge_server rosbridge_websocket_launch.xml        # port 9090, all interfaces
+```
+then start the player with `--rosbridge-url ws://<that machine's IP>:9090`:
+- **Windows + WSL2** (Ubuntu 24.04 with ROS Jazzy + `ros-jazzy-rosbridge-suite` inside WSL): `SimFlake.exe --rosbridge-url ws://localhost:9090`.
+- **Another Linux machine** on the network: its IP. Both on the same network, port 9090 open.
+- **macOS:** a Linux machine, or Docker (`docker run -it -p 9090:9090 ros:jazzy`, then `apt install ros-jazzy-rosbridge-suite` inside it).
+  ROS nodes then run in that container (DDS discovery doesn't cross Docker Desktop's VM).
+
+Without rosbridge the sim still runs (drive with the arrow keys, astronaut, menus); topics just go nowhere.
+Camera images share that rosbridge (on Linux the sim starts a second one on 9091 for them), so several raw cameras at once
+can slow down `/cmd_vel` (`claude/rosbridge-camera-starvation.md`). To avoid it, run a second rosbridge for the cameras
+(`ros2 run rosbridge_server rosbridge_websocket --ros-args -r __node:=rosbridge_streams -p port:=9091`) and add
+`--rosbridge-stream-url ws://<host>:9091`.
+
+**Unity editor on Windows / macOS:** works like on Linux (Unity Hub, add `rover_sim`, install the version it asks for);
+skip `setup.sh` (Linux only). Pressing Play doesn't start rosbridge: run it as above and set the environment variable
+`SIMFLAKE_ROSBRIDGE_URL=ws://<host>:9090` before starting Unity Hub (or drop a `RosConnection` component into the scene and set its URL). If camera images come out upside down on Windows or macOS, run the player with `--camera-readback bottom-up`
+and tell us (see `SensorCamera.ReadbackIsTopDown`).
+
 ## Adding things
 - **Unity assets** (Asset Store or otherwise): import them, then drag the new folder into `rover_sim/Assets/ThirdParty` in Unity (the Asset Store always imports at the top of `Assets/`) and commit. Everyone gets them on pull.
 - **URDF robots**: copy the ROS description package into `Assets/Robots/Descriptions/`, right-click the `.urdf` and choose

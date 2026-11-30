@@ -20,9 +20,10 @@ Soft goals:
 
 Roadmap (wanted, not started; don't do these unless asked; more in `claude/TODO.md`):
 - RGBD camera that mimics the RealSense cameras (color + aligned depth + camera_info, RealSense topic names).
-- Standalone Linux executable members can open without Unity: started. A simple title screen exists (pick world + rover,
+- Standalone executable members can open without Unity: started. A simple title screen exists (pick world + rover,
   see Title screen); still wanted: more settings there, a release/download of the player. `SimFlake > Build Linux Player`
   builds the title + all worlds (Build Settings), `--rosbridge-url`, rosbridge auto-launch works in a player build.
+  **Windows and macOS players** build from Linux (see "Windows and macOS players" below); not tested on real hardware yet.
 
 ## How it fits together
 
@@ -971,6 +972,20 @@ Copy the ROS description package into `Assets/Robots/Descriptions/`, right-click
 file**. Use the VHACD collider option for exact meshes (chassis and arm). Then add `MotorController` / `ArmController`
 and sensors, and save it as (or into) the prefab under `Assets/Robots/`.
 
+## Windows and macOS players
+Built on Linux (cross-compiled, Mono): `tools/build_players.sh [--no-zip] [--out dir]` (all three + zips, ~2-4 min), or
+`SimFlakeTools.BuildWindows` / `BuildMac` (same `-scenes` / `-out` as `BuildLinux`), `BuildAll -out-dir <dir>`, menu `SimFlake > Build ... Player`.
+Needs the editor modules `windows-mono` and `mac-mono` (installed on this laptop with `unity install-modules --editor-version 2022.3.62f3
+-m windows-mono mac-mono --child-modules --accept-eula`). Windows = x64, D3D11. macOS = Universal (Intel + Apple Silicon, set by reflection
+in `SetMacUniversal` so the editor compiles without the Mac module), Metal, ad-hoc signed by Unity, not notarized (`xattr -cr`).
+- Builds and shaders compile clean (no D3D11 / Metal errors, only third-party shader warnings). **Not run on real hardware yet.**
+- ROS processes are Linux only: `RosProcess.Supported` (Linux editor/player). Elsewhere the rosbridge auto-launch logs one warning with
+  `RosProcess.UnsupportedHint` (run rosbridge on Linux / WSL2 / Docker, `--rosbridge-url`), the ROS tab's node buttons say so,
+  and cameras use the main rosbridge connection (no 9091 streams server). README "Windows and macOS" is the user guide.
+- `SimMenu.FixDownscaledFullscreen` is Linux players only.
+- Not checked on Windows / macOS: camera readback orientation (see Gotchas), `persistentDataPath` saves (should just work), the
+  tessellated soil shader on Metal, performance.
+
 ## Checking your work (Claude can run all of this headless)
 Other `-executeMethod` entry points in `SimFlakeTools`: `CheckMissingRefs` (opens every scene, logs missing scripts/prefabs
 and broken references, exit 1 if any; run it after moving or deleting assets), `UpgradeScenes [-dryrun]` (scene migration), `ReportUnusedAssets` (see Housekeeping), and
@@ -1017,9 +1032,10 @@ Detailed write-ups live in `claude/` (index: `claude/README.md`); add new ones t
   everywhere). Create the asset first (`SoilYardBuilder`).
 - `ArticulationBody.TeleportRoot` on a rover that has been driving can leave it tumbling (seen in the soil demo, cause
   not found). Destroy and re-instantiate instead (`DriveTestRunner.Spawn`, `SoilDemo.Teleport`).
-- GPU readback row order: on OpenGL (Unity's default on Linux) camera RenderTexture readback is top-row-first.
-  `ImageConversion.EncodeArrayToJPG` wants bottom-row-first. See `SensorCamera.ReadbackIsTopDown`. Verified with real
-  frames on OpenGL only. If someone forces Vulkan and images are upside down, that's the place to fix.
+- GPU readback row order: camera RenderTexture readback is top-row-first on OpenGL Core (Linux default) **and Vulkan**
+  (`-force-vulkan`; both checked with real `/camera/image_raw` frames). `ImageConversion.EncodeArrayToJPG` wants bottom-row-first.
+  See `SensorCamera.ReadbackIsTopDown`. It used to be `!graphicsUVStartsAtTop`, which made Vulkan (and so presumably D3D11 / Metal)
+  images upside down. D3D11 and Metal are not checked on hardware: `--camera-readback bottom-up|top-down` overrides it.
 - `Shader.Find` returns null in player builds for shaders nothing references. ArUco uses `Resources/ArucoUnlit.mat`.
 - The URDF importer's `UrdfAssetPathHandler.GetRelativeAssetPath` cuts `len(Application.dataPath)` characters off any path longer than
   that, even a relative `Assets/...` one, so a relative URDF path only works when it happens to be short enough (the mini rover's was

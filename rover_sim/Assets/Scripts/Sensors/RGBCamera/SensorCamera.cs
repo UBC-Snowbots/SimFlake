@@ -39,11 +39,26 @@ public static class SensorCamera
 
     /// <summary>
     /// True when AsyncGPUReadback of a camera RenderTexture comes back top row first (ROS order).
-    /// Verified on OpenGL Core, which Unity uses on Linux: readback is top-down there.
-    /// APIs whose UV origin is at the top (Vulkan/D3D/Metal) are assumed to be bottom-up. If images come out
-    /// upside down on such an API, flip this.
+    /// Verified with real /camera/image_raw frames on OpenGL Core (Linux default) and Vulkan (-force-vulkan): top-down on both.
+    /// (It used to be !graphicsUVStartsAtTop, which published upside-down images on Vulkan.) D3D11 (Windows) and Metal (macOS)
+    /// share Vulkan's conventions in Unity but are not verified on hardware: if a player's camera images come out upside
+    /// down there, run it with --camera-readback bottom-up (and fix the default here for that API).
     /// </summary>
-    public static bool ReadbackIsTopDown => !SystemInfo.graphicsUVStartsAtTop;
+    public static bool ReadbackIsTopDown => readbackTopDown ??= DetectReadbackTopDown();
+    static bool? readbackTopDown;
+
+    static bool DetectReadbackTopDown()
+    {
+        var a = Environment.GetCommandLineArgs();
+        int i = Array.IndexOf(a, "--camera-readback");
+        string v = i >= 0 && i + 1 < a.Length ? a[i + 1] : null;
+        if (v == "bottom-up" || v == "top-down")
+        {
+            Debug.Log($"[SensorCamera] camera readback forced {v} ({SystemInfo.graphicsDeviceType})");
+            return v == "top-down";
+        }
+        return true;
+    }
 
     /// <summary>
     /// Copies a GPU readback into a pooled buffer, top row first (what ROS expects) when <paramref name="topDown"/>,

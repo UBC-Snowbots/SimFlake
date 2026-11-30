@@ -189,7 +189,7 @@ public partial class SimMenu : MonoBehaviour
     // match the scaled picture, so clicks miss the menu. Go to the desktop resolution instead.
     static void FixDownscaledFullscreen()
     {
-        if (Application.isEditor || Screen.fullScreenMode == FullScreenMode.Windowed) return;
+        if (Application.platform != RuntimePlatform.LinuxPlayer || Screen.fullScreenMode == FullScreenMode.Windowed) return;
         int w = Display.main.systemWidth, h = Display.main.systemHeight;
         if (w <= 0 || h <= 0 || (Screen.width == w && Screen.height == h)) return;
         Debug.Log($"[SimMenu] fullscreen at {Screen.width}x{Screen.height} on a {w}x{h} desktop: switching to {w}x{h} (mouse input is offset when downscaled)");

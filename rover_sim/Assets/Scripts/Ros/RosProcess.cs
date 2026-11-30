@@ -15,10 +15,23 @@ namespace SimFlake.Ros
     ///
     /// Each process gets its own session (setsid). <see cref="Stop"/> sends SIGINT to the whole session, then SIGKILL.
     /// The command also dies when Unity does (the shell watches Unity's PID), because OnApplicationQuit doesn't run on a crash.
+    ///
+    /// Linux only (bash, setsid, ROS 2 from apt): on Windows and macOS <see cref="Start"/> throws and the sim only connects to a
+    /// rosbridge that is already running (another Linux machine, WSL2 or Docker; <see cref="UnsupportedHint"/>).
     /// </summary>
     public static class RosProcess
     {
         const string PathPref = "SimFlake.RoverFlake2Path";
+
+        /// <summary>Whether the sim can start ROS processes itself (rosbridge auto-launch, the ROS tab's nodes).</summary>
+        public static bool Supported =>
+            UnityEngine.Application.platform == UnityEngine.RuntimePlatform.LinuxEditor ||
+            UnityEngine.Application.platform == UnityEngine.RuntimePlatform.LinuxPlayer;
+
+        public const string UnsupportedHint =
+            "Starting ROS from the sim needs Linux with ROS 2 Jazzy. On Windows or macOS run rosbridge elsewhere " +
+            "(a Linux machine, WSL2 or Docker: ros2 launch rosbridge_server rosbridge_websocket_launch.xml) and connect to it: " +
+            "--rosbridge-url ws://<host>:9090 (WSL2 on Windows: ws://localhost:9090 works). Run other ROS nodes there too.";
 
         /// <summary>Folder of the RoverFlake2 colcon workspace (has install/setup.bash). Saved between runs.</summary>
         public static string RoverFlake2Path
@@ -56,6 +69,7 @@ namespace SimFlake.Ros
         /// </summary>
         public static Process Start(string command, Action<string, bool> onLine, Action<int> onExit = null, string preamble = "")
         {
+            if (!Supported) throw new PlatformNotSupportedException(UnsupportedHint);
             string script = Prelude() + preamble +
                 // The command runs in the background while this shell watches Unity's PID.
                 $"( {command} ) & CHILD=$!; " +
@@ -100,7 +114,7 @@ namespace SimFlake.Ros
         /// <summary>SIGINT to the whole session (like Ctrl+C), wait up to <paramref name="graceMs"/>, then SIGKILL what is left.</summary>
         public static void Stop(Process proc, int graceMs = 3000)
         {
-            if (!Alive(proc)) return;
+            if (!Alive(proc) || !Supported) return;
             int sid = proc.Id; // setsid made the shell a session leader, so its pid is the session id
             try
             {

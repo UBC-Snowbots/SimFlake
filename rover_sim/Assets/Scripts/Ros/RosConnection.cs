@@ -421,7 +421,8 @@ namespace SimFlake.Ros
                 if (!main.Connected)
                 {
                     RosBridgeLauncher.Launch(uri.Port);
-                    if (streamUri == null)
+                    // the camera port is ours to start; elsewhere (Windows / macOS) cameras share the main rosbridge
+                    if (streamUri == null && RosProcess.Supported)
                     {
                         var su = new UriBuilder(uri) { Port = uri.Port + 1 }.Uri;
                         RosBridgeLauncher.Launch(su.Port, "rosbridge_streams");
