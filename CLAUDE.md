@@ -398,7 +398,9 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
 - `Tools/TitleScreen.cs` (in the scene) builds the truck (`Environment/PickupTruck.cs`: the team's deep blue Chevy Colorado,
   crew cab short box, from its size and shape with no badges and a made-up BC plate "SNOWBOT": extruded side profile with wheel
   arches, open bed with wheel wells, tailgate down on cables, chrome step bumper, hitch receiver (its small hitch accessory is
-  off for now: `TitleScreen.hitchAccessory`, code kept in `PickupTruck.Dangle`), third brake light; visual only, no colliders) and props at run time,
+  an easter egg: hold the mouse on the hitch receiver ~1 s and a "CERTIFY TRUCK?" tooltip slowly fades in by the cursor, a click hangs the
+  truck nuts on (`TitleScreen.Certify`, `PickupTruck.AddHitchToy`; they swing, then sway; stays for the session, `TitleScreen.TruckCertified`;
+  `hitchAccessory` = on from the start), third brake light; visual only, no colliders) and props at run time,
   and shows a still copy of the chosen catalog rover in the bed (its meshes only: no physics, scripts or ROS; renderers on
   cameras and text are left out), facing out over the tailgate. The camera sways a few degrees.
 - The menu is SimMenu's title page (`Tools/SimMenuTitle.cs`, same look as the Esc menu; Esc menu, keyboard drive and camera
@@ -413,6 +415,16 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
   for the rover swap. The Esc menu's world list includes TitleScreen (back to the title).
 - Pictures + a start test: `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --title-shots <dir>` (windowed):
   the title, each rover in the truck, then START into the first world (log `[TitleShots] started ..., rover ...`).
+
+## Local saves
+`Scripts/Saves/LocalSaves.cs`: named saves on this computer for anything the sim lets people keep. One folder per kind
+(`LocalSaves.Characters` = `characters` so far), one JSON file per save, in `~/.config/unity3d/DefaultCompany/rover_sim/saves/<kind>/`
+(`--save-dir <dir>` for tests). Each file is an `Envelope<T>`: `format` "simflake-save", `kind`, `name`, `version` (per kind: bump it when
+the data class changes in a way old files can't follow), `saved` (UTC), `app`, then `data` (the [Serializable] class through JsonUtility),
+readable and editable by hand, so people can copy saves to each other. API: `Save<T>(kind, name, data)`, `Load<T>`, `List(kind)` (newest
+first, cached until that kind changes; `Changed` event), `Find`, `Exists`, `Delete`. File names are the save name with unsafe
+characters as `_`; writes go to a `.tmp` first. New kinds of save: a kind name + a data class, no changes here. A shared or online store
+later only has to replace this class. `CharacterLook`'s `character.json` (the look being worn) is separate: it is the auto-save.
 
 ## In-game menu and cameras
 `Scripts/Tools/SimMenu.cs`: **Esc** in Play / a player opens a menu with seven tabs plus ADVANCED (the last, CHARACTER, is the character creator: see Actors). Tab switches to the astronaut (see Actors). CONTROLS lists every hotkey except the menu's own
@@ -499,7 +511,9 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   Each change goes onto every astronaut in the world at once and is saved as JSON (`CharacterLook.Data`) to `CharacterLook.SavePath`
   (`~/.config/unity3d/DefaultCompany/rover_sim/character.json`, shared by players and the editor; `--character-save <file>` for another),
   which every astronaut loads in `Awake` (`useSavedLook`), so it carries across scenes and runs. `--actor-shots` / `--shotgun-shots`
-  ignore the save (they show the default look). One look for all astronauts; named presets per actor are not done.
+  ignore the save (they show the default look). One look for all astronauts.
+  **SAVED CHARACTERS** (bottom of the tab): name + SAVE (OVERWRITE if the name exists, case-insensitive; Enter saves), then each save
+  newest first with LOAD and DELETE (asks SURE? once); ● marks the one being worn. Stored by `LocalSaves` (see Local saves).
   Test: `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --character-shots <dir>` (windowed): pictures of the tab with
   a few looks (saved in `<dir>`, never the real save), checks the save round-trips and that a newly brought-in astronaut wears it
   (`[CharacterShots]` lines, exit 1 if not).

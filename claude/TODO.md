@@ -9,7 +9,9 @@ The creator is done (CLAUDE.md, Actors: Esc > CHARACTER, saved to `character.jso
 
 - **On the title screen** too (pick the look before START). The tab's drawing (`SimMenu.DrawCharacter`) and preview are reusable;
   the title page would need room for it (a CHARACTER button that swaps the left panel, say).
-- **Named presets** per actor (astronaut, setup crew): `CharacterLook.Data` is the unit; a list of them in the save file.
+- **Per-actor looks** (astronaut, setup crew): named saves exist (Esc > CHARACTER > SAVED CHARACTERS, `LocalSaves`), but every
+  astronaut wears the one current look; an actor could remember which save it wears.
+- **Sharing saves** between team members: `LocalSaves` is local only (copying the JSON files works); a shared store would replace it.
 - **More parts:** Quaternius Animated Men, Animated Women (CC0, same style, links in
   `ThirdParty/Quaternius/UltimateModularMen/LICENSE.txt`). Ultimate Modular Women is done (the Feminine body type, CLAUDE.md Actors):
   its skeleton had the men's bone names but another rest pose, so it became its own `CharacterParts.Rig`. Check the next pack's bind

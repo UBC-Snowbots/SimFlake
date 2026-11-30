@@ -25,7 +25,9 @@ public partial class SimMenu
     float previewYaw = 25f;
     bool previewHead, previewDrag;
     Vector3 previewCamPos;
-    GUIStyle sStepper, sSwatchNone;
+    GUIStyle sStepper, sSwatchNone, sSaveField, sSaveName;
+    string saveName;                 // the name field of SAVED CHARACTERS
+    string deleteArmed; float deleteArmedUntil;   // DELETE asks once more
 
     static readonly Color None = new Color(0, 0, 0, 0);
     static readonly Color[] SkinSwatches =
@@ -245,6 +247,8 @@ public partial class SimMenu
         changed |= Toggle("BOX BACKPACK", ref charEdit.boxBackpack);
         changed |= Toggle("TAPED CAMERA", ref charEdit.tapedCamera);
 
+        changed |= DrawSavedCharacters(width - 400);
+
         GUILayout.Space(4);
         int astronauts = 0;
         foreach (var a in Actor.All) if (a != null && a.GetComponent<CharacterLook>() != null) astronauts++;
@@ -282,6 +286,85 @@ public partial class SimMenu
         GUILayout.EndHorizontal();
 
         if (changed) CharacterChanged();
+    }
+
+    // ---------------------------------------------------------------- saved characters (LocalSaves, kind "characters")
+
+    bool DrawSavedCharacters(float w)
+    {
+        if (sSaveField == null)
+        {
+            sSaveField = new GUIStyle(sSegOff) { alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Clip };
+            sSaveField.normal.textColor = sSaveField.hover.textColor = sSaveField.focused.textColor = Color.white;
+            sSaveField.focused.background = sSegOff.hover.background;
+            sSaveName = new GUIStyle(sHead) { alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Clip };
+        }
+        bool changed = false;
+        var saves = LocalSaves.List(LocalSaves.Characters);
+        Section("SAVED CHARACTERS");
+        if (saveName == null) saveName = NextCharacterName(saves);
+        GUILayout.BeginHorizontal();
+        GUI.SetNextControlName("charSaveName");
+        saveName = GUILayout.TextField(saveName, 60, sSaveField, GUILayout.Width(Mathf.Max(200, w - 150)), GUILayout.Height(28));
+        GUILayout.Space(10);
+        bool enter = Event.current.type == EventType.KeyDown && (Event.current.keyCode == KeyCode.Return || Event.current.keyCode == KeyCode.KeypadEnter)
+                     && GUI.GetNameOfFocusedControl() == "charSaveName";
+        string clean = LocalSaves.CleanName(saveName);
+        bool exists = clean.Length > 0 && LocalSaves.Exists(LocalSaves.Characters, clean);
+        if ((GUILayout.Button(exists ? "OVERWRITE" : "SAVE", sSegOff, GUILayout.Width(120), GUILayout.Height(28)) || enter) && clean.Length > 0)
+        {
+            if (enter) Event.current.Use();
+            bool ok = LocalSaves.Save(LocalSaves.Characters, clean, charEdit.Copy());
+            Toast(ok ? $"SAVED \"{clean.ToUpperInvariant()}\"" : "COULDN'T SAVE (SEE LOG)");
+            GUIUtility.keyboardControl = 0;
+        }
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
+        GUILayout.Space(4);
+
+        if (saves.Count == 0) Hint("Nothing saved yet: name this look and SAVE.");
+        string current = JsonUtility.ToJson(charEdit);
+        foreach (var info in saves)
+        {
+            GUILayout.BeginHorizontal();
+            var data = LocalSaves.Load<CharacterLook.Data>(LocalSaves.Characters, info.name);
+            bool worn = data != null && JsonUtility.ToJson(data) == current;
+            GUILayout.Label((worn ? "● " : "  ") + info.name, sSaveName, GUILayout.Width(Mathf.Max(140, w - 500)), GUILayout.Height(28));
+            GUILayout.Label(data == null ? "UNREADABLE" : $"{(data.bodyType ?? "").ToUpperInvariant()} · {info.SavedUtc.ToLocalTime():yyyy-MM-dd HH:mm}",
+                            sDim, GUILayout.Width(230), GUILayout.Height(28));
+            if (GUILayout.Button("LOAD", sSegOff, GUILayout.Width(90), GUILayout.Height(28)) && data != null)
+            {
+                charEdit = data.Copy();
+                saveName = info.name;
+                changed = true;
+                Toast($"LOADED \"{info.name.ToUpperInvariant()}\"");
+            }
+            bool armed = deleteArmed == info.name && Time.unscaledTime < deleteArmedUntil;
+            if (GUILayout.Button(armed ? "SURE?" : "DELETE", armed ? sSegOn : sSegOff, GUILayout.Width(90), GUILayout.Height(28)))
+            {
+                if (armed)
+                {
+                    LocalSaves.Delete(LocalSaves.Characters, info.name);
+                    deleteArmed = null;
+                    Toast($"DELETED \"{info.name.ToUpperInvariant()}\"");
+                    // (this pass keeps drawing the old list: same controls as its layout pass)
+                }
+                deleteArmed = info.name; deleteArmedUntil = Time.unscaledTime + 3f;
+            }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+        }
+        Hint($"Saved on this computer: {LocalSaves.Folder(LocalSaves.Characters)} (one JSON file each: copy them to share).");
+        return changed;
+    }
+
+    static string NextCharacterName(List<LocalSaves.Info> saves)
+    {
+        for (int i = saves.Count + 1; ; i++)
+        {
+            string n = $"Character {i}";
+            if (!saves.Exists(x => string.Equals(x.name, n, System.StringComparison.OrdinalIgnoreCase))) return n;
+        }
     }
 
     // "<  Worker  >" through the outfits that have this slot (extra: NONE first)
@@ -389,6 +472,8 @@ public partial class SimMenu
         System.IO.Directory.CreateDirectory(dir);
         CharacterLook.SavePath = System.IO.Path.Combine(dir, "character.json");
         CharacterLook.DeleteSave();
+        LocalSaves.Root = System.IO.Path.Combine(dir, "saves");     // never the user's saves
+        if (System.IO.Directory.Exists(LocalSaves.Root)) System.IO.Directory.Delete(LocalSaves.Root, true);
         for (int i = 0; i < 120; i++) yield return null;
         SetOpen(true);
         tab = CharacterTab;
@@ -426,6 +511,27 @@ public partial class SimMenu
                 yield return Grab(dir, "character_random_" + k);
             }
         }
+        // named saves: two looks, overwrite one, load the other back, delete one
+        bool savesOk = true;
+        void Check(bool c, string what) { if (!c) { savesOk = false; Debug.LogError("[CharacterShots] saves: " + what); } }
+        var lookA = charEdit.Copy();
+        Check(LocalSaves.Save(LocalSaves.Characters, "Field Tech", lookA), "save A");
+        SetBodyType(lib, "Feminine"); charEdit.head = "Witch"; charEdit.body = "Witch"; charEdit.legs = "Witch"; charEdit.feet = "Witch";
+        CharacterChanged();
+        Check(LocalSaves.Save(LocalSaves.Characters, "Witch / C2 operator", charEdit.Copy()), "save B");
+        Check(LocalSaves.Save(LocalSaves.Characters, "witch / c2 OPERATOR", charEdit.Copy()), "overwrite B");
+        Check(LocalSaves.List(LocalSaves.Characters).Count == 2, $"2 saves expected, {LocalSaves.List(LocalSaves.Characters).Count}");
+        var back = LocalSaves.Load<CharacterLook.Data>(LocalSaves.Characters, "field tech");
+        Check(back != null && JsonUtility.ToJson(back) == JsonUtility.ToJson(lookA), "A loads back the same");
+        Check(LocalSaves.Save(LocalSaves.Characters, "Spare", lookA) && LocalSaves.Delete(LocalSaves.Characters, "Spare")
+              && LocalSaves.List(LocalSaves.Characters).Count == 2, "delete");
+        saveName = null;
+        scroll = new Vector2(0, 100000);
+        for (int i = 0; i < 20; i++) yield return null;
+        yield return Grab(dir, "character_saves");
+        scroll = Vector2.zero;
+        Debug.Log($"[CharacterShots] named saves {(savesOk ? "work" : "FAIL")}: {LocalSaves.Folder(LocalSaves.Characters)}");
+
         var saved = CharacterLook.LoadSaved();
         bool same = saved != null && JsonUtility.ToJson(saved) == JsonUtility.ToJson(charEdit);
         Debug.Log($"[CharacterShots] save {(same ? "round-trips" : "DIFFERS")}: {CharacterLook.SavePath}");
@@ -449,6 +555,6 @@ public partial class SimMenu
             yield return Grab(dir, "character_in_world");
         }
         Debug.Log($"[CharacterShots] done: {dir}");
-        Application.Quit(same && wears ? 0 : 1);
+        Application.Quit(same && wears && savesOk ? 0 : 1);
     }
 }
