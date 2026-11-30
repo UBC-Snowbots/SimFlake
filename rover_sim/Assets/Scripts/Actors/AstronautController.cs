@@ -112,7 +112,7 @@ public partial class AstronautController : Actor
     Arm armL, armR;
     Renderer[] bodyRenderers;
 
-    class Leg { public Transform upper, lower, end, foot, toe; public float offset; public Vector3 animFoot; }
+    class Leg { public Transform upper, lower, end, foot, toe; public float offset, pkGround; public Vector3 animFoot; }
     class Arm
     {
         public Transform upper, lower, wrist, finger, thumb;
@@ -450,7 +450,7 @@ public partial class AstronautController : Actor
             Vector3 up = transform.up;
             float rootY = transform.position.y;
             float drop = Crouch * crouchHipDrop;
-            float tuck = mantle.active ? MantleTuck : Grounded ? 0 : Mathf.Clamp01(airTime * 4f) * 0.22f;
+            float tuck = mantle.active ? 0 : Grounded ? 0 : Mathf.Clamp01(airTime * 4f) * 0.22f;
             float minOffset = 0;
             foreach (var leg in new[] { legL, legR })
             {
@@ -463,11 +463,13 @@ public partial class AstronautController : Actor
             drop += -minOffset + LandImpact * 0.04f;
             hipDropSmooth = Mathf.Lerp(hipDropSmooth, drop, 1 - Mathf.Exp(-Time.deltaTime * 15f));
             bodyBone.position -= up * hipDropSmooth;
+            ParkourPelvis();   // sprint bounce / lean / twist, mantle lean (AstronautParkour.cs)
             foreach (var leg in new[] { legL, legR })
             {
                 Vector3 f = leg.animFoot + up * (leg.offset + tuck) + transform.forward * tuck * 0.3f;
-                leg.foot.position = f;
                 Vector3 pole = leg.lower.position + transform.forward * 0.5f + up * 0.1f;
+                ParkourFoot(leg, leg == legR ? 1f : -1f, ref f, ref pole);
+                leg.foot.position = f;
                 TwoBoneIK(leg.upper, leg.lower, leg.end, f, pole);
             }
         }
@@ -521,6 +523,7 @@ public partial class AstronautController : Actor
             want = transform.InverseTransformPoint(head.position + transform.up * 0.1f + lookFwd * 0.09f);
         }
         else want = new Vector3(0, Mathf.Lerp(eyeHeight, crouchEyeHeight, Crouch), 0.1f);
+        want.y -= EyeBob;   // first person steadies most of the sprint bounce (the head does, in people)
         eyeSmooth = eyeInit ? Vector3.Lerp(eyeSmooth, want, 1 - Mathf.Exp(-Time.deltaTime * 14f)) : want;
         eyeInit = true;
         Look.localPosition = eyeSmooth;
@@ -530,7 +533,7 @@ public partial class AstronautController : Actor
     {
         if (arm.upper == null || arm.wrist == null) return;
         if (t.active) arm.last = t;
-        arm.weight = Mathf.MoveTowards(arm.weight, t.active ? 1f - dip : 0f, Time.deltaTime * 6f);
+        arm.weight = Mathf.MoveTowards(arm.weight, t.active ? 1f - dip : 0f, Time.deltaTime * ArmBlendRate);
         float w = arm.weight;
         if (w < 1e-3f) return;
         var h = t.active ? t : arm.last;

@@ -8,6 +8,8 @@ using UnityEngine;
 // wall is refused, then turns the mode off again. Pictures + [ParkourShots] lines; exit 1 if a check fails.
 public partial class SimMenu
 {
+    bool shotsHideHud;   // pictures of the body: no hotbar over the feet
+
     IEnumerator ParkourShots(string dir)
     {
         System.IO.Directory.CreateDirectory(dir);
@@ -17,6 +19,7 @@ public partial class SimMenu
         if (a == null) { Debug.LogError("[ParkourShots] no astronaut"); Application.Quit(1); yield break; }
         a.scripted = true;
         a.Hotbar.Select(a.Hotbar.items.Count);   // empty hands
+        shotsHideHud = true;
         var fails = new List<string>();
         void Check(bool ok, string what) { Debug.Log($"[ParkourShots] {(ok ? "PASS" : "FAIL")} {what}"); if (!ok) fails.Add(what); }
         yield return Wait(1f);
@@ -57,12 +60,52 @@ public partial class SimMenu
         yield return Wait(0.3f);
         a.scriptMove = new Vector2(0, 1); a.scriptRun = true;
         yield return Wait(1.5f);
-        yield return Grab(dir, "tp_side_sprint_a");
-        yield return Wait(0.13f);
-        yield return Grab(dir, "tp_side_sprint_b");
-        a.thirdPersonOrbit = 160;
-        yield return Wait(0.3f);
-        yield return Grab(dir, "tp_front_sprint");
+        // planted feet: how fast a foot moves over the ground while it is down (within 2 cm of its lowest)
+        {
+            float tSprint = 0;
+            var samples = new List<(int foot, Vector3 p, float above, float dt)>();
+            for (float t = 0; t < 1.5f; t += Time.deltaTime)
+            {
+                yield return null;
+                for (int k = 0; k < 2; k++) { Vector3 p = a.FootPosition(k == 1); samples.Add((k, p, p.y - Ground(p).y, Time.deltaTime)); }
+                tSprint += a.SprintBlend * Time.deltaTime;
+            }
+            float low = float.MaxValue;
+            foreach (var q in samples) low = Mathf.Min(low, q.above);
+            float slipDist = 0, slipTime = 0;
+            for (int i = 2; i < samples.Count; i++)
+            {
+                var (k, p, above, dt) = samples[i]; var prev = samples[i - 2];
+                if (above > low + 0.02f || prev.above > low + 0.02f) continue;
+                Vector3 d = p - prev.p; d.y = 0;
+                slipDist += d.magnitude; slipTime += dt;
+            }
+            float slip = slipTime > 0 ? slipDist / slipTime : -1;
+            Debug.Log($"[ParkourShots] sprint: blend {tSprint / 1.5f:0.00}, ankle lowest {low * 100:0.0} cm, feet down {slipTime / 1.5f * 50:0} % of the time per foot, moving {slip:0.00} m/s over the ground while down");
+            Check(tSprint / 1.5f > 0.9f, "full speed uses the procedural sprint");
+            Check(slip >= 0 && slip < 1.5f, $"stance feet stay planted ({slip:0.00} m/s while down, running at {a.parkourRunSpeed})");
+        }
+        // one stride in slow motion, from the side and from the front three-quarters
+        Time.timeScale = 0.15f;
+        shotsHideHud = true; a.thirdPersonDistance = 4.2f; a.scriptPitch = 14;
+        foreach (var (orbit, tag) in new[] { (90f, "side"), (140f, "front") })
+        {
+            a.thirdPersonOrbit = orbit;
+            yield return Wait(0.05f);
+            float p0 = a.SprintPhase;
+            for (int k = 0; k < 8; k++)
+            {
+                float want = Mathf.Repeat(p0 + k / 8f, 1f);
+                while (Mathf.Abs(Mathf.DeltaAngle(a.SprintPhase * 360f, want * 360f)) > 12f) yield return null;
+                yield return Grab(dir, $"sprint_{tag}_{k}");
+            }
+        }
+        a.SetView(AstronautController.ViewMode.FirstPerson); a.scriptPitch = 10;
+        yield return Wait(0.05f);
+        for (int k = 0; k < 2; k++) { yield return Grab(dir, $"fp_sprint_{k}"); yield return Wait(0.06f); }
+        a.scriptPitch = 5; a.thirdPersonDistance = 3.4f;
+        a.SetView(AstronautController.ViewMode.ThirdPerson);
+        Time.timeScale = 1f;
         a.scriptMove = Vector2.zero; a.scriptRun = false;
         yield return Wait(1f);
 
@@ -82,7 +125,7 @@ public partial class SimMenu
             float top = gy + height;
             Physics.SyncTransforms();
             int before = a.MantleCount;
-            a.thirdPersonOrbit = 90; a.thirdPersonDistance = 4f; a.scriptPitch = 5;
+            a.thirdPersonOrbit = height > 2f ? 60f : 90f; a.thirdPersonDistance = 4f; a.scriptPitch = 5;
             a.scriptMove = new Vector2(0, 1);
             bool jumped = false, shot = false;
             for (float t = 0; t < 3f; t += Time.deltaTime)
@@ -91,10 +134,15 @@ public partial class SimMenu
                 if (!jumped && dist < 1.1f) { a.scriptJump = true; jumped = true; }
                 if (a.Mantling && !shot)
                 {
-                    yield return Wait(0.12f);
-                    yield return Grab(dir, $"tp_side_mantle_{height:0.0}m_a");
-                    yield return Wait(0.15f);
-                    yield return Grab(dir, $"tp_side_mantle_{height:0.0}m_b");
+                    // the climb in slow motion
+                    Time.timeScale = 0.2f;
+                    foreach (float u in new[] { 0.08f, 0.22f, 0.36f, 0.5f, 0.62f, 0.74f, 0.86f, 0.97f })
+                    {
+                        while (a.Mantling && a.MantleProgress < u) yield return null;
+                        if (!a.Mantling) break;
+                        yield return Grab(dir, $"mantle_{height:0.0}m_{Mathf.RoundToInt(u * 100):00}");
+                    }
+                    Time.timeScale = 1f;
                     shot = true;
                 }
                 if (a.MantleCount > before && t > 0.3f) break;

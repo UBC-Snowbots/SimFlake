@@ -738,7 +738,7 @@ public partial class SimMenu : MonoBehaviour
         bool shot = shotPath != null && Event.current.type == EventType.Repaint;
         if (shot) BeginShot();
         bool showToast = toast != null && Time.unscaledTime < toastUntil;
-        bool actorHud = !open && Actor.Current != null;
+        bool actorHud = !open && Actor.Current != null && !shotsHideHud;
         bool title = OnTitle;
         if (!open && !showToast && !actorHud && !title) { if (shot) EndShot(); return; }
         if (!themeReady) BuildTheme();
