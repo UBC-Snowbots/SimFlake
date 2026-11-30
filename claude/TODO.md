@@ -49,7 +49,7 @@ The astronaut lying on the ground (resting, or "astronaut down" for the rover to
 ## More task worlds
 
 One scene per task, like `TaskWorlds/UrcAutonomySite` (route finding + astronaut, rules 1.e). See `claude/urc-rules.md` for
-the rules and what each mission needs.
+the rules and what each mission needs, and `claude/urc-interactables.md` for every course object to build.
 
 - **Delivery mission (1.c):** pick up / deliver objects (up to 5 kg, 40 cm, graspable feature up to 7.5 cm), open toolboxes,
   read signs held by astronauts (actors + `SignItem` already exist), search large areas, out of radio line of sight. Terrain

@@ -11,7 +11,8 @@ playable astronaut. Rule numbers below are the PDF's (e.g. 1.e.vi).
   `https://drive.google.com/uc?id=1rsKkkrWkLyB8JmJG5VgD8T7EQ4WewH5A&export=download`. It has 8 pages, sha256
   `356549544e86041938e0d5b633cf7d0bb3875e2777f3be0d8bc676dd0734678d` (the copy read on 2026-11-27). `pdftotext -layout` converts it
   cleanly. If the hash changes, the rules were revised: re-read section 1.e and update this file.
-- Q&A: the URC site's Q&A section. Its answers count as rules (PDF preamble). It hasn't been checked for astronaut rulings yet.
+- Q&A: <https://urc.marssociety.org/home/requirements-guidelines/qa>. Its answers count as rules (PDF preamble). Read 2026-11-30
+  (last entry 2026-11-12); the rulings that touch course objects and the astronaut are in `claude/urc-interactables.md`.
 - Logistics / site map: <https://urc.marssociety.org/home/about-urc/urc-logistics> (Google My Maps KML, id `1AaiO9T-Z5DiZWh9EVBt0zuJavZs`).
 - Dates: competition June 2-5, 2027 at MDRS (Hanksville, Utah). PDR due Dec 2, 2026; SAR due Mar 5, 2027.
 
