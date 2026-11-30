@@ -134,6 +134,22 @@ public class ChassisTestRunner : MonoBehaviour
         {
             shots = Shoot(pivot, () => pivot.broken);
             Check(pivot.broken, $"{pivot.label} shot off after {shots} pellets ({cb.joints.Count(j => j.carried)} parts came off with it)");
+            yield return new WaitForSeconds(1.5f);
+            // what came off with it can still be shot off the debris: one wheel, then the bogie (if any), then the rest
+            var onIt = cb.joints.Where(j => j.carried && !j.broken).ToList();
+            var order = onIt.Where(j => j.part == ChassisBreakage.Part.Wheel).Take(1)
+                .Concat(onIt.Where(j => j.part != ChassisBreakage.Part.Wheel))
+                .Concat(onIt.Where(j => j.part == ChassisBreakage.Part.Wheel).Skip(1)).ToList();
+            foreach (var c in order)
+            {
+                var from = c.body.transform.parent != null ? c.body.transform.parent.name : "-";
+                shots = Shoot(c, () => c.broken);
+                yield return new WaitForSeconds(0.5f);
+                var dwc = c.body.GetComponent<DriveWheel>();
+                Check(c.broken && c.body.isRoot && c.body.transform.parent == null && (dwc == null || dwc.Detached),
+                      $"{c.label} shot off the debris (was on {from}) after {shots} pellets, now loose on its own");
+            }
+            Check(onIt.Count > 0, $"{onIt.Count} parts on the {pivot.label} were shootable after it came off");
         }
         yield return new WaitForSeconds(2f);
         System.Func<ChassisBreakage.Part, float> hp = p => ChassisBreakage.Strengths(p).health;

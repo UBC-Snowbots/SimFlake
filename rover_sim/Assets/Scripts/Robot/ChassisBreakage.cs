@@ -44,7 +44,7 @@ public class ChassisBreakage : MonoBehaviour
         public Vector3 pivotLocal;                 // in the body's space
         public float maxForce, maxMoment;          // N, N·m before WheelStrength and integrity
         public bool broken;                        // came off (itself)
-        public bool carried;                       // on a part that came off (not checked any more)
+        public bool carried;                       // on a part that came off: no load checks any more, but it can still be shot off the debris
         public string brokeBecause;
         /// <summary>Filtered force (N) and moment (N·m) now, load = largest fraction of the limits, peak = highest so far.</summary>
         public float force, moment, load, peak, peakForce, peakMoment;
@@ -355,10 +355,11 @@ public class ChassisBreakage : MonoBehaviour
 
     // ---------------------------------------------------------------- breaking off
 
-    /// <summary>Take this part off now. <paramref name="why"/> = the reason for the log (null: the load that did it).</summary>
+    /// <summary>Take this part off now. <paramref name="why"/> = the reason for the log (null: the load that did it). Also works on a
+    /// part that already came off with another (a wheel on a rocker that was shot off): it comes off that debris.</summary>
     public void Break(Joint j, string why)
     {
-        if (j == null || j.broken || j.carried || j.body == null) return;
+        if (j == null || j.broken || j.body == null) return;
         j.brokeBecause = why ?? (j.force / j.ForceLimit >= j.moment / j.MomentLimit
             ? $"{j.force:0} N {(j.part == Part.Wheel ? "along the axle" : "")} > {j.ForceLimit:0} N"
             : $"{j.moment:0} N·m bending > {j.MomentLimit:0} N·m");

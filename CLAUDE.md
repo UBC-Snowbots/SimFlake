@@ -886,7 +886,8 @@ test `Tools/ChassisTestRunner.cs`.
   testing. Measured peaks and margins: below.
 - **Coming off:** like the arm (body out of the articulation, own root, keeps its velocity, ignores the part it was on). Wheels in it
   `DriveWheel.Detach()`: no drive, no tyre model, no sound, colliders on Default and colliding with soil terrains/stones again.
-  Sensors on it go offline (`RobotDamage.Apply` checks `ChassisBreakage.OnRover`). `RockerDifferential` lets go when a rocker is gone.
+  Sensors on it go offline (`RobotDamage.Apply` checks `ChassisBreakage.OnRover`). Parts on a part that came off (`carried`: no
+  more load checks) can still be shot off the debris (a rocker's bogie, then its wheels), each its own loose body. `RockerDifferential` lets go when a rocker is gone.
   **FIX CHASSIS** (ROVER AND WORLD > CHASSIS, ADVANCED > ROVER BODY > BREAKAGE, `ChassisBreakage.Repair`) puts the same objects
   back at their rest pose (and what came off with them), reconnects, re-ignores self-collisions. Toast + `[ChassisBreakage]` log line.
 - ADVANCED > ROVER BODY > BREAKAGE: each part's load now / peak (% of its limit), RESET PEAKS. Shots: see `claude/cake/` (structure
@@ -894,7 +895,7 @@ test `Tools/ChassisTestRunner.cs`.
 - Flags: `--no-chassis-breakage` (loads still measured), `--chassis-peaks` (logs `[ChassisBreakage] PEAKS` per rover when it goes
   away, e.g. every bench spawn; `tools/drive_bench.sh -- --chassis-peaks`).
 - Test: `<player> -batchmode -nographics --chassis-test --world ChassisPlayground --rover chassis2026|chassis2024|mini`: hard regular
-  driving (nothing may come off), shoots a wheel, the mast and a rocker off, checks the wheel lies on the ground and the rover drives
+  driving (nothing may come off), shoots a wheel, the mast and a rocker off, then each part still on the rocker debris, checks the wheel lies on the ground and the rover drives
   on five, repairs (all back within 3 cm, drives straight), then wheel strength x0.05 until a wheel comes off by load. `[ChassisTest]` PASS/FAIL, exit 1 on a fail.
 - **Measured** (0.1 s vector filter, highest load in % of the limit at default strength; `--chassis-peaks`):
   | run | wheels | mast | bogies | rockers |
