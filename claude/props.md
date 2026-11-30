@@ -1,8 +1,8 @@
-# Props: interactable course objects (keyboard so far) and the Warehouse world
+# Props: interactable course objects (keyboard, rock pick hammer) and the Warehouse world
 
 The URC course objects being recreated (list: `claude/urc-interactables.md`). Each prop builds its meshes and textures in code at run
 time; the prefab only holds settings. Physics is real: keys and (later) buttons are rigid bodies a gripper pushes, and their sound comes
-from the same events. Written 2026-11-30, when the keyboard was built.
+from the same events. Written 2026-11-30, when the keyboard was built; the rock pick hammer was added the same day.
 
 ## Files
 
@@ -20,7 +20,13 @@ from the same events. Written 2026-11-30, when the keyboard was built.
 | `Scripts/Audio/KeyboardSound.cs` | The keyboard's sound (part PROPS) |
 | `Scripts/Tools/PropPoke.cs` | LMB presses keys (mouse / astronaut hand) |
 | `Scripts/Tools/KeyboardTestRunner.cs` | `--keyboard-test` |
-| `Scripts/Editor/PropsSetup.cs` | Spec asset (created once, never overwritten), material templates, `Prefabs/Props/Keyboard/Keyboard_K552.prefab` |
+| `Scripts/Props/PropGeometry.cs` | Shared: lofted superellipse solids (`Loft`), exact mass / centre of mass / inertia of closed meshes (`MassProps`, `Apply` to a Rigidbody) |
+| `Scripts/Props/Hammer/RockPickHammer.cs` | The rock pick hammer: shape tables, meshes, hulls, mass from the shape, contacts (impacts, scraping, `Lifted`), modes |
+| `Scripts/Props/Hammer/HammerRos.cs` | Optional sim-only topics `/sim/hammer/pose`, `/sim/hammer/lifted` |
+| `Scripts/Audio/HammerSound.cs` | The hammer's sound (part PROPS) |
+| `Scripts/Tools/HammerTestRunner.cs` | `--hammer-test` |
+| `tools/props/hammer_modes.py` | Mass check and vibration modes (beam FE) of the hammer's shape; prints the `DefaultModes` table |
+| `Scripts/Editor/PropsSetup.cs` | Spec asset (created once, never overwritten), material templates, `Prefabs/Props/Keyboard/Keyboard_K552.prefab`, `Prefabs/Props/Hammer/RockPick_KEILEOHO.prefab` |
 | `Scripts/Editor/WarehouseBuilder.cs` | `Scenes/Warehouse.unity` + `Worlds/Warehouse/` |
 
 ## The keyboard (Redragon K552 KUMARA, rule 1.d.ii)
@@ -112,6 +118,82 @@ from the same events. Written 2026-11-30, when the keyboard was built.
   - 3.70 mm at full force.
 - **ArUco check:** OpenCV detects all four panel tags (ids 1-4) in the straight-on picture, 33-36 px tags at 0.5 m. None at 1.3 m.
 
+## The rock pick hammer (KEILEOHO 32 oz, rules 1.e.viii Fetch / 1.e.x Give)
+
+**What it is, and where each number came from:**
+- **Model:** the rules link Amazon B08C5D2FHD. Search results name it the **KEILEOHO 32 oz Rock Pick Hammer**: one-piece drop-forged
+  steel, 11.8 in (300 mm) long, 6.7 x 0.98 in (170 x 25 mm) head, ~0.91 kg, square flat face and a pointed pick, shock-reduction grip.
+  Amazon.de shows the same ASIN as YeVhear with a rubber handle. Amazon blocks bots, so the listing wasn't read. It's a rock pick, **not a
+  claw hammer** (the user asked for "claw hammer"; checked and built the rules' one).
+- **Shape (estimates that match those numbers):** tables of superellipse sections in `RockPickHammer` (mm):
+  - head along x through the eye: face at -55 (26 x 23 mm, chamfered), eye 27 x 23, the pick tapering and dropping 8.5 mm to a point at +115;
+  - shank 17 x 10 mm from the grip to 235, the neck flaring into the head from 235 to 272.5;
+  - TPR grip 0-135 mm (34 x 25 at the flared butt), over a steel tang.
+  `tools/props/hammer_modes.py` has a copy of the tables: change both.
+- **Mass from the shape** (`PropGeometry.MassProps`, steel 7850, TPR 1150 kg/m³): **0.885 kg** (listing 0.907, -2.4 %). Centre of mass
+  230 mm up the handle (2.8 mm toward the pick). Principal inertia 64 / 7.4 / 71 kg cm². The Rigidbody gets these, not Unity's from colliders.
+- **Look:** brushed steel (metallic 0.9, smoothness 0.62); grip black with a yellow band. **The grip colours aren't confirmed**:
+  generic 32 oz picks come black/yellow or blue/black. They're fields on the prefab.
+
+**Physics:**
+- **Colliders:** six convex hulls (head face, head pick, shank, neck, grip butt, grip top), steel 0.5 / 0.4 friction and 0.2 bounce,
+  grip 0.9 / 0.8 and 0.3 (handbook ranges, estimates). `ContinuousDynamic`, max angular velocity 100 rad/s (project default 7).
+- **Hulls are kept to ≤ 32 vertices** (8 points round a section, ≤ 4 sections each). **Why:** PhysX finds a bigger hull's support point
+  by hill climbing, which stalls on near-coplanar points. With 12 x 8 points the contacts met the head up to 12 mm short of its end
+  and the grip's butt sank 6.2 mm into the floor (ComputePenetration and ClosestPoint agreed; raycasts saw the full hull, so it
+  looked fine in the editor). Contacts still round sharp edges by ~3 mm (the contact margin).
+- **Shank and neck are separate hulls.** One hull over both made the shank ~6 mm fatter a side, so a gripper closed on air.
+- **Impacts** (`RockPickHammer.Impacts`): a contact pair's impulse jumping above 3 x the weight's impulse per step and to twice the step before.
+  It isn't `OnCollisionEnter`: with speculative / CCD contacts that fires a step before the touch, with no impulse.
+  - Energy = what the impact takes out: normal impulse Jn = m_eff v (1 + e), loss ½ m_eff v² (1 - e²), where e is PhysX's averaged
+    bounciness above the 2 m/s bounce threshold and m_eff = 1 / (1/m + (r x n)·I⁻¹(r x n)).
+  - Clamped to the kinetic energy it had: landing on the head while the grip already pivots on the ground, the free-body m_eff is too small.
+- **Scraping:** sliding contacts give friction power μ N v (μ averaged like PhysX).
+- **Lifted** (Fetch's criterion): touching only rover / arm parts (any ArticulationBody) for 0.25 s. `OnGround`, `TouchingRover` too.
+  A sleeping body reports no contacts, so it keeps the last ones.
+- **Built under one child** (`Generated (RockPickHammer)`), so `Instantiate` of a built hammer rebuilds instead of doubling.
+
+**Sound** (`HammerSound`, part PROPS):
+- **Modes:** the hammer's own free-free bending modes, from a beam FE of the shape (`tools/props/hammer_modes.py`: planar frame for
+  in-plane modes, grillage with Saint-Venant torsion for out-of-plane).
+  - Handle modes 309-3520 Hz damped fast by the grip; head modes 1497 Hz (50 ms) and 4.4-4.6 kHz.
+  - Decays come from loss factors: steel 2e-4, ground contact 4e-3, grip 0.06 x the mode's kinetic energy in the grip. **Estimates.**
+- **Which modes ring:** the mode's motion where it was hit (head / shank / grip) x the spectrum of a half-sine force pulse of the
+  **Hertz contact time** x radiation efficiency (ka)²/(1+(ka)²).
+  - Contact times: steel on concrete/rock 0.35 ms (it clangs at 1.5 kHz); steel on soil 4.2 ms and the grip 4.6 ms (they only thud).
+  - Plus the floor's / ground's own thud (260 Hz / 120 Hz).
+- **Efficiencies** (fields, estimates): ring 0.01, thud 1e-4, scrape 2e-3. A head striking concrete radiates ~2.3e-4 of the impact.
+  The ISO tapping machine radiates ~1.5-5e-4 in all.
+- **Measured** (`--hammer-test`, scaled to 1 m), 1 m drops:
+  - Warehouse concrete: 109-112 dB peak. Energy in 0.6-2 kHz, centroid ~1.5 kHz, -20 dB in 60-75 ms.
+  - URC soil: ~100 dB (thud).
+  - The grip landing: ~96 dB. Dragging at 0.3 m/s: ~1.1 W of friction.
+- **Not calibrated:** drop the real hammer from 1 m onto concrete with a phone 1 m away and compare the level and the ring (1.5 kHz?).
+
+**Ground truth (sim only)** (`HammerRos`, on the Warehouse floor hammer and the URC site one, so one per scene):
+- `/sim/hammer/pose`: geometry_msgs/PoseStamped at 10 Hz, frame `sim_world` (ENU, scene origin, 1 m units). Position = the centre of mass;
+  orientation x = handle toward the head, y = toward the pick, z = out of the side.
+- `/sim/hammer/lifted`: std_msgs/Bool, on every change and at 1 Hz.
+- Checked against a real rosbridge (domain 199): 9.8 Hz, the pose matched where it lies.
+
+**Test:** `<player> -batchmode --world Warehouse --rosbridge-url ws://192.0.2.1:9 --hammer-test <dir>`. `--world UrcAutonomySite` works too:
+on terrain it tests 2 m east of the site's hammer. Add `-nographics` to skip the pictures.
+- **Checks:**
+  - mass within 5 % of the listing, centre of mass 200-260 mm;
+  - contacts see every hull (≤ 3.5 mm at sharp edges);
+  - every placed hammer rests, not lifted; a copy rebuilds once;
+  - lying: sinks < 2 mm;
+  - drops from 1 m (flat, head first, tumbling): rest within 3 s, < 5 mm into the ground under them, first impact ≤ m g h;
+  - drag: break-away and sliding μ between steel's and grip's average with the ground's material;
+  - Lifted on an immovable ArticulationBody tray and not after it's gone;
+  - pinch: two 40 N pads (friction 1.0) on the straight shank, their top edge at the centre of mass, lift it 20 cm (on a flat slab).
+- **Writes:** `hammer.wav` (full scale 10 Pa = 114 dB), `impacts.csv` (with each impact's wav sample), pictures.
+- **Results 2026-11-30, PASS in both worlds:**
+  - Warehouse: rests 2° from flat; drops ≤ 0.7 mm deep; μ 0.64 break-away / 0.58 sliding; pinch slip 1.8 mm, pivot 3.5°.
+  - URC site: ≤ 1.3 mm into the terrain; μ 0.63 / 0.52 on CustomDirt; pinch slip 0.06 mm.
+- **Grasp finding:** pads over the neck's flare (just above the centre of mass) wedge on it and the hammer pivots ~30° about the pinch.
+  On the straight shank below the centre of mass it holds level.
+
 ## Warehouse world (`Scenes/Warehouse.unity`)
 
 **Layout:** steel portal-frame warehouse, 40 x 28 m, 9 m to the eaves:
@@ -119,7 +201,8 @@ from the same events. Written 2026-11-30, when the keyboard was built.
   skylights.
 - **Lights:** six high-bay lamps (spot lights; shadows from the two over the props), trilight ambient, a realtime reflection probe on awake
   (no sky indoors).
-- **Rest of the room:** pallet racking with a placard per future prop (lander parts, cache, toolboxes, delivery objects, locks/hose, hammer),
+- **Rest of the room:** pallet racking with a placard per future prop (lander parts, cache, toolboxes, delivery objects, locks/hose; the
+  hammer's bay has one on its lower shelf),
   pallets, a tool chest, roll-up doors.
 
 **Props:**
@@ -131,6 +214,8 @@ from the same events. Written 2026-11-30, when the keyboard was built.
   - **Placement:** the panel itself is our guess at a lander mounting.
 - **Rover:** chassis_2026 parked 3.4 m in front of the panel, inside a yellow ROVER TEST AREA. Mount the arm with ROVER AND WORLD >
   CONFIGURATION > ARM.
+- **Rock pick hammer** lying on the floor of the rover test area at (1.4, 4.8), handle at 35°, with a floor label and `/sim/hammer/*`
+  (`HammerAt`, `HammerYaw`). It's about 2 m ahead-left of the rover, clear of the panel.
 - **Astronaut** by the bench (Tab).
 - **Camera:** spectator camera (FreeFlyCamera).
 
@@ -139,6 +224,15 @@ from the same events. Written 2026-11-30, when the keyboard was built.
 Positions are the constants at the top.
 
 ## Not done / next
+
+- **Hammer:**
+  - **The arm has never picked it up.** `arm.md` measured the fingers closing to ~57 mm (EE at +122°). The shank is 17-19 mm wide and
+    the head 23 mm, so if that's the gripper's limit it can't pinch the hammer. The URDF's finger joints have 93.5 mm of travel each:
+    check how far they really close (`tools/arm_test.sh`) before designing the Fetch grasp. Otherwise scoop or hook it.
+  - The astronaut can't pick it up (no `ItemPickup` / hotbar item for it).
+  - The URC site hammer only sits on PhysX terrain: it doesn't sink into the soil model or leave a print.
+  - The sound is uncalibrated (see above).
+  - The grip colour isn't confirmed.
 
 - The **e-paper display** (4.3", 800x600, linked with the keyboard; judges reset it). Typed text is already in `KeyboardProp.Typed`.
 - No lander yet: the panel is a stand-in.

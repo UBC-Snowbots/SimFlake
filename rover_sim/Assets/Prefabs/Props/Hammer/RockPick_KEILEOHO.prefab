@@ -1,0 +1,116 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &5488842552276142381
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 5220979666365795631}
+  - component: {fileID: 1697477412147833803}
+  m_Layer: 0
+  m_Name: RockPick_KEILEOHO
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &5220979666365795631
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5488842552276142381}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1697477412147833803
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5488842552276142381}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 208437060cb61dbb59babf8a7f052c2e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  model: KEILEOHO 32 oz rock pick (Amazon B08C5D2FHD)
+  listedMass: 0.907
+  steelDensity: 7850
+  gripDensity: 1150
+  steelStaticFriction: 0.5
+  steelDynamicFriction: 0.4
+  steelBounce: 0.2
+  gripStaticFriction: 0.9
+  gripDynamicFriction: 0.8
+  gripBounce: 0.3
+  steelColor: {r: 0.66, g: 0.67, b: 0.69, a: 1}
+  steelSmoothness: 0.62
+  gripColor: {r: 0.045, g: 0.045, b: 0.048, a: 1}
+  accentColor: {r: 0.95, g: 0.7, b: 0.05, a: 1}
+  steelMaterial: {fileID: 2100000, guid: 2e3690eae554dd53392b196ea9b122e3, type: 2}
+  gripMaterial: {fileID: 2100000, guid: b31cbe3d26a676345ba5885cb6614b3b, type: 2}
+  ringEfficiency: 0.01
+  thudEfficiency: 0.0001
+  scrapeEfficiency: 0.002
+  modes:
+  - hz: 309
+    decayMs: 27.3
+    head: 0.16
+    shank: 0.75
+    grip: 1
+  - hz: 464
+    decayMs: 23.1
+    head: 0.71
+    shank: 0.7
+    grip: 1
+  - hz: 964
+    decayMs: 8.6
+    head: 0.13
+    shank: 0.73
+    grip: 1
+  - hz: 1250
+    decayMs: 6.8
+    head: 0.66
+    shank: 0.41
+    grip: 1
+  - hz: 1497
+    decayMs: 50.6
+    head: 1
+    shank: 0.04
+    grip: 0.01
+  - hz: 1982
+    decayMs: 4
+    head: 0.07
+    shank: 0.67
+    grip: 1
+  - hz: 2799
+    decayMs: 3.7
+    head: 0.64
+    shank: 0.86
+    grip: 1
+  - hz: 3520
+    decayMs: 2.4
+    head: 0.07
+    shank: 0.77
+    grip: 1
+  - hz: 4396
+    decayMs: 2.6
+    head: 1
+    shank: 0.52
+    grip: 0.78
+  - hz: 4568
+    decayMs: 16.4
+    head: 1
+    shank: 0.06
+    grip: 0.02

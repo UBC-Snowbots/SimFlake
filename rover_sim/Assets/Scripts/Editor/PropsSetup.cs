@@ -16,21 +16,23 @@ namespace SimFlake.EditorTools
         public const string KeyboardPrefab = Dir + "/Keyboard_K552.prefab";
         public const string OutemuBlue = Dir + "/Switch_OutemuBlue.asset";
         public const string MatDir = Dir + "/Materials";
+        public const string HammerDir = "Assets/Prefabs/Props/Hammer";
+        public const string HammerPrefab = HammerDir + "/RockPick_KEILEOHO.prefab";
 
-        [MenuItem("SimFlake/Props/Set Up Props (keyboard)", priority = 330)]
-        public static void SetUp() => EnsureKeyboard();
+        [MenuItem("SimFlake/Props/Set Up Props (keyboard, hammer)", priority = 330)]
+        public static void SetUp() { EnsureKeyboard(); EnsureHammer(); }
 
         public static void SetUpFromCommandLine()
         {
-            try { EnsureKeyboard(); EditorApplication.Exit(0); }
+            try { SetUp(); EditorApplication.Exit(0); }
             catch (System.Exception e) { Debug.LogException(e); EditorApplication.Exit(1); }
         }
 
         /// <summary>Standard material template (a .mat, so player builds include the shader and the emission variant).</summary>
-        public static Material Template(string name, Color c, float metallic, float smooth, bool emission = false)
+        public static Material Template(string name, Color c, float metallic, float smooth, bool emission = false, string dir = MatDir)
         {
-            Directory.CreateDirectory(MatDir);
-            string path = $"{MatDir}/{name}.mat";
+            Directory.CreateDirectory(dir);
+            string path = $"{dir}/{name}.mat";
             var m = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (m == null) { m = new Material(Shader.Find("Standard")); AssetDatabase.CreateAsset(m, path); }
             m.color = c;
@@ -68,6 +70,21 @@ namespace SimFlake.EditorTools
             Object.DestroyImmediate(go);
             AssetDatabase.SaveAssets();
             Debug.Log("[Props] saved " + KeyboardPrefab);
+            return prefab;
+        }
+
+        /// <summary>The rock pick hammer (URC 2027 1.e.viii): settings only, it builds itself on Awake. Rewritten every time.</summary>
+        public static GameObject EnsureHammer()
+        {
+            Directory.CreateDirectory(HammerDir);
+            var go = new GameObject("RockPick_KEILEOHO");
+            var h = go.AddComponent<RockPickHammer>();
+            h.steelMaterial = Template("Hammer_Steel", h.steelColor, 0.9f, h.steelSmoothness, false, HammerDir + "/Materials");
+            h.gripMaterial = Template("Hammer_Grip", h.gripColor, 0, 0.28f, false, HammerDir + "/Materials");
+            var prefab = PrefabUtility.SaveAsPrefabAsset(go, HammerPrefab);
+            Object.DestroyImmediate(go);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Props] saved " + HammerPrefab);
             return prefab;
         }
 

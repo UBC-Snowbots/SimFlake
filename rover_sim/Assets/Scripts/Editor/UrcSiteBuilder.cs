@@ -793,16 +793,65 @@ namespace SimFlake.EditorTools
             // The astronaut (1.e.v) is the playable prefab (Resources/Actors/Astronaut.prefab), placed at 'Astronaut' by
             // AstronautSetup outside "Generated World", so a rebuild keeps it. Re-run that setup if this point moves.
 
-            // rock pick hammer to fetch (1.e.viii): ~33 cm, 0.65 kg, loose on the ground
-            var h = Group(site, "Rock pick hammer (fetch, 1.e.viii)", OnGround(Hammer, 0.03f), 40);
-            var rb = h.gameObject.AddComponent<Rigidbody>(); rb.mass = 0.65f;
-            Prim(PrimitiveType.Cylinder, h, "handle", new Vector3(0, 0, 0), new Vector3(0.032f, 0.14f, 0.032f), blue, new Vector3(90, 0, 0));
-            Prim(PrimitiveType.Cube, h, "head", new Vector3(0, 0, 0.15f), new Vector3(0.17f, 0.028f, 0.03f), steel);
+            // rock pick hammer to fetch (1.e.viii): the KEILEOHO 32 oz prop (claude/props.md), loose on the ground
+            PlaceHammer(site, Hammer, Ground(Hammer));
 
             // corner posts of the rules' square mile
             var corners = Group(site, "Square mile corners (rule 1.e.xiii)", Vector3.zero);
             foreach (var c in new[] { new Vector2(SquareMile.xMin, SquareMile.yMin), new Vector2(SquareMile.xMax, SquareMile.yMin), new Vector2(SquareMile.xMin, SquareMile.yMax), new Vector2(SquareMile.xMax, SquareMile.yMax) })
                 Prim(PrimitiveType.Cylinder, corners, "corner post", OnGround(c, 1.5f), new Vector3(0.08f, 1.5f, 0.08f), orange);
+        }
+
+        public const string HammerName = "Rock pick hammer (fetch, 1.e.viii)";
+        const float HammerYaw = 40f;
+
+        /// <summary>The hammer prefab lying on its side at <paramref name="at"/> (ground height <paramref name="groundY"/>), with /sim/hammer/*.</summary>
+        static void PlaceHammer(Transform parent, Vector2 at, float groundY)
+        {
+            var prefab = PropsSetup.EnsureHammer();
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+            go.name = HammerName;
+            // 1 cm up: the ground isn't flat, it settles in the first moments of Play
+            go.transform.SetPositionAndRotation(new Vector3(at.x, groundY + RockPickHammer.LyingHeight + 0.01f, at.y), RockPickHammer.Lying(HammerYaw));
+            go.AddComponent<HammerRos>().topicName = "hammer";
+        }
+
+        /// <summary>Swaps the hammer in the saved scene for the current prefab without rebuilding the world (a rebuild rewrites
+        /// tens of MB of generated assets). Same x, z as the old one (the build snapped 'Hammer' to flat ground); ground height from the terrain.</summary>
+        [MenuItem("SimFlake/World Generation/Update URC Site Hammer (in place)", priority = 103)]
+        public static void UpdateHammerMenu()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            UpdateHammer();
+        }
+
+        public static void UpdateHammerFromCommandLine()
+        {
+            try { UpdateHammer(); EditorApplication.Exit(0); }
+            catch (System.Exception e) { Debug.LogException(e); EditorApplication.Exit(1); }
+        }
+
+        static void UpdateHammer()
+        {
+            var scene = EditorSceneManager.OpenScene(ScenePath);
+            var rootGo = scene.GetRootGameObjects().FirstOrDefault(g => g.name == RootName);
+            if (rootGo == null) throw new System.Exception($"{ScenePath} has no '{RootName}': build the site first");
+            var old = rootGo.GetComponentsInChildren<Transform>(true).Where(t => t.name == HammerName).ToArray();
+            Transform parent = old.Length > 0 ? old[0].parent : rootGo.transform.Find("Site (C2, start gate, astronaut)") ?? rootGo.transform;
+            Vector2 at = old.Length > 0 ? new Vector2(old[0].position.x, old[0].position.z) : Hammer;
+            foreach (var t in old) Object.DestroyImmediate(t.gameObject);
+            float groundY = float.NaN;
+            foreach (var t in Object.FindObjectsOfType<Terrain>())
+            {
+                Vector3 o = t.transform.position, size = t.terrainData.size;
+                if (at.x >= o.x && at.x <= o.x + size.x && at.y >= o.z && at.y <= o.z + size.z)
+                    groundY = t.SampleHeight(new Vector3(at.x, 0, at.y)) + o.y;
+            }
+            if (float.IsNaN(groundY)) throw new System.Exception($"no terrain under the hammer at {at}");
+            PlaceHammer(parent, at, groundY);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            Debug.Log($"[UrcSite] hammer replaced ({old.Length} old) at ({at.x}, {groundY:F3}, {at.y})");
         }
 
         static void BuildTargets()

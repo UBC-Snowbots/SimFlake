@@ -140,7 +140,7 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
     the plain terrain, so they can sit a few cm off the displaced surface. Shrubs (and grass clumps with colliders) are still PhysX.
 - **Made up:** the task layout (URC publishes targets at the competition), following the rules (which rule each item is for:
   `claude/urc-rules.md`): C2 + start gate on the real URC staging area (vehicle tracks in the photo), mission start on flat
-  ground, static astronaut figure, rock pick hammer (Rigidbody), drone pad, T1 on a clay ridge 420 m away (+16 m; 26-30 deg from most sides, 22 deg straight in from the
+  ground, static astronaut figure, rock pick hammer (the KEILEOHO prop, `claude/props.md`), drone pad, T1 on a clay ridge 420 m away (+16 m; 26-30 deg from most sides, 22 deg straight in from the
   south-west, 17 deg by the easiest winding route), T2 behind it without radio line of sight to the C2 mast. Also rocks
   under ~1 m (see above). Change the constants at the top of the builder and rebuild.
   Points are in `Worlds/UrcSite/waypoints.csv` (sim GNSS and true coordinates).

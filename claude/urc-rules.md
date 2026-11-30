@@ -96,7 +96,7 @@ clear of stones and shrubs (`keepClear`, 4 m). Coordinates are listed in `rover_
 |---|---|---|---|
 | Astronaut | (-537, 545) | 1.e.iv-v | **Playable** (since 2026-11-27; a person in a hi-vis vest with a fishbowl helmet and a cardboard box backpack, any Quaternius modular outfit via `CharacterLook`): `Resources/Actors/Astronaut.prefab`, root object `Astronaut` outside `Generated World` (placed by `AstronautSetup` from waypoints.csv, facing the mission start). Tab takes control. Suit camera on `/astronaut/camera/image_raw`, hotbar with the command device and an ArUco sign, boot prints in soft soil. Lidar sees its CharacterController capsule. See `claude/actors.md`. |
 | "Follow me" destination | (-500, 505), about 54 m from the astronaut | 1.e.vi | Orange flag. The csv notes that the figure doesn't walk there. |
-| Rock pick hammer | (-514, 554) | 1.e.viii | `Rigidbody` 0.65 kg, about 33 cm: blue handle cylinder and steel head. The real one is an Amazon-linked rock pick (the PDF only gives the link). |
+| Rock pick hammer | (-514, 554) | 1.e.viii | The `RockPick_KEILEOHO` prop (since 2026-11-30): the linked KEILEOHO 32 oz rock pick, 300 mm, 0.885 kg from its shape, lying on its side, with `/sim/hammer/pose` and `/sim/hammer/lifted` (Fetch's "lifted off the ground"). See `claude/props.md`. Swap it in place after changing the prefab: `UrcSiteBuilder.UpdateHammerFromCommandLine` (no world rebuild). |
 | C2 station + 3 m mast | (-608, 588) | 2.c.iv, 1.e.xvi | Canopy, tables, laptops. The mast is what the T2 line-of-sight check uses. |
 | Start gate, drone pad, mission start | see csv | 1.e.xii, xiv | Posts, pad, blue flag |
 | T1 / T2 AR posts | (-259, 300) / (-191, 234) | 1.e.xv-xvi | `ArucoMarker_75cm` prefab, ids 1 and 2. The builder checks that T2 has no line of sight to the mast. |
@@ -109,7 +109,8 @@ Everything in the table above was made up following the rules. URC publishes the
 - Commands: the device and the sign exist in the sim, but the device isn't on ROS yet; no voice and no beckoning gesture (the model has a Wave clip).
 - No suit microphone.
 - No rover LED (1.e.ii); the sim has no topic for it yet.
-- Fetch and Give need the arm on the rover (`--rover-config arm`). Picking up the hammer has never been tried in this scene.
+- Fetch and Give need the arm on the rover (`--rover-config arm`). Picking up the hammer has never been tried in this scene, and the
+  gripper may not close small enough for its 17-19 mm shank (`claude/props.md`, Not done).
 - The delivery, equipment-servicing and astrobiology missions have no scenes. The URC North site in the same lidar tile is the obvious
   place for a delivery course.
 

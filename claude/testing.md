@@ -25,4 +25,5 @@ For automated tests, use an isolated ROS graph so you don't publish onto the tea
 `ROS_DOMAIN_ID=199 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, start rosbridge yourself on a spare port, and pass `--rosbridge-url`.
 
 Props: `<player> -batchmode --world Warehouse --rosbridge-url ws://192.0.2.1:9 --keyboard-test <dir>` (keyboard physics, typing, force
-curve, sound, pictures; PASS/FAIL, see `claude/props.md`).
+curve, sound, pictures; PASS/FAIL, see `claude/props.md`). Hammer: same with `--hammer-test <dir>` (mass, hulls, drops, friction,
+Lifted, pinch-lift, sound; `--world UrcAutonomySite` tests it on the site's terrain).

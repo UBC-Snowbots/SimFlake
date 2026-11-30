@@ -30,7 +30,7 @@ public static class SimAudio
         "Wheels landing and hitting stones, the body hitting things, suspension at its stops, loose parts rattling over bumps.",
         "Each arm stepper sings at its step rate, gearbox whine, knocks when it loses steps, a crash when a link breaks.",
         "The astronaut's boots: heel strike, crunch or hiss from the ground under them.",
-        "Things in the world: keyboard switches clicking, bottoming out and springing back (from each key's physics).",
+        "Things in the world: keyboard switches clicking, bottoming out and springing back (from each key's physics); the rock pick hammer clanging, thudding and scraping.",
     };
 
     static readonly float[] volumes = { 1, 1, 1, 1, 1, 1, 1, 1 };
@@ -60,12 +60,13 @@ public static class SimAudio
     static readonly Dictionary<ArmController, ArmSound> arms = new Dictionary<ArmController, ArmSound>();
     static readonly Dictionary<Footprints, FootstepSound> feet = new Dictionary<Footprints, FootstepSound>();
     static readonly Dictionary<KeyboardProp, KeyboardSound> keyboards = new Dictionary<KeyboardProp, KeyboardSound>();
+    static readonly Dictionary<RockPickHammer, HammerSound> hammers = new Dictionary<RockPickHammer, HammerSound>();
     static bool hooked;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Boot()
     {
-        Offline = Arg("--audio-record") != null || Arg("--keyboard-test") != null;
+        Offline = Arg("--audio-record") != null || Arg("--keyboard-test") != null || Arg("--hammer-test") != null;
         Live = !Application.isBatchMode && !HasArg("--no-audio") && AudioSettings.outputSampleRate > 0;
         if (Offline) Live = false;   // the recorder owns the synths
         SampleRate = Live ? AudioSettings.outputSampleRate : 48000;
@@ -75,6 +76,8 @@ public static class SimAudio
         ArmController.Stepped += OnArm;
         Footprints.Planted += OnFoot;
         KeyboardKey.Events += OnKeySwitch;
+        RockPickHammer.Impacts += (h, e) => HammerSoundFor(h).Impact(e);
+        RockPickHammer.Stepped += h => HammerSoundFor(h).Step();
         ArmBreakage.Broke += (b, l) => { var a = b.GetComponent<ArmController>(); if (a != null && arms.TryGetValue(a, out var s) && s != null) s.Broke(l); };
         var go = new GameObject("SimFlake Audio");
         UnityEngine.Object.DontDestroyOnLoad(go);
@@ -132,6 +135,20 @@ public static class SimAudio
         s.Switch(k, e, joules);
     }
 
+    static HammerSound HammerSoundFor(RockPickHammer h)
+    {
+        if (!hammers.TryGetValue(h, out var s) || s == null)
+        {
+            s = SoundEmitter.Create<HammerSound>(h.transform, h.transform.position, "Sound (hammer)");
+            s.Init(h);
+            hammers[h] = s;
+        }
+        return s;
+    }
+
+    /// <summary>The sound source of a hammer (created on first use), e.g. for a test's log.</summary>
+    public static HammerSound SoundOf(RockPickHammer h) => Enabled ? HammerSoundFor(h) : null;
+
     public static ArticulationBody RootOf(ArticulationBody b)
     {
         while (b != null && !b.isRoot) b = b.transform.parent != null ? b.transform.parent.GetComponentInParent<ArticulationBody>() : null;
@@ -141,7 +158,7 @@ public static class SimAudio
     /// <summary>Forget sources whose objects are gone (scene change, rover swap).</summary>
     internal static void Sweep()
     {
-        Prune(wheels); Prune(structures); Prune(arms); Prune(feet);
+        Prune(wheels); Prune(structures); Prune(arms); Prune(feet); Prune(keyboards); Prune(hammers);
     }
 
     static readonly List<object> dead = new List<object>();

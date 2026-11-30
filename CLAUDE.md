@@ -86,6 +86,7 @@ Ros.Subscribe<geometry_msgs.msg.Twist>("/cmd_vel", msg => { ... });       // cal
 | `/astronaut/camera/*` | Image, CameraInfo | astronaut suit camera |
 | `/chatter` / `/listener` | String | `testnode` (connection test) |
 | `/sim/keyboard/key`, `/sim/keyboard/typed`, `/sim/keyboard/clear` (sub) | String | `KeyboardRos`: sim-only ground truth for typing autonomy (Warehouse panel keyboard) |
+| `/sim/hammer/pose`, `/sim/hammer/lifted` | PoseStamped (`sim_world`), Bool | `HammerRos`: sim-only ground truth for Fetch / Give (URC site and Warehouse floor hammer) |
 
 Exact contracts (wheel speed signs, clamps, ramps, feedback layout, arm commands) and rosbridge launch details: `claude/ros.md`.
 
@@ -93,11 +94,11 @@ Exact contracts (wheel speed signs, clamps, ramps, feedback layout, arm commands
 ```
 Robots/        Chassis/ (chassis_2024, mini_rover, chassis_2026 prefabs), Arm/, Descriptions/ (URDF packages), Drivetrain/ (spec assets)
 Actors/        astronaut materials; prefab Resources/Actors/Astronaut.prefab, part library Resources/Actors/CharacterParts.asset
-Prefabs/Props/ props we place in worlds (ArucoMarker_75cm, Keyboard/: K552 prefab, switch spec, material templates)
+Prefabs/Props/ props we place in worlds (ArucoMarker_75cm, Keyboard/: K552 prefab, switch spec, material templates; Hammer/: rock pick)
 Scenes/        TitleScreen, TaskWorlds/ (UrcAutonomySite, BadlandsTraversal, WaypointTask), ChassisPlayground, SoilYard, Warehouse, ArmScene,
                SampleScene, Tests/DriveTest
 Worlds/        per-world data (Generated/ = builder output, wiped on rebuild; UrcSite/Source = processed real data, keep), Skies/
-Scripts/       Actors/, Audio/, Props/ (keyboard, ArUco tag, IPressable), Ros/, Robot/ (motors, arm, breakage, Drivetrain/, Damage/), Soil/, Sensors/, Environment/,
+Scripts/       Actors/, Audio/, Props/ (keyboard, rock pick hammer, ArUco tag, IPressable, PropGeometry), Ros/, Robot/ (motors, arm, breakage, Drivetrain/, Damage/), Soil/, Sensors/, Environment/,
                Tools/ (menu, cameras, test runners), Saves/, Editor/ (builders, SimFlakeTools)
 Materials/, Shaders/, Resources/   ours
 ThirdParty/    Asset Store / downloaded packs, unchanged
@@ -116,7 +117,8 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
   photos, with soils and physically modelled stones: `claude/urc-site.md`. URC rules and what the sim models: `claude/urc-rules.md`
   (read before anything task-related). Course objects to recreate (lander, delivery objects, ...): `claude/urc-interactables.md`.
 - **Props** (interactable course objects, built in code; LMB presses keys) and the **Warehouse** world that holds them: `claude/props.md`.
-  Done: the K552 keyboard (physical keys, Outemu Blue clicks), the keyboard panel with ArUco tags.
+  Done: the K552 keyboard (physical keys, Outemu Blue clicks), the keyboard panel with ArUco tags, the KEILEOHO rock pick hammer
+  (URC Fetch/Give: mass from its shape, clang/thud from its modes, `--hammer-test`).
 - **Title screen** (build index 0: pick world, rover, configuration, time of day): `claude/title-screen.md`.
 - **Esc menu, cameras, rover swap, ADVANCED tuning page, local saves**: `claude/sim-menu.md`. Arrow keys drive, V = follow camera,
   Tab = astronaut, F7 perf HUD, F8 wheel HUD, F9 soil quality.

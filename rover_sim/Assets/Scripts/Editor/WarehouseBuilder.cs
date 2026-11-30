@@ -12,7 +12,8 @@ namespace SimFlake.EditorTools
     /// course objects being recreated (claude/urc-interactables.md) are kept, to walk around and look at them (Tab = astronaut,
     /// LMB presses keys) and to develop arm autonomy against them with the rover parked in front.
     /// Now: the Redragon K552 loose on a workbench, and the keyboard panel from the rules' figure (1.d.ii: keyboard mounted
-    /// vertically, 2 cm ArUco 4x4_50 tags ids 1-4 at its corners); empty racks waiting for the next props.
+    /// vertically, 2 cm ArUco 4x4_50 tags ids 1-4 at its corners); the rock pick hammer (1.e.viii) on the floor of the rover test
+    /// area (with /sim/hammer/*) and one on its rack bay; empty racks waiting for the next props.
     ///   menu SimFlake > World Generation > Build Warehouse, or
     ///   Unity -batchmode -projectPath rover_sim -executeMethod SimFlake.EditorTools.WarehouseBuilder.BuildFromCommandLine
     /// Rebuilding rewrites the scene and Assets/Worlds/Warehouse. Prop positions are the constants below.
@@ -25,6 +26,9 @@ namespace SimFlake.EditorTools
 
         // props (x, z); the panel faces -z (south), toward the rover
         public static readonly Vector2 Bench = new Vector2(-2.2f, 6f), Panel = new Vector2(2.6f, 6f), RoverAt = new Vector2(2.6f, 2.6f), AstronautAt = new Vector2(-3.8f, 3.6f);
+        // the hammer lies in the rover test area, front left of the rover, clear of the panel; yaw of its handle (deg)
+        public static readonly Vector2 HammerAt = new Vector2(1.4f, 4.8f);
+        public const float HammerYaw = 35f;
         public const float PanelCentreY = 0.8f;
 
         [MenuItem("SimFlake/World Generation/Build Warehouse", priority = 106)]
@@ -120,6 +124,7 @@ namespace SimFlake.EditorTools
         {
             mats.Clear();
             var kbPrefab = PropsSetup.EnsureKeyboard();
+            var hammerPrefab = PropsSetup.EnsureHammer();
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             if (AssetDatabase.IsValidFolder(Dir)) AssetDatabase.DeleteAsset(Dir);
             Directory.CreateDirectory(Dir + "/Materials");
@@ -133,6 +138,7 @@ namespace SimFlake.EditorTools
             var props = Group("Props", root);
             BuildKeyboardBench(props, kbPrefab);
             BuildKeyboardPanel(props, kbPrefab);
+            BuildHammers(props, hammerPrefab);
 
             // rover parked facing the keyboard panel (arm work: ROVER AND WORLD > CONFIGURATION > ARM)
             var rover = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(DrivetrainSetup.Chassis2026));
@@ -315,7 +321,7 @@ namespace SimFlake.EditorTools
             var cardboard = Mat("Cardboard", new Color(0.62f, 0.47f, 0.3f), 0, 0.12f);
             // pallet racking along the north wall: bays for the next props
             string[] bays = { "LANDER PARTS (TODO)\nvalve, buttons, switches, knobs", "SAMPLE CACHE + TUBE (TODO)\nURC 1.d.ii", "TOOLBOXES (TODO)\nURC 1.c.iii",
-                              "DELIVERY OBJECTS (TODO)\n<= 5 kg, 40 cm, 7.5 cm grip", "LOCKS + KEY, CAM-LOCK HOSE (TODO)", "ROCK PICK HAMMER (TODO)\nURC 1.e.viii" };
+                              "DELIVERY OBJECTS (TODO)\n<= 5 kg, 40 cm, 7.5 cm grip", "LOCKS + KEY, CAM-LOCK HOSE (TODO)", "ROCK PICK HAMMER\nURC 1.e.viii (fetch one: test area)" };
             float bayW = 2.7f, x0 = -bayW * bays.Length * 0.5f;
             var rack = Group("Pallet racking", f);
             rack.localPosition = new Vector3(0, 0, HalfZ - 1.3f);
@@ -413,6 +419,23 @@ namespace SimFlake.EditorTools
                 t.id = id; t.size = 0.02f; t.template = PropsSetup.ArucoPaper;
             }
             Placard(g, "KEYBOARD PANEL (URC 2027 1.d.ii)\nmounted vertically, ArUco 4x4_50 2 cm\nids 1-4 at the corners\n/sim/keyboard/typed", new Vector3(0, PanelCentreY + 0.27f, 0.0f), 0, new Vector2(0.42f, 0.17f));
+        }
+
+        static void BuildHammers(Transform props, GameObject prefab)
+        {
+            // to fetch: lying on the floor in the rover test area, with the sim-only ground truth (/sim/hammer/pose, /lifted)
+            var g = Group("Rock pick hammer (fetch, 1.e.viii)", props);
+            var h = (GameObject)PrefabUtility.InstantiatePrefab(prefab, g);
+            h.name = "Rock pick hammer KEILEOHO (floor)";
+            h.transform.SetPositionAndRotation(new Vector3(HammerAt.x, RockPickHammer.LyingHeight + 0.003f, HammerAt.y), RockPickHammer.Lying(HammerYaw));
+            h.AddComponent<HammerRos>().topicName = "hammer";
+            Label(g, "ROCK PICK HAMMER\nURC 1.e.viii FETCH", new Vector3(HammerAt.x - 0.05f, 0.006f, HammerAt.y - 0.42f), 0, 0.012f, new Color(0.95f, 0.75f, 0.08f));
+            g.Find("Label: ROCK PICK HAMMER").localRotation = Quaternion.Euler(90, 0, 0);
+            // on display in its rack bay (the sixth, lower shelf), handle along the rack
+            const float bayW = 2.7f; const int bays = 6;
+            var d = (GameObject)PrefabUtility.InstantiatePrefab(prefab, props);
+            d.name = "Rock pick hammer KEILEOHO (rack)";
+            d.transform.SetPositionAndRotation(new Vector3(-bayW * bays * 0.5f + 5.5f * bayW, 1.585f + RockPickHammer.LyingHeight + 0.003f, HalfZ - 1.3f - 0.1f), RockPickHammer.Lying(90));
         }
 
         // ---- generated assets ----------------------------------------------------------------------------------------

@@ -134,6 +134,13 @@ namespace geometry_msgs.msg
         public Quaternion orientation = new Quaternion();
     }
 
+    [Serializable, RosMsg("geometry_msgs/msg/PoseStamped")]
+    public class PoseStamped : RosMessage
+    {
+        public Header header = new Header();
+        public Pose pose = new Pose();
+    }
+
     [Serializable, RosMsg("geometry_msgs/msg/PoseWithCovariance")]
     public class PoseWithCovariance : RosMessage
     {
