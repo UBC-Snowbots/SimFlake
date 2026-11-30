@@ -86,8 +86,9 @@ namespace SimFlake.EditorTools
             spot.localRotation = Quaternion.Euler(0, TruckYaw, 0);
             title.truckSpot = spot;
             title.materials = mats;
+            SceneryMaterials(title);
 
-            // camera behind and left of the open tailgate, the truck to the right of the menu panel
+            // camera behind and left of the open tailgate, the truck to the right of the menu panel, the comms station between them
             var cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
             cam.gameObject.AddComponent<AudioListener>();
             cam.fieldOfView = 38; cam.nearClipPlane = 0.05f; cam.farClipPlane = 4000;
@@ -105,8 +106,41 @@ namespace SimFlake.EditorTools
             Debug.Log($"[TitleScreen] built {ScenePath}; Build Settings: {string.Join(", ", EditorBuildSettings.scenes.Select(s => Path.GetFileNameWithoutExtension(s.path)))}");
         }
 
+        // Materials for the scenery TitleScreen scatters at run time: the URC site's shrub cards, and its sandstone texture in
+        // three pebble colours (tan sandstone, red-brown ironstone, grey; the pebbles in the team's badlands camp photo).
+        static void SceneryMaterials(TitleScreen title)
+        {
+            const string Props = "Assets/Worlds/UrcSite/Source/Props";
+            Material Asset(string name, Shader shader)
+            {
+                string path = $"{Dir}/Materials/{name}.mat";
+                var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (m == null) { m = new Material(shader) { name = name }; AssetDatabase.CreateAsset(m, path); }
+                m.shader = shader;
+                return m;
+            }
+            var shrub = Asset("Shrub", Shader.Find("SimFlake/DesertShrub"));
+            shrub.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(Props + "/ShrubAtlas.png");
+            EditorUtility.SetDirty(shrub);
+            title.shrubMaterial = shrub;
+
+            var albedo = AssetDatabase.LoadAssetAtPath<Texture2D>(Props + "/Rock_Albedo.jpg");
+            var normal = AssetDatabase.LoadAssetAtPath<Texture2D>(Props + "/Rock_Normal.jpg");
+            title.rockMaterials.Clear();
+            foreach (var (name, c) in new[] { ("Stone_Tan", new Color(0.60f, 0.51f, 0.39f)), ("Stone_Ironstone", new Color(0.40f, 0.24f, 0.16f)),
+                                              ("Stone_Grey", new Color(0.44f, 0.42f, 0.39f)) })
+            {
+                var m = Asset(name, Shader.Find("Standard"));
+                m.color = c * (1f / 0.76f);     // the texture is light grey (0.76): texture x colour = the colour
+                m.mainTexture = albedo; m.SetTexture("_BumpMap", normal); m.EnableKeyword("_NORMALMAP"); m.SetFloat("_BumpScale", 1.2f);
+                m.SetFloat("_Glossiness", 0.06f);
+                EditorUtility.SetDirty(m);
+                title.rockMaterials.Add(m);
+            }
+        }
+
         // framing (truck space: x right, y up, z forward, the bed's rear edge at z = 0)
         const float TruckYaw = 340f;
-        static readonly Vector3 CameraFrom = new Vector3(-2.3f, 1.5f, -3.5f), CameraAt = new Vector3(-0.95f, 1.0f, 1.2f);
+        static readonly Vector3 CameraFrom = new Vector3(-1.4f, 1.55f, -4.1f), CameraAt = new Vector3(-1.1f, 1.0f, 1.2f);
     }
 }

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using SimFlake;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -47,6 +49,10 @@ public class TitleScreen : MonoBehaviour
     float hoverTime, doneTime, swing;
     [Tooltip("Degrees the camera sways left and right, and the period (s).")]
     public float swayDegrees = 3f, swayPeriod = 26f;
+    [Tooltip("Scenery scattered at run time (BuildScenery): the desert shrub material (SimFlake/DesertShrub + the URC site's card atlas) " +
+             "and rock materials (one per stone colour). The builder sets them; without them there is no scenery.")]
+    public Material shrubMaterial;
+    public List<Material> rockMaterials = new List<Material>();
 
     PickupTruck.Bed bed;
     Transform truck, display;
@@ -76,6 +82,15 @@ public class TitleScreen : MonoBehaviour
         ("Case",         new Color(0.85f, 0.55f, 0.10f), 0.3f, 0f, Color.black),
         ("Cooler",       new Color(0.70f, 0.10f, 0.08f), 0.4f, 0f, Color.black),
         ("CoolerLid",    new Color(0.88f, 0.88f, 0.86f), 0.4f, 0f, Color.black),
+        ("DishWhite",    new Color(0.90f, 0.90f, 0.88f), 0.45f, 0f, Color.black),   // the comms station ("death ray")
+        ("Aluminium",    new Color(0.72f, 0.73f, 0.75f), 0.55f, 0.85f, Color.black),
+        ("Enclosure",    new Color(0.58f, 0.59f, 0.58f), 0.35f, 0.1f, Color.black),
+        ("EnclosureRed", new Color(0.72f, 0.05f, 0.04f), 0.45f, 0f, Color.black),
+        ("StandBlack",   new Color(0.04f, 0.04f, 0.045f), 0.35f, 0.2f, Color.black),
+        ("CableBlack",   new Color(0.02f, 0.02f, 0.02f), 0.3f, 0f, Color.black),
+        ("ExtCord",      new Color(0.95f, 0.36f, 0.06f), 0.4f, 0f, Color.black),
+        ("Cardboard",    new Color(0.63f, 0.48f, 0.30f), 0.1f, 0f, Color.black),
+        ("WaterJug",     new Color(0.20f, 0.42f, 0.75f), 0.7f, 0f, Color.black),
     };
 
     public static Material MakeMaterial(string name)
@@ -170,6 +185,8 @@ public class TitleScreen : MonoBehaviour
         });
         truck = spot;
         BuildProps(spot);
+        BuildComms(spot);
+        BuildScenery(spot);
         ShowRover(ChosenRover);
         if (viewCamera == null) viewCamera = Camera.main;
         if (viewCamera != null)
@@ -368,6 +385,316 @@ public class TitleScreen : MonoBehaviour
         cooler.localRotation = Quaternion.Euler(0, 20, 0);
         PickupTruck.Box(cooler, "Box", new Vector3(0, 0.19f, 0), new Vector3(0.62f, 0.38f, 0.40f), M("Cooler"));
         PickupTruck.Box(cooler, "Lid", new Vector3(0, 0.40f, 0), new Vector3(0.64f, 0.05f, 0.42f), M("CoolerLid"));
+    }
+
+    // ---- the comms station ("death ray", from a photo of the team's field camp): a white 620 mm dish on a speaker-stand
+    // tripod with the grey radio enclosure clamped to its pole, a tall black antenna stand beside it, cables, a case, a box.
+
+    /// <summary>Where the comms station and the antenna stand stand (truck space): beyond the truck's nose, seen past the cab.</summary>
+    public static readonly Vector3 CommsSpot = new Vector3(-2.1f, 0, 8.2f), MastSpot = new Vector3(-0.8f, 0, 11.3f);
+    /// <summary>Where the dish points (truck space yaw, deg): out over the desert, three-quarters towards the camera.</summary>
+    public const float CommsYaw = 205f;
+
+    void BuildComms(Transform spot)
+    {
+        var station = new GameObject("Comms station (death ray)").transform;
+        station.SetParent(spot, false);
+        station.localPosition = CommsSpot;
+        station.localRotation = Quaternion.Euler(0, CommsYaw, 0);
+        Material al = M("Aluminium"), white = M("DishWhite"), black = M("CableBlack"), grey = M("Enclosure"), red = M("EnclosureRed");
+
+        // tripod: three legs from a collar on the centre pole, braces from lower down the pole, rubber feet; telescoping pole
+        Tripod(station, collar: 0.78f, foot: 0.58f, brace: 0.34f, legR: 0.011f, al, black);
+        PickupTruck.Rod(station, "Pole (lower)", new Vector3(0, 0.29f, 0), new Vector3(0, 1.36f, 0), 0.018f, al);
+        PickupTruck.Rod(station, "Pole clamp", new Vector3(0, 1.33f, 0), new Vector3(0, 1.40f, 0), 0.023f, black);
+        PickupTruck.Rod(station, "Pole (upper)", new Vector3(0, 1.36f, 0), new Vector3(0, 2.08f, 0), 0.014f, al);
+
+        // radio enclosure on the pole's front: grey box, red grab handle on top, two black glands and an antenna port below
+        var box = new GameObject("Radio enclosure").transform;
+        box.SetParent(station, false);
+        box.localPosition = new Vector3(0, 1.17f, 0.095f);
+        box.localRotation = Quaternion.Euler(0, -20, 0);
+        PickupTruck.Box(box, "Box", Vector3.zero, new Vector3(0.22f, 0.27f, 0.12f), grey);
+        PickupTruck.Box(box, "Lid", new Vector3(0, 0, 0.062f), new Vector3(0.20f, 0.25f, 0.006f), grey);
+        foreach (float y in new[] { -0.12f, 0.12f })
+            PickupTruck.Box(box, "Hinge", new Vector3(-0.112f, y * 0.7f, 0.05f), new Vector3(0.008f, 0.03f, 0.012f), black);
+        PickupTruck.Box(box, "Label", new Vector3(0.04f, 0.07f, 0.0635f), new Vector3(0.07f, 0.04f, 0.002f), M("Plate"));
+        PickupTruck.Box(box, "Handle", new Vector3(-0.03f, 0.16f, 0), new Vector3(0.13f, 0.05f, 0.08f), red);
+        PickupTruck.Box(box, "Handle slot", new Vector3(-0.03f, 0.155f, 0), new Vector3(0.09f, 0.025f, 0.082f), M("TruckTrim"));
+        foreach (float x in new[] { -0.06f, 0.0f })
+            PickupTruck.Rod(box, "Gland", new Vector3(x, -0.135f, 0), new Vector3(x, -0.165f, 0), 0.011f, black);
+        PickupTruck.Rod(box, "Antenna port", new Vector3(0.065f, -0.135f, 0), new Vector3(0.065f, -0.16f, 0), 0.007f, M("Chrome"));
+        foreach (float y in new[] { -0.08f, 0.08f })
+            PickupTruck.Box(box, "Pole bracket", new Vector3(0, y, -0.075f), new Vector3(0.06f, 0.025f, 0.05f), black);
+
+        // the dish: points along its own +z, vertex 13 cm in front of the pole, tipped up a little
+        var dish = new GameObject("Dish").transform;
+        dish.SetParent(station, false);
+        dish.localPosition = new Vector3(0, 2.0f, 0.14f);
+        dish.localRotation = Quaternion.Euler(-4, 0, 0);
+        PickupTruck.Part(dish, "Reflector", DishMesh(0.31f, 0.25f, 0.012f), white).transform.localRotation = Quaternion.Euler(90, 0, 0);
+        PickupTruck.Rod(dish, "Feed", new Vector3(0, 0, -0.005f), new Vector3(0, 0, 0.17f), 0.016f, white);
+        PickupTruck.Rod(dish, "Feed cap", new Vector3(0, 0, 0.16f), new Vector3(0, 0, 0.19f), 0.036f, white);
+        PickupTruck.Box(dish, "Radio", new Vector3(0, 0, -0.055f), new Vector3(0.16f, 0.16f, 0.09f), white);
+        PickupTruck.Box(dish, "Mount", new Vector3(0, -0.02f, -0.115f), new Vector3(0.06f, 0.09f, 0.05f), al);
+        PickupTruck.Rod(dish, "Mount clamp", new Vector3(0, -0.07f, -0.14f), new Vector3(0, 0.03f, -0.14f), 0.022f, black);
+        PickupTruck.Rod(dish, "Pole cap", new Vector3(0, 0.03f, -0.14f), new Vector3(0, 0.08f, -0.14f), 0.016f, black);
+
+        // cables: radio down the pole to the battery case on the ground, enclosure to the dish
+        var caseAt = new Vector3(0.45f, 0, -0.55f);
+        PickupTruck.Box(station, "Battery case", caseAt + new Vector3(0, 0.11f, 0), new Vector3(0.48f, 0.22f, 0.36f), M("StandBlack"));
+        PickupTruck.Box(station, "Case latch", caseAt + new Vector3(0, 0.15f, 0.183f), new Vector3(0.3f, 0.04f, 0.01f), M("TruckTrim"));
+        PickupTruck.Box(station, "Case handle", caseAt + new Vector3(0, 0.235f, 0), new Vector3(0.14f, 0.025f, 0.03f), M("TruckTrim"));
+        Cable(station, black, 0.005f, new Vector3(0.02f, 1.02f, 0.07f), new Vector3(0.025f, 0.6f, 0.03f), new Vector3(0.03f, 0.3f, 0.03f),
+              new Vector3(0.12f, 0.01f, -0.1f), new Vector3(0.3f, 0.01f, -0.3f), caseAt + new Vector3(-0.1f, 0.06f, 0.18f));
+        Cable(station, black, 0.004f, new Vector3(-0.06f, 1.0f, 0.1f), new Vector3(-0.04f, 1.25f, 0.04f), new Vector3(-0.02f, 1.6f, 0.02f),
+              new Vector3(-0.018f, 1.9f, 0.02f), new Vector3(0, 1.95f, 0.06f));
+
+        // tall black antenna stand (light stand with an omni on top)
+        var mast = new GameObject("Antenna stand").transform;
+        mast.SetParent(spot, false);
+        mast.localPosition = MastSpot;
+        mast.localRotation = Quaternion.Euler(0, 40, 0);
+        var stand = M("StandBlack");
+        Tripod(mast, collar: 0.62f, foot: 0.52f, brace: 0.26f, legR: 0.012f, stand, black);
+        PickupTruck.Rod(mast, "Pole (lower)", new Vector3(0, 0.22f, 0), new Vector3(0, 1.9f, 0), 0.016f, stand);
+        PickupTruck.Rod(mast, "Lock knob", new Vector3(0, 1.88f, 0), new Vector3(0.04f, 1.88f, 0), 0.012f, black);
+        PickupTruck.Rod(mast, "Pole (middle)", new Vector3(0, 1.9f, 0), new Vector3(0, 2.85f, 0), 0.012f, stand);
+        PickupTruck.Rod(mast, "Pole (top)", new Vector3(0, 2.85f, 0), new Vector3(0, 3.35f, 0), 0.008f, stand);
+        PickupTruck.Rod(mast, "Omni", new Vector3(0, 3.35f, 0), new Vector3(0, 3.72f, 0), 0.011f, M("Enclosure"));
+        Cable(mast, black, 0.004f, new Vector3(0.015f, 3.3f, 0), new Vector3(0.02f, 2.4f, 0), new Vector3(0.025f, 1.3f, 0.01f),
+              new Vector3(0.03f, 0.4f, 0.02f), new Vector3(0.2f, 0.01f, 0.1f));
+
+        // on the ground: an orange extension cord from off to the left to both stands, a cardboard box, a water jug
+        var cord = M("ExtCord");
+        Vector3 S(Vector3 local) => local + new Vector3(0, 0.007f, 0);
+        Cable(spot, cord, 0.0065f, Wiggle(new Vector3(-10f, 0, 18f), CommsSpot + new Vector3(0.25f, 0, -0.35f), 0.35f, 11).Select(S).ToArray());
+        Cable(spot, cord, 0.0065f, Wiggle(CommsSpot + new Vector3(0.25f, 0, -0.35f), MastSpot + new Vector3(0.25f, 0, -0.1f), 0.25f, 23).Select(S).ToArray());
+        var cardboard = PickupTruck.Box(spot, "Cardboard box", new Vector3(-3.0f, 0.14f, 9.0f), new Vector3(0.48f, 0.28f, 0.36f), M("Cardboard"));
+        cardboard.transform.localRotation = Quaternion.Euler(0, 14, 0);
+        PickupTruck.Box(cardboard.transform, "Flap", new Vector3(0, 0.5f, 0.3f), new Vector3(1.0f, 0.04f, 0.35f), M("Cardboard"))
+            .transform.localRotation = Quaternion.Euler(-35, 0, 0);
+        var jug = new GameObject("Water jug").transform;
+        jug.SetParent(spot, false);
+        jug.localPosition = MastSpot + new Vector3(0.75f, 0, -0.4f);
+        PickupTruck.Rod(jug, "Body", Vector3.zero, new Vector3(0, 0.32f, 0), 0.1f, M("WaterJug"));
+        PickupTruck.Rod(jug, "Neck", new Vector3(0, 0.32f, 0), new Vector3(0, 0.37f, 0), 0.03f, M("WaterJug"));
+        PickupTruck.Rod(jug, "Cap", new Vector3(0, 0.37f, 0), new Vector3(0, 0.39f, 0), 0.032f, M("CoolerLid"));
+    }
+
+    // Speaker / light stand legs round a centre pole (local y up): a collar, three legs to the feet, braces, rubber feet.
+    static void Tripod(Transform parent, float collar, float foot, float brace, float legR, Material leg, Material rubber)
+    {
+        PickupTruck.Rod(parent, "Collar", new Vector3(0, collar - 0.04f, 0), new Vector3(0, collar + 0.05f, 0), 0.027f, rubber);
+        PickupTruck.Rod(parent, "Brace hub", new Vector3(0, brace - 0.025f, 0), new Vector3(0, brace + 0.025f, 0), 0.024f, rubber);
+        for (int i = 0; i < 3; i++)
+        {
+            float a = (i * 120 + 30) * Mathf.Deg2Rad;
+            var dir = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
+            var top = new Vector3(0, collar, 0) + dir * 0.025f;
+            var f = dir * foot + Vector3.up * 0.02f;
+            PickupTruck.Rod(parent, "Leg", top, f, legR, leg);
+            PickupTruck.Rod(parent, "Brace", new Vector3(0, brace, 0) + dir * 0.02f, Vector3.Lerp(top, f, 0.55f), legR * 0.55f, leg);
+            PickupTruck.Box(parent, "Foot", dir * foot + new Vector3(0, 0.012f, 0), new Vector3(0.04f, 0.024f, 0.04f), rubber);
+        }
+    }
+
+    // A cable through the points (rods between them, a small ball at each bend so the joins don't gap).
+    static void Cable(Transform parent, Material mat, float r, params Vector3[] pts)
+    {
+        var cable = new GameObject("Cable").transform;
+        cable.SetParent(parent, false);
+        for (int i = 0; i + 1 < pts.Length; i++)
+        {
+            PickupTruck.Rod(cable, "Run", pts[i], pts[i + 1], r, mat);
+            if (i > 0) PickupTruck.Box(cable, "Bend", pts[i], Vector3.one * (1.6f * r), mat);
+        }
+    }
+
+    // Points on the ground from a to b, wandering sideways like a cord thrown down (seeded).
+    static IEnumerable<Vector3> Wiggle(Vector3 a, Vector3 b, float amp, int seed)
+    {
+        var rnd = new System.Random(seed);
+        var side = Vector3.Cross(Vector3.up, b - a).normalized;
+        int n = Mathf.Max(2, Mathf.CeilToInt((b - a).magnitude / 0.35f));
+        float p1 = (float)rnd.NextDouble() * 6, p2 = (float)rnd.NextDouble() * 6;
+        for (int i = 0; i <= n; i++)
+        {
+            float t = i / (float)n, env = Mathf.Sin(Mathf.PI * t);
+            yield return Vector3.Lerp(a, b, t) + side * amp * env * (Mathf.Sin(t * 9f + p1) * 0.7f + Mathf.Sin(t * 23f + p2) * 0.3f);
+        }
+    }
+
+    // A parabolic dish opening along +y, vertex at the origin: rim radius r, focal length f, shell thickness t.
+    static Mesh DishMesh(float r, float f, float t, int rings = 10, int seg = 48)
+    {
+        var v = new List<Vector3>(); var n = new List<Vector3>(); var tri = new List<int>();
+        Vector3 Dir(float a) => new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+        // Unity's face normal for (a, b, c) is cross(b - a, c - a): order each triangle so it faces 'want'
+        void Tri(int a, int b, int c, Vector3 want)
+        {
+            if (Vector3.Dot(Vector3.Cross(v[b] - v[a], v[c] - v[a]), want) >= 0) tri.AddRange(new[] { a, b, c });
+            else tri.AddRange(new[] { a, c, b });
+        }
+        // the inside (concave, facing out of the dish) and the back, each a grid of rings x segments
+        foreach (float side in new[] { 1f, -1f })
+        {
+            int b0 = v.Count;
+            for (int i = 0; i <= rings; i++)
+                for (int j = 0; j <= seg; j++)
+                {
+                    float rr = r * i / rings, a = 2 * Mathf.PI * j / seg;
+                    v.Add(Dir(a) * rr + Vector3.up * (rr * rr / (4 * f) - (side < 0 ? t : 0)));
+                    n.Add((Vector3.up - Dir(a) * (rr / (2 * f))).normalized * side);
+                }
+            for (int i = 0; i < rings; i++)
+                for (int j = 0; j < seg; j++)
+                {
+                    int p = b0 + i * (seg + 1) + j, q = p + seg + 1;
+                    var want = n[q + 1];
+                    Tri(p, q, q + 1, want);
+                    if (i > 0) Tri(p, q + 1, p + 1, want);
+                }
+        }
+        // rim band joining the two
+        int rb = v.Count;
+        float h = r * r / (4 * f);
+        for (int j = 0; j <= seg; j++)
+        {
+            float a = 2 * Mathf.PI * j / seg;
+            v.Add(Dir(a) * r + Vector3.up * h); n.Add(Dir(a));
+            v.Add(Dir(a) * r + Vector3.up * (h - t)); n.Add(Dir(a));
+        }
+        for (int j = 0; j < seg; j++)
+        {
+            int p = rb + 2 * j;
+            Tri(p, p + 1, p + 3, n[p]);
+            Tri(p, p + 3, p + 2, n[p]);
+        }
+        var mesh = new Mesh { name = "Dish" };
+        mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetTriangles(tri, 0); mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    // ---- scenery: desert shrubs and stones round the staging area (UrcSiteProps meshes, the URC site's look), scattered
+    // with a fixed seed and merged into one mesh per material, so it costs a handful of draw calls.
+
+    [Tooltip("Shrubs out to 150 m, stones (pebbles near the camera, cobbles, a few boulders further out).")]
+    public int shrubCount = 700, pebbleCount = 14000, cobbleCount = 160, boulderCount = 16;
+    /// <summary>Share of each rock material among the stones (tan sandstone, red-brown ironstone, grey), in rockMaterials order.</summary>
+    static readonly float[] RockShare = { 0.25f, 0.45f, 0.3f };
+
+    void BuildScenery(Transform spot)
+    {
+        if (shrubMaterial == null && rockMaterials.Count == 0) return;
+        int shrubs = 0, stones = 0;
+        var root = new GameObject("Scenery").transform;
+        root.SetParent(spot, false);
+        var cam = viewCamera != null ? viewCamera : Camera.main;
+        Vector3 eye = cam != null ? spot.InverseTransformPoint(cam.transform.position) : new Vector3(-2.3f, 1.5f, -3.5f);
+        var rnd = new System.Random(20261130);
+        float R(float a, float b) => a + (b - a) * (float)rnd.NextDouble();
+        static float Sq(float x) => x * x;
+
+        // nothing grows or lies where the staging area is in use; shrubs also stay out of the start lane and the camera's face
+        bool Blocked(float x, float z, bool big)
+        {
+            if (x > -1.15f && x < 1.15f && z > -0.9f && z < 5.3f) return true;                              // the truck
+            if (Sq(x - CommsSpot.x) + Sq(z - CommsSpot.z) < Sq(big ? 1.8f : 0.7f)) return true;
+            if (Sq(x - MastSpot.x) + Sq(z - MastSpot.z) < Sq(big ? 1.3f : 0.6f)) return true;
+            if (!big) return false;
+            if (Sq(x - 3.6f) + Sq(z - 3.2f) < Sq(2.7f)) return true;                                        // canopy, cooler
+            if (x > -2.6f && x < 2.6f && z > -10f && z < 0) return true;                                    // start lane
+            return Sq(x - eye.x) + Sq(z - eye.z) < Sq(3.5f);
+        }
+
+        if (shrubMaterial != null)
+        {
+            var kinds = UrcSiteProps.Shrubs;
+            var meshes = kinds.Select((k, i) => new[] { UrcSiteProps.ShrubMesh(k, 300 + 2 * i), UrcSiteProps.ShrubMesh(k, 301 + 2 * i) }).ToArray();
+            float wsum = kinds.Sum(k => k.weight);
+            var parts = new List<CombineInstance>();
+            for (int tries = 0; parts.Count < shrubCount && tries < shrubCount * 20; tries++)
+            {
+                float d = 4.5f + 145f * Mathf.Pow(R(0, 1), 1.6f), a = R(0, 2 * Mathf.PI);      // more of them near the staging area
+                float x = d * Mathf.Cos(a), z = 2.5f + d * Mathf.Sin(a);
+                if (Blocked(x, z, true)) continue;
+                if (Mathf.PerlinNoise(x * 0.07f + 13.1f, z * 0.07f + 7.7f) < R(0.3f, 0.75f)) continue;     // clumps and bare patches
+                float pick = R(0, wsum);
+                int kind = 0;
+                for (; kind < kinds.Length - 1; kind++) { pick -= kinds[kind].weight; if (pick <= 0) break; }
+                float w = 0.3f + 0.85f * Mathf.Pow(R(0, 1), 1.6f);                                           // mostly small
+                float tall = Mathf.Min(w * R(0.85f, 1.15f), 1.05f / kinds[kind].height);
+                parts.Add(new CombineInstance
+                {
+                    mesh = meshes[kind][rnd.Next(2)],
+                    transform = Matrix4x4.TRS(new Vector3(x, -0.02f, z), Quaternion.Euler(0, R(0, 360), 0), new Vector3(w, tall, w)),
+                });
+            }
+            Merge(root, "Shrubs", parts, shrubMaterial);
+            shrubs = parts.Count;
+        }
+
+        if (rockMaterials.Count > 0)
+        {
+            // stones are 1 m blocks: scaled to size, tipped a little, sunk part way into the ground
+            var tiny = Enumerable.Range(0, 8).Select(k => UrcSiteProps.BoulderMesh(850 + k, 0, 0.45f + 0.05f * k)).ToArray();
+            var small = Enumerable.Range(0, 10).Select(k => UrcSiteProps.BoulderMesh(900 + k, 1, k % 3 == 2 ? 0.85f : 0.42f + 0.04f * k)).ToArray();
+            var large = Enumerable.Range(0, 6).Select(k => UrcSiteProps.BoulderMesh(950 + k, 2, k % 3 == 2 ? 0.8f : 0.45f + 0.05f * k)).ToArray();
+            var lists = rockMaterials.Select(_ => new List<CombineInstance>()).ToArray();
+            void Stone(Mesh[] set, float x, float z, float size, float sink, float tilt)
+            {
+                var mesh = set[rnd.Next(set.Length)];
+                var b = mesh.bounds;
+                float y = size * (-b.min.y - b.size.y * sink);
+                var rot = Quaternion.Euler(R(-tilt, tilt), R(0, 360), R(-tilt, tilt));
+                float pick = R(0, 1);
+                int m = 0;
+                for (; m < lists.Length - 1; m++) { pick -= m < RockShare.Length ? RockShare[m] : 1f / lists.Length; if (pick <= 0) break; }
+                lists[m].Add(new CombineInstance { mesh = mesh, transform = Matrix4x4.TRS(new Vector3(x, y, z), rot, Vector3.one * size) });
+            }
+            // pebbles (2-15 cm, most 2-4; the camp ground in the photo is strewn with them): evenly over the ground the camera
+            // sees (a wedge out to 30 m, sway included), but only those at least ~4 px across, so far away only the bigger ones
+            var fwd = cam != null ? spot.InverseTransformDirection(cam.transform.forward) : Vector3.forward;
+            float yaw0 = Mathf.Atan2(fwd.z, fwd.x), half = Mathf.Deg2Rad * (cam != null ? Camera.VerticalToHorizontalFieldOfView(cam.fieldOfView, 16f / 9f) / 2 + swayDegrees + 4 : 40);
+            for (int i = 0; i < pebbleCount; i++)
+            {
+                float d = Mathf.Sqrt(R(Sq(2.5f), Sq(30f))), a = yaw0 + R(-half, half);
+                float x = eye.x + d * Mathf.Cos(a), z = eye.z + d * Mathf.Sin(a);
+                float size = Mathf.Min(0.02f - 0.022f * Mathf.Log(1 - R(0, 0.999f)), 0.15f);
+                if (Blocked(x, z, false) || size / Mathf.Sqrt(d * d + Sq(eye.y)) < 0.003f) continue;
+                Stone(size < 0.04f ? tiny : small, x, z, size, R(0.2f, 0.4f), 15);
+            }
+            // cobbles (15-35 cm) out to 60 m
+            for (int i = 0; i < cobbleCount; i++)
+            {
+                float d = Mathf.Sqrt(R(Sq(2f), Sq(60f))), a = R(0, 2 * Mathf.PI);
+                float x = eye.x + d * Mathf.Cos(a), z = eye.z + d * Mathf.Sin(a);
+                if (Blocked(x, z, true)) continue;
+                Stone(small, x, z, R(0.15f, 0.35f), R(0.25f, 0.45f), 10);
+            }
+            // a few boulders (0.5-1.5 m) further out
+            for (int i = 0; i < boulderCount; i++)
+            {
+                float d = R(14f, 140f), a = R(0, 2 * Mathf.PI);
+                float x = d * Mathf.Cos(a), z = 2.5f + d * Mathf.Sin(a);
+                if (Blocked(x, z, true)) continue;
+                Stone(large, x, z, R(0.5f, 1.5f), R(0.2f, 0.35f), 6);
+            }
+            for (int m = 0; m < lists.Length; m++) Merge(root, $"Stones {m}", lists[m], rockMaterials[m]);
+            stones = lists.Sum(l => l.Count);
+        }
+        int verts = root.GetComponentsInChildren<MeshFilter>().Sum(f => f.sharedMesh.vertexCount);
+        Debug.Log($"[TitleScreen] scenery: {shrubs} shrubs, {stones} stones, {verts} vertices");
+    }
+
+    static void Merge(Transform parent, string name, List<CombineInstance> parts, Material mat)
+    {
+        if (parts.Count == 0 || mat == null) return;
+        var mesh = new Mesh { name = name, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+        mesh.CombineMeshes(parts.ToArray(), true, true);
+        mesh.RecalculateBounds();
+        PickupTruck.Part(parent, name, mesh, mat);
     }
 
     // Four-sided canopy roof: a square base of side s at y = 0, peak h above.

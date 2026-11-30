@@ -248,7 +248,7 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
 - **Our own assets (no ThirdParty packs in this world):** `python3 -s tools/urc_site/make_assets.py [shrubs]` draws the
   textures into `Source/Layers` and `Source/Props` (~1.5 min; `shrubs` alone 4 s): a seamless detail + normal texture per soil
   (crusted silt, rippled sand, popcorn bentonite, lag gravel, angular talus, bedded sandstone), the boulder rock texture and
-  the shrub card atlas. `Editor/UrcSiteProps.cs` makes the meshes at build time: seven shrub kinds (shadscale x 3, mat
+  the shrub card atlas. `Environment/UrcSiteProps.cs` (runtime code: the title screen uses it too) makes the meshes at build time: seven shrub kinds (shadscale x 3, mat
   saltbush, Mormon tea, bunch grass, dead shrub; ~25 triangles of cut-out cards each, shader `SimFlake/DesertShrub`) and 14
   sandstone blocks (bedding-parallel slabs with fracture faces, convex colliders). Real in them: the colours of ground and
   rock (measured in the photo, `site.json` / `Props/palette.csv`; each boulder takes the measured colour nearest to the ground
@@ -402,6 +402,11 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
   an easter egg: hold the mouse on the hitch receiver ~1 s and a "CERTIFY TRUCK?" tooltip slowly fades in by the cursor, a click hangs the
   truck nuts on (`TitleScreen.Certify`, `PickupTruck.AddHitchToy`; they swing, then sway; stays for the session, `TitleScreen.TruckCertified`;
   `hitchAccessory` = on from the start), third brake light; visual only, no colliders) and props at run time,
+  including the team's comms station ("death ray", from a field camp photo: white 620 mm dish on an aluminium speaker-stand
+  tripod with the grey radio enclosure on its pole, a black antenna stand with an omni, battery case, orange extension cord;
+  `TitleScreen.CommsSpot` / `MastSpot`, between the menu panel and the cab) and scenery (`BuildScenery`: `UrcSiteProps` shrubs out to
+  150 m, pebbles in three colours over the ground in view (only those >= ~4 px), cobbles, a few boulders; seeded, merged into one mesh
+  per material, ~730k vertices; materials `Shrub`, `Stone_*` made by the builder),
   and shows a still copy of the chosen catalog rover in the bed (its meshes only: no physics, scripts or ROS; renderers on
   cameras and text are left out), facing out over the tailgate. The camera sways a few degrees.
 - The menu is SimMenu's title page (`Tools/SimMenuTitle.cs`, same look as the Esc menu; Esc menu, keyboard drive and camera

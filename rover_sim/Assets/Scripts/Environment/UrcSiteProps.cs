@@ -2,12 +2,13 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-namespace SimFlake.EditorTools
+namespace SimFlake
 {
     /// <summary>
     /// Meshes made by code for the URC site world (so we own them and they fit the place): low desert shrubs built from
     /// a few cut-out cards (texture: Worlds/UrcSite/Source/Props/ShrubAtlas.png from tools/urc_site/make_assets.py) and
-    /// angular bedded-sandstone boulders. Everything is seeded: the same call gives the same mesh.
+    /// angular bedded-sandstone boulders. Everything is seeded: the same call gives the same mesh. Runtime code (not Editor/):
+    /// the title screen scatters them at run time (<c>TitleScreen.BuildScenery</c>).
     /// </summary>
     public static class UrcSiteProps
     {
