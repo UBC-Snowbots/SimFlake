@@ -18,6 +18,12 @@ terrain detail presets, cameras subscribed or not, arm on/off, `--no-stones`, iG
 9. Synth ran when muted (**done**); frame timing stats were off (**done**); max allowed timestep 0.333 s at 5 ms = up to 66 steps in one frame.
 
 ## Left to do (rough order; let measurements reorder it)
+- **FIRST: occasional drops to ~2 fps at native 2560x1440** (user report 2026-11-29; the 720p bench only measured averages). Look for hitches,
+  not averages: log per-frame worst cases with `--perf-log` / the F7 HUD max at native res, URC site, arm mounted. Suspects:
+  `DriveWheel.GatherRayColliders` calling `Physics.IgnoreCollision` for each new collider near a wheel (CLAUDE.md, Arm: each call
+  re-filters the whole body, ~10 s for the arm's 466-hull link; the mounted arm joins the rover's articulation, so capping the arm
+  hulls may fix this too); a physics catch-up spiral after one slow frame (max allowed timestep 0.333 s = up to 66 steps of 5 ms);
+  StoneField scans (250 stones per 0.2 s + `Physics.SyncTransforms`); GC spikes; fill rate at 1440p with tessellation + shadows.
 - Shrubs: runtime LOD culling is done (players only). Still possible: a cheap far LOD (2-quad cross) baked into the prototypes by the builder.
 - Arm hulls: `MiniRoverBuilder.CapHulls` in `ArmSetup` (<= 16 per link), then `tools/arm_test.sh` (finger hulls may need more).
 - IL2CPP for release players only (`BuildLinux` flag); compare soil ms/step. May need Unity's Linux toolchain package.
