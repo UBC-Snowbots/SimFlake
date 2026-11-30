@@ -111,6 +111,20 @@ public sealed class ProcSynth
         foreach (var r in rings) { r.rate = 0; r.pulseAmp = 0; }
     }
 
+    /// <summary>False when every voice's part is at volume 0 (muted, master 0, or its parts turned down): the live
+    /// emitter then outputs silence without rendering (the voices' state just doesn't advance meanwhile).</summary>
+    public bool Audible()
+    {
+        if (SimAudio.Muted || SimAudio.Master <= 0) return false;
+        lock (this)
+        {
+            foreach (var t in tones) if (SimAudio.Volume(t.part) > 0) return true;
+            foreach (var b in bands) if (SimAudio.Volume(b.part) > 0) return true;
+            foreach (var r in rings) if (SimAudio.Volume(r.part) > 0) return true;
+        }
+        return false;
+    }
+
     // ---------------------------------------------------------------- rendering (audio thread)
 
     const int TableBits = 14, TableShift = 32 - TableBits;

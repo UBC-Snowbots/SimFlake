@@ -321,12 +321,17 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
             groundReady = false;
             return;
         }
+        // lazy: the ground (~7 ms to apply) is only built / moved while a loose stone is moving freely (or asleep but
+        // not yet recaptured). Meanwhile the last one stays where it is: it is the static visible surface, so still right
+        // there, and FixedUpdate keeps a stone outside it on the terrain colliders.
+        bool needed = GroundNeeded();
         if (groundJob != null)
         {
             if (!groundJob.IsCompleted) return;
-            if (groundJob.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) ApplyGround(groundJob.Result);
+            if (needed && groundJob.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) ApplyGround(groundJob.Result);
             groundJob = null;
         }
+        if (!needed) return;
         Vector3 f;
         MotorController r = null;
         foreach (var m in rovers) if (m != null && m.isActiveAndEnabled) { r = m; break; }
@@ -361,6 +366,13 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
             }
             return h;
         });
+    }
+
+    // a woken loose stone is a free Rigidbody (Woke / Freed): it needs the ground until it is recaptured (kinematic again)
+    bool GroundNeeded()
+    {
+        foreach (var st in woken) if (st.rb != null && !st.rb.isKinematic && st.go != null && st.go.activeInHierarchy) return true;
+        return false;
     }
 
     void ApplyGround(float[] h)
@@ -514,7 +526,7 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
     }
 
     /// <summary>Look for rovers again (one was swapped for another at runtime).</summary>
-    public void FindRovers() => rovers = FindObjectsOfType<MotorController>();
+    public void FindRovers() { rovers = FindObjectsOfType<MotorController>(); roverRoots.Clear(); }
 
     void Update()
     {
@@ -542,10 +554,17 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
         StampPending();
     }
 
-    static Vector3 RoverPosition(MotorController r)
+    // each rover's moving root body, cached (looked up again if it was destroyed)
+    readonly Dictionary<MotorController, Transform> roverRoots = new Dictionary<MotorController, Transform>();
+    Vector3 RoverPosition(MotorController r)
     {
-        foreach (var b in r.GetComponentsInChildren<ArticulationBody>()) if (b.isRoot) return b.transform.position;
-        return r.transform.position;
+        if (!roverRoots.TryGetValue(r, out var root) || root == null)
+        {
+            root = r.transform;
+            foreach (var b in r.GetComponentsInChildren<ArticulationBody>()) if (b.isRoot) { root = b.transform; break; }
+            roverRoots[r] = root;
+        }
+        return root.position;
     }
 
     bool Near(Cell c, float factor)

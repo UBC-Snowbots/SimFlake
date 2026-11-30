@@ -66,6 +66,7 @@ public abstract class SoundEmitter : MonoBehaviour
     void OnAudioFilterRead(float[] data, int channels)
     {
         if (synth == null) return;
+        if (!synth.Audible()) { System.Array.Clear(data, 0, data.Length); return; }   // muted / volume 0: skip the synth
         int n = data.Length / channels;
         if (mono.Length < n) mono = new float[n];
         synth.Render(mono, n, sampleRate);

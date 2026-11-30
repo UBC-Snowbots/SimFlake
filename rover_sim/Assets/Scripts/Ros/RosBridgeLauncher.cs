@@ -12,6 +12,9 @@ namespace SimFlake.Ros
     public static class RosBridgeLauncher
     {
         static readonly System.Collections.Generic.Dictionary<int, Process> procs = new System.Collections.Generic.Dictionary<int, Process>();
+        // rosapi_node, launched next to the main rosbridge: answers /rosapi/subscribers for RosTopicWatch (cameras only
+        // render when something subscribes). Not counted in Running.
+        static Process rosapi;
 
         public static bool Running { get { foreach (var p in procs.Values) if (RosProcess.Alive(p)) return true; return false; } }
         public static bool RunningOn(int port) => procs.TryGetValue(port, out var p) && RosProcess.Alive(p);
@@ -37,11 +40,34 @@ namespace SimFlake.Ros
                     check);
                 procs[port] = proc;
                 Debug.Log("[ROS] Nothing listening on port " + port + ", launched " + nodeName + " (pid " + proc.Id + ")");
+                if (nodeName == "rosbridge_websocket") LaunchRosapi();
             }
             catch (Exception e)
             {
                 Debug.LogError("[ROS] Could not launch rosbridge: " + e.Message +
                                "\nStart it yourself: ros2 run rosbridge_server rosbridge_websocket");
+            }
+        }
+
+        static void LaunchRosapi()
+        {
+            if (RosProcess.Alive(rosapi)) return;
+            const string tag = "[rosapi] ";
+            try
+            {
+                rosapi = RosProcess.Start(
+                    "ros2 run rosapi rosapi_node",
+                    (line, stderr) => Forward(line, stderr, tag),
+                    code =>
+                    {
+                        if (code != 0 && code != 130 && code != 143 && code != -2 && code != -15)
+                            Debug.LogWarning($"{tag}exited with code {code}");
+                    });
+                Debug.Log("[ROS] launched rosapi_node (pid " + rosapi.Id + ")");
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[ROS] Could not launch rosapi_node: " + e.Message + " (cameras will render even with no subscribers)");
             }
         }
 
@@ -56,6 +82,7 @@ namespace SimFlake.Ros
         {
             foreach (var p in procs.Values) RosProcess.Stop(p);
             procs.Clear();
+            if (rosapi != null) { RosProcess.Stop(rosapi); rosapi = null; }
         }
     }
 }

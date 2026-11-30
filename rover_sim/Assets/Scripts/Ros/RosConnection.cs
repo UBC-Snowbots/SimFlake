@@ -26,6 +26,13 @@ namespace SimFlake.Ros
             => RosConnection.Instance.Subscribe(topic, callback, queueLength, throttleMs);
 
         public static bool Connected => RosConnection.HasInstance && RosConnection.Instance.IsConnected;
+
+        /// <summary>rosbridge call_service. <paramref name="argsJson"/> is the request as a JSON object (e.g.
+        /// <c>{"topic":"/x"}</c>). The callback runs on the main thread with (values JSON, result); values is null and
+        /// result false when rosbridge reports an error. Returns false (no callback) when not connected. If rosbridge
+        /// never answers (disconnect, service hangs) the callback is never called, so callers need their own timeout.</summary>
+        public static bool CallService(string service, string argsJson, Action<string, bool> callback)
+            => RosConnection.HasInstance && RosConnection.Instance.CallService(service, argsJson, callback);
     }
 
     public sealed class RosPublisher<T> where T : RosMessage
@@ -191,6 +198,8 @@ namespace SimFlake.Ros
         Uri uri;
         bool initialized;
         float launchAfter = -1;
+        readonly Dictionary<string, (Action<string, bool> cb, int tick)> pendingCalls = new Dictionary<string, (Action<string, bool> cb, int tick)>();
+        int nextCallId;
 
         public bool IsConnected => main != null && main.Connected;
         public string Url => uri?.ToString();
@@ -292,6 +301,42 @@ namespace SimFlake.Ros
             return sub;
         }
 
+        public bool CallService(string service, string argsJson, Action<string, bool> callback)
+        {
+            if (main == null || !main.Connected) return false;
+            string id = "call_service:" + service + ":" + Interlocked.Increment(ref nextCallId);
+            int now = Environment.TickCount;
+            lock (registryLock)
+            {
+                // Forget calls that never got an answer (sent just before a disconnect, etc.).
+                List<string> stale = null;
+                foreach (var kv in pendingCalls)
+                    if (unchecked(now - kv.Value.tick) > 30000) { if (stale == null) stale = new List<string>(); stale.Add(kv.Key); }
+                if (stale != null) foreach (var k in stale) pendingCalls.Remove(k);
+                pendingCalls[id] = (callback, now);
+            }
+            string op = "{\"op\":\"call_service\",\"id\":" + RosJson.Quote(id) + ",\"service\":" + RosJson.Quote(service) +
+                        ",\"args\":" + (string.IsNullOrEmpty(argsJson) ? "{}" : argsJson) + "}";
+            if (main.EnqueueText(op)) return true;
+            lock (registryLock) pendingCalls.Remove(id);
+            return false;
+        }
+
+        // Background thread. Returns false when id isn't one of our pending calls.
+        bool CompleteCall(string id, string values, bool result)
+        {
+            if (id == null) return false;
+            Action<string, bool> cb;
+            lock (registryLock)
+            {
+                if (!pendingCalls.TryGetValue(id, out var entry)) return false;
+                pendingCalls.Remove(id);
+                cb = entry.cb;
+            }
+            if (cb != null) mainThread.Enqueue(() => cb(values, result));
+            return true;
+        }
+
         internal void Close(RosBridgeSocket socket, Func<string> advertiseOp)
         {
             if (socket != main)
@@ -325,7 +370,7 @@ namespace SimFlake.Ros
             }
         }
 
-        [Serializable] class Envelope { public string op; public string topic; public string level; public string msg; }
+        [Serializable] class Envelope { public string op; public string id; public string topic; public string level; public string msg; }
 
         // Background thread.
         void HandleIncoming(string json)
@@ -342,9 +387,16 @@ namespace SimFlake.Ros
                 }
                 foreach (var s in targets) s.HandleBackground(json, mainThread);
             }
+            else if (op == "service_response")
+            {
+                bool ok = RosJson.ExtractField(json, "result")?.Trim() == "true";
+                CompleteCall(ReadStringField(json, "id"), ok ? RosJson.ExtractField(json, "values") : null, ok);
+            }
             else if (op == "status")
             {
                 var env = JsonUtility.FromJson<Envelope>(json);
+                // An error about one of our service calls (e.g. rosapi not running): fail the call quietly, the caller decides.
+                if (env.level == "error" && CompleteCall(env.id, null, false)) return;
                 if (env.level == "error") Debug.LogError("[rosbridge] " + env.msg);
                 else if (env.level == "warning") Debug.LogWarning("[rosbridge] " + env.msg);
             }

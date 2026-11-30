@@ -32,6 +32,8 @@ public class DepthCameraCapture : MonoBehaviour
         timer += Time.deltaTime;
         if (timer < 1f / fps) return;
         timer = 0;
+        if (!Ros.Connected) return;
+        if (!RosTopicWatch.RenderWithoutSubscribers && !RosTopicWatch.HasSubscribers(topic)) return; // nobody listening
 
         depthCamera.Render();
         RenderTexture.active = renderTexture;

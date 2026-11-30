@@ -554,6 +554,10 @@ public partial class SimMenu : MonoBehaviour
 
     // Terrain detail presets; -1 = as the scene has it.
     static readonly string[] TerrainDetailNames = { "SCENE", "LOW", "MEDIUM", "HIGH", "ULTRA" };
+    static readonly float[] RockCullValues = { 0f, 0.002f, 0.004f, 0.01f };
+    static readonly string[] RockCullNames = { "FULL", "HIGH", "NORMAL", "LOW" };
+    static readonly float[] TessScaleValues = { 0.75f, 1f, 1.5f, 2.5f };
+    static readonly string[] TessScaleNames = { "FINE", "PRESET", "COARSE", "COARSEST" };
     struct TerrainLook { public float pixelError, basemap, detail, trees; }
     static readonly TerrainLook[] TerrainLooks =
     {
@@ -846,6 +850,7 @@ public partial class SimMenu : MonoBehaviour
                 new Hotkey { keys = Key(followKey), action = "Follow camera on / off (off = free camera)", available = rovers.Count > 0 },
                 new Hotkey { keys = "C", action = "Swap the rover's two cameras", available = swap },
                 new Hotkey { keys = "F8", action = "Drivetrain HUD (wheel torque, slip, sinkage)", available = hud != null },
+                new Hotkey { keys = "F7", action = "Performance HUD (frame time, CPU/GPU, physics steps, soil ms)", available = true },
                 new Hotkey { keys = soil != null ? Key(soil.cycleKey) : "F9", action = "Cycle soil quality (clears ruts)", available = soil != null },
             }),
             ("FREE CAMERA", new List<Hotkey>
@@ -1013,6 +1018,13 @@ public partial class SimMenu : MonoBehaviour
             Hint("Ground mesh accuracy and how far grass, shrubs and the full-resolution ground texture are drawn. SCENE = as the world was built.");
         }
 
+        Row("ROCK DETAIL");
+        int rd = Array.IndexOf(RockCullValues, RenderDetail.CullScreenSize);
+        int nrd = Seg(rd, RockCullNames);
+        if (nrd != rd && nrd >= 0) { RenderDetail.CullScreenSize = RockCullValues[nrd]; RenderDetail.Apply(); }
+        EndRow();
+        Hint("Boulders smaller than this share of the screen height are not drawn (ROS cameras too). FULL = always drawn. Colliders and lidar are unaffected.");
+
         Row("FRAME RATE");
         int fr = QualitySettings.vSyncCount > 0 ? 1 : Application.targetFrameRate == 60 ? 2 : Application.targetFrameRate == 30 ? 3 : 0;
         int nf = Seg(fr, FrameNames);
@@ -1027,6 +1039,14 @@ public partial class SimMenu : MonoBehaviour
         Section("ROVER CAMERAS (WHAT ROS SEES)");
         if (rawCams.Length == 0 && jpegCams.Length == 0)
             Hint("No rover cameras in this scene.");
+        else
+        {
+            Row("RENDER WHEN");
+            bool always = Seg(SimFlake.Ros.RosTopicWatch.RenderWithoutSubscribers ? 1 : 0, new[] { "SUBSCRIBED", "ALWAYS" }) == 1;
+            if (always != SimFlake.Ros.RosTopicWatch.RenderWithoutSubscribers) SimFlake.Ros.RosTopicWatch.RenderWithoutSubscribers = always;
+            EndRow();
+            Hint("SUBSCRIBED: a camera only renders while a ROS node subscribes to its image topic (asked of rosapi every ~2 s; renders if rosapi does not answer).");
+        }
         if (rawCams.Length > 0)
         {
             var c0 = rawCams[0];
@@ -1111,6 +1131,21 @@ public partial class SimMenu : MonoBehaviour
         Row("");
         if (GUILayout.Button("CLEAR RUTS", sSegOff, GUILayout.Width(140), GUILayout.Height(28))) { soil.ClearRuts(); Toast("RUTS CLEARED"); }
         EndRow();
+
+        Section("RUT DRAWING (LOOKS ONLY, NO PHYSICS EFFECT)");
+        Row("RUT DETAIL");
+        int ti = Array.IndexOf(TessScaleValues, SoilRenderer.TessellationScale);
+        int nti = Seg(ti, TessScaleNames);
+        if (nti != ti && nti >= 0) SoilRenderer.TessellationScale = TessScaleValues[nti];
+        EndRow();
+        Row("RUT DISTANCE");
+        var sr = FindObjectOfType<SoilRenderer>();
+        float baseDist = sr != null ? sr.tessellationDistance : 22f;
+        float cur = SoilRenderer.TessellationDistanceOverride > 0 ? SoilRenderer.TessellationDistanceOverride : baseDist;
+        float nd = Slider(cur, 5, 60, "{0:0} m");
+        if (Mathf.Abs(nd - cur) > 0.5f) SoilRenderer.TessellationDistanceOverride = nd;
+        EndRow();
+        Hint("Tessellated presets only: triangle size of the displaced ground and how far from the camera ruts and relief are displaced (beyond that: shading only).");
 
         Section("STATUS");
         string ms = soilMsPerStep >= 0 ? $"{soilMsPerStep:0.00} ms per physics step" : "idle (no wheel on soil)";

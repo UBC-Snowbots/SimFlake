@@ -50,6 +50,8 @@ public class RGBCameraCapture : MonoBehaviour
         if (timer < 1f / fps) return;
         timer = 0;
         if (System.Threading.Volatile.Read(ref inFlight) >= maxInFlight || !Ros.Connected) return; // previous frame still being sent, or nobody to send to
+        // No ROS node subscribes to the image: skip the render + readback (camera_info is skipped too).
+        if (!RosTopicWatch.RenderWithoutSubscribers && !RosTopicWatch.HasSubscribers(imageTopic)) return;
 
         int w = width, h = height; // the resolution can change (Esc menu) while a frame is in flight
         var rt = SensorCamera.Render(rgbCamera, w, h);

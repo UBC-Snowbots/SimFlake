@@ -19,6 +19,15 @@ public class SoilRenderer : MonoBehaviour
     public float tessellationDistance = 22f;
     public int maxUploadsPerFrame = 48;
 
+    /// <summary>Rendering only: multiplies the preset's tessellation target edge (px). 2 = triangles twice as big = cheaper.
+    /// Takes effect live.</summary>
+    public static float TessellationScale = 1f;
+    /// <summary>Rendering only: m, tessellation distance from the camera; 0 = this component's <see cref="tessellationDistance"/>.
+    /// Takes effect live.</summary>
+    public static float TessellationDistanceOverride = 0f;
+    Vector4 soilParams;
+    bool soilParamsSet;
+
     SoilWorld world;
     Texture2D window, staging;
     float[] buf;
@@ -126,7 +135,18 @@ public class SoilRenderer : MonoBehaviour
         Shader.SetGlobalTexture(SoilTex, window);
         Shader.SetGlobalTexture(NoiseTex, SoilNoise.Texture);
         Shader.SetGlobalVector(NoiseScale, new Vector4(1f / SoilNoise.FineLength, 1f / SoilNoise.CoarseLength, SoilNoise.Scale, 0));
-        Shader.SetGlobalVector(SoilParams, new Vector4(p.cell, Mathf.Max(p.tessellation, 1), tessellationDistance, 1));
+        soilParamsSet = false;
+        ApplySoilParams(p);
+    }
+
+    // _SoilParams = (cell, tessellation edge px, tessellation distance m, 1); re-set only when a value changed
+    void ApplySoilParams(in SoilWorld.Preset p)
+    {
+        float dist = TessellationDistanceOverride > 0 ? TessellationDistanceOverride : tessellationDistance;
+        var v = new Vector4(p.cell, Mathf.Max(p.tessellation * TessellationScale, 1f), dist, 1);
+        if (soilParamsSet && v == soilParams) return;
+        soilParams = v; soilParamsSet = true;
+        Shader.SetGlobalVector(SoilParams, v);
     }
 
     void LateUpdate()
@@ -134,6 +154,7 @@ public class SoilRenderer : MonoBehaviour
         if (world == null || noGraphics) return;
         if (world.Version != version || (world.Active && original.Count != CountTerrains())) Rebuild();
         if (!world.Active || window == null) return;
+        ApplySoilParams(world.Current);
         if (target == null)
         {
             // the rover's moving body (the prefab root itself stays where it was placed)

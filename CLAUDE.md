@@ -416,6 +416,20 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
 - Pictures + a start test: `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --title-shots <dir>` (windowed):
   the title, each rover in the truck, then START into the first world (log `[TitleShots] started ..., rover ...`).
 
+## Performance
+Measured 2026-11-29 on the URC site (RTX 3060, 2560x1440): **main-thread bound** (main ~84 %, render thread 28 %, GPU 38 %), so
+CPU-side work per frame matters more than GPU settings. Plan and open items: `claude/perf-plan.md`.
+- **F7 = performance HUD** (`Tools/PerfHud.cs`, creates itself): fps, frame ms p50/p95/max, `FrameTimingManager` main / render / GPU
+  (Player Settings > Frame Timing Stats is on for this), physics steps per frame, soil ms per step. `--perf-log <file.csv>`: one row per second.
+- **Sensor cameras render only while a ROS node subscribes** to their image topic (`Ros/RosTopicWatch.cs`: asks `/rosapi/subscribers`
+  every ~2 s; `rosapi_node` is started next to rosbridge; no answer = render as before). Esc > CAMERA > RENDER WHEN = ALWAYS for the old way.
+- **ROCK DETAIL** (Esc > CAMERA, `Environment/RenderDetail.cs`): runtime LODGroups on the URC boulders, culled below a share of the
+  screen height (default 0.4 %, FULL = never). Drawing only: colliders and lidar unchanged.
+- **RUT DETAIL / RUT DISTANCE** (Esc > SOIL, `SoilRenderer.TessellationScale`, `TessellationDistanceOverride`): tessellation triangle size
+  and distance, live, no physics effect.
+- Loose stones' visible-ground heightfield (`StoneField.UpdateGround`, ~7 ms to apply) is only built and moved while a loose stone is awake.
+- The sound synth is skipped for muted / zero-volume sources (the offline recorder still renders everything).
+
 ## Local saves
 `Scripts/Saves/LocalSaves.cs`: named saves on this computer for anything the sim lets people keep. One folder per kind
 (`LocalSaves.Characters` = `characters` so far), one JSON file per save, in `~/.config/unity3d/DefaultCompany/rover_sim/saves/<kind>/`
@@ -911,6 +925,7 @@ Detailed write-ups live in `claude/` (index: `claude/README.md`); add new ones t
 - `claude/rosbridge-camera-starvation.md`: fast `/cmd_vel` starved by camera streams; joystick-rate "phantom" driving.
 - `claude/cake/`: never open, list or search it unless the user explicitly asks for `cake/` (not when exploring or looking for context).
 - `claude/sound-model.md`: the sound model in full (engine, every source's formulas and constants, tuning history from team feedback, metrics, open issues).
+- `claude/perf-plan.md`: performance findings (URC site is main-thread bound), what is done, what is left (shrub LODs, instanced soil terrain, arm hulls, IL2CPP, sliders).
 
 ## Gotchas found during the Jazzy migration
 - rosbridge's JSON (ujson) escapes `/` as `\/`. Envelope strings go through `RosJson.Unquote`; JsonUtility handles it in bodies.

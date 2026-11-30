@@ -1,0 +1,35 @@
+# Performance plan (2026-11-29)
+
+URC site, RTX 3060, 2560x1440, player build: main thread ~84 %, render thread 28 %, GPU 38 % at 1.16 GHz. **CPU (main thread) bound.**
+Frame time with graphics per subsystem was never measured: use the F7 HUD / `--perf-log` first, then A/B (soil Off/Low/High,
+terrain detail presets, cameras subscribed or not, arm on/off, `--no-stones`, iGPU vs RTX) and put the table in CLAUDE.md.
+
+## Findings
+1. ~98k shrubs (terrain trees) drawn as full meshes to 450 m: no billboards (their shader isn't Nature/Soft Occlusion; the log warns
+   14x per load), no LODGroup anywhere in the project.
+2. 5,000 boulders (320 tris), static-batched, no LOD or cull distance: culled per camera every frame out to 2 km. **Done:** runtime LODGroups (`RenderDetail`).
+3. Soil turns Draw Instanced off on all four 1 km terrains and puts the tessellation shader (and its shadow pass) on the whole 2x2 km,
+   though ruts are only in a ~20 m window and tessellation only acts within 22 m. Non-instanced terrain = CPU patch LOD + more draw calls per camera.
+4. Sensor cameras rendered whenever rosbridge was connected, even with no subscriber. **Done:** `RosTopicWatch`.
+5. Arm.prefab has 720 MeshColliders (link_6 466); mounted, they join the rover articulation at 200 Hz. chassis_2026 got `CapHulls` (527 -> 85, PhysX 2x).
+6. Loose stones' ground heightfield: ~7 ms main-thread hitch every 2.5 m even with no stone awake. **Done:** lazy.
+7. Mono scripting backend; the soil model, tyre rays and synth are plain C#. IL2CPP module is installed on this laptop.
+8. Tyre rays: serial `Collider.Raycast` on the main thread (rows x nY: 8 at High, 32 at Ultra).
+9. Synth ran when muted (**done**); frame timing stats were off (**done**); max allowed timestep 0.333 s at 5 ms = up to 66 steps in one frame.
+
+## Left to do (rough order; let measurements reorder it)
+- Shrub LODs: an LODGroup on each tree prototype prefab (cards near, a 2-quad cross farther, culled at ~1-2 % screen height), in
+  `UrcSiteProps` / `UrcSiteBuilder` (needs a world rebuild: new GUIDs, commit sparingly). Terrain supports LODGroup tree prototypes.
+- Arm hulls: `MiniRoverBuilder.CapHulls` in `ArmSetup` (<= 16 per link), then `tools/arm_test.sh` (finger hulls may need more).
+- IL2CPP for release players only (`BuildLinux` flag); compare soil ms/step. May need Unity's Linux toolchain package.
+- Soil terrain kept instanced: instancing-capable shading-only soil shader on the terrain + a separate tessellated patch round the
+  camera (~50 m) that the terrain clips under. Biggest rendering job; do it if the A/B shows terrain near the top.
+- More sliders: split soil QUALITY into SOIL PHYSICS (cells, elements, Hz) and RUT RENDERING (window size; detail + distance done);
+  TYRE RAY DETAIL; STONES physics radius (rovers) vs visual radius (camera); SHRUB DISTANCE; RENDER SCALE; SENSOR LOOK
+  (FULL / NO SHADOWS / SHORTER DISTANCE, default FULL: changes what perception sees); MAX CATCH-UP STEPS (sim slows instead of
+  hitching, but ROS stamps are wall clock); a SIM PRESET on top that sets them all; maybe persist via a `LocalSaves` "settings" kind.
+- Bigger: tyre rays as `RaycastCommand` jobs; Burst port of `WheelSoilModel.Compute`; distant stones as instanced draws (GameObjects
+  and colliders only within wheel / lidar range).
+
+Realism checks after each: `drive_bench.sh` soil tables, `PlayShots` ride roughness (within run scatter), `WheelRig`, `sim_check.py`,
+`arm_test.sh`, screenshot + ROS frame comparison for rendering changes.

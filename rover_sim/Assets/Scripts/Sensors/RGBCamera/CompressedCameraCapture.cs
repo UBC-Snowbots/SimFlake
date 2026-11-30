@@ -42,6 +42,7 @@ public class CompressedCameraCapture : MonoBehaviour
         if (timer < 1f / fps) return;
         timer = 0;
         if (System.Threading.Volatile.Read(ref inFlight) >= maxInFlight || !Ros.Connected) return;
+        if (!RosTopicWatch.RenderWithoutSubscribers && !RosTopicWatch.HasSubscribers(topic)) return; // nobody listening
 
         int w = width, h = height; // the resolution can change (Esc menu) while a frame is in flight
         var rt = SensorCamera.Render(rgbCamera, w, h);
