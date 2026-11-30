@@ -18,8 +18,7 @@ terrain detail presets, cameras subscribed or not, arm on/off, `--no-stones`, iG
 9. Synth ran when muted (**done**); frame timing stats were off (**done**); max allowed timestep 0.333 s at 5 ms = up to 66 steps in one frame.
 
 ## Left to do (rough order; let measurements reorder it)
-- Shrub LODs: an LODGroup on each tree prototype prefab (cards near, a 2-quad cross farther, culled at ~1-2 % screen height), in
-  `UrcSiteProps` / `UrcSiteBuilder` (needs a world rebuild: new GUIDs, commit sparingly). Terrain supports LODGroup tree prototypes.
+- Shrubs: runtime LOD culling is done (players only). Still possible: a cheap far LOD (2-quad cross) baked into the prototypes by the builder.
 - Arm hulls: `MiniRoverBuilder.CapHulls` in `ArmSetup` (<= 16 per link), then `tools/arm_test.sh` (finger hulls may need more).
 - IL2CPP for release players only (`BuildLinux` flag); compare soil ms/step. May need Unity's Linux toolchain package.
 - Soil terrain kept instanced: instancing-capable shading-only soil shader on the terrain + a separate tessellated patch round the

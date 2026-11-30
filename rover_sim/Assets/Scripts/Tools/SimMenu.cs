@@ -556,6 +556,11 @@ public partial class SimMenu : MonoBehaviour
     static readonly string[] TerrainDetailNames = { "SCENE", "LOW", "MEDIUM", "HIGH", "ULTRA" };
     static readonly float[] RockCullValues = { 0f, 0.002f, 0.004f, 0.01f };
     static readonly string[] RockCullNames = { "FULL", "HIGH", "NORMAL", "LOW" };
+    static readonly float[] ShrubCullValues = { 0f, 0.005f, 0.01f, 0.02f };
+    static readonly int[] RayRowValues = { 0, 4, 2 };
+    static readonly string[] RayRowNames = { "ALL", "4 ACROSS", "2 ACROSS" };
+    static readonly float[] StoneCamValues = { 1f, 0.5f, 0f };
+    static readonly string[] StoneCamNames = { "FULL", "HALF", "ROVERS ONLY" };
     static readonly float[] TessScaleValues = { 0.75f, 1f, 1.5f, 2.5f };
     static readonly string[] TessScaleNames = { "FINE", "PRESET", "COARSE", "COARSEST" };
     struct TerrainLook { public float pixelError, basemap, detail, trees; }
@@ -1025,6 +1030,13 @@ public partial class SimMenu : MonoBehaviour
         EndRow();
         Hint("Boulders smaller than this share of the screen height are not drawn (ROS cameras too). FULL = always drawn. Colliders and lidar are unaffected.");
 
+        Row("SHRUB DETAIL");
+        int shd = Array.IndexOf(ShrubCullValues, RenderDetail.ShrubCullScreenSize);
+        int nshd = Seg(shd, RockCullNames);
+        if (nshd != shd && nshd >= 0) { RenderDetail.ShrubCullScreenSize = ShrubCullValues[nshd]; RenderDetail.Apply(); }
+        EndRow();
+        Hint("Shrubs smaller than this share of the screen are not drawn (player builds only; the editor keeps the scene's). Their colliders stay.");
+
         Row("FRAME RATE");
         int fr = QualitySettings.vSyncCount > 0 ? 1 : Application.targetFrameRate == 60 ? 2 : Application.targetFrameRate == 30 ? 3 : 0;
         int nf = Seg(fr, FrameNames);
@@ -1131,6 +1143,20 @@ public partial class SimMenu : MonoBehaviour
         Row("");
         if (GUILayout.Button("CLEAR RUTS", sSegOff, GUILayout.Width(140), GUILayout.Height(28))) { soil.ClearRuts(); Toast("RUTS CLEARED"); }
         EndRow();
+
+        Section("SPEED VS DETAIL");
+        Row("TYRE RAYS");
+        int rr = Array.IndexOf(RayRowValues, SoilWorld.RayRowsAcross);
+        int nrr = Seg(rr, RayRowNames);
+        if (nrr != rr && nrr >= 0) SoilWorld.RayRowsAcross = RayRowValues[nrr];
+        EndRow();
+        Hint("Tread rows across the tyre that cast rays at stones, steps and props (the rows between copy the nearest). Fewer = cheaper, slightly coarser rock contacts.");
+        Row("STONES AROUND CAMERA");
+        int sc = Array.IndexOf(StoneCamValues, StoneField.CameraRadiusScale);
+        int nsc = Seg(sc, StoneCamNames);
+        if (nsc != sc && nsc >= 0) StoneField.CameraRadiusScale = StoneCamValues[nsc];
+        EndRow();
+        Hint("Stones near the free camera only matter for looking around; the rovers always keep their full stone radius (physics, lidar, rover cameras).");
 
         Section("RUT DRAWING (LOOKS ONLY, NO PHYSICS EFFECT)");
         Row("RUT DETAIL");

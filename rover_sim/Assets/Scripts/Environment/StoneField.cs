@@ -92,7 +92,12 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
     readonly Dictionary<long, Cell> cells = new Dictionary<long, Cell>();
     readonly Dictionary<long, Dictionary<int, Moved>> moved = new Dictionary<long, Dictionary<int, Moved>>();
     readonly Dictionary<int, Stack<GameObject>> pools = new Dictionary<int, Stack<GameObject>>();
-    readonly List<Vector3> focus = new List<Vector3>();
+    // where stones are kept: each rover (full radii, physics) and the main camera (radii x CameraRadiusScale)
+    struct Focus { public Vector3 p; public float scale; }
+    readonly List<Focus> focus = new List<Focus>();
+    /// <summary>Runtime performance knob: scales nearRadius / farRadius round the main camera (1 = as set, 0 = no stones
+    /// round the camera, only round the rovers). Rovers always keep the full radii (their wheels and lidar need them).</summary>
+    public static float CameraRadiusScale = 1f;
     readonly List<long> scratch = new List<long>();
     SoilTerrain[] terrains;
     MotorController[] rovers;
@@ -539,8 +544,9 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
     void Scan(bool all)
     {
         focus.Clear();
-        foreach (var r in rovers) if (r != null && r.isActiveAndEnabled) focus.Add(RoverPosition(r));
-        if (aroundMainCamera && Camera.main != null) focus.Add(Camera.main.transform.position);
+        foreach (var r in rovers) if (r != null && r.isActiveAndEnabled) focus.Add(new Focus { p = RoverPosition(r), scale = 1f });
+        float camScale = CameraRadiusScale;
+        if (aroundMainCamera && camScale > 0 && Camera.main != null) focus.Add(new Focus { p = Camera.main.transform.position, scale = camScale });
         // drop patches nobody is near (a little further out than where they appear, so they don't flicker)
         scratch.Clear();
         foreach (var kv in cells) if (!Near(kv.Value, 1.25f)) scratch.Add(kv.Key);
@@ -548,8 +554,8 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
         int budget = all ? int.MaxValue : 250;      // stones per scan, so a fast drive doesn't hitch
         foreach (var f in focus)
         {
-            budget = Fill(f, false, budget);
-            budget = Fill(f, true, budget);
+            budget = Fill(f.p, f.scale, false, budget);
+            budget = Fill(f.p, f.scale, true, budget);
         }
         StampPending();
     }
@@ -569,17 +575,21 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
 
     bool Near(Cell c, float factor)
     {
-        float size = c.big ? BigCell : SmallCell, radius = (c.big ? farRadius : nearRadius) * factor + size;
+        float size = c.big ? BigCell : SmallCell, r0 = (c.big ? farRadius : nearRadius) * factor;
         var p = new Vector2((c.cx + 0.5f) * size, (c.cz + 0.5f) * size);
-        foreach (var f in focus) if ((new Vector2(f.x, f.z) - p).sqrMagnitude < radius * radius) return true;
+        foreach (var f in focus)
+        {
+            float radius = r0 * f.scale + size;
+            if ((new Vector2(f.p.x, f.p.z) - p).sqrMagnitude < radius * radius) return true;
+        }
         return false;
     }
 
     static long Key(bool big, int cx, int cz) => ((long)(big ? 1 : 0) << 62) | ((long)(cx & 0x3FFFFFFF) << 30) | (long)(cz & 0x3FFFFFFF);
 
-    int Fill(Vector3 f, bool big, int budget)
+    int Fill(Vector3 f, float scale, bool big, int budget)
     {
-        float size = big ? BigCell : SmallCell, radius = big ? farRadius : nearRadius;
+        float size = big ? BigCell : SmallCell, radius = (big ? farRadius : nearRadius) * scale;
         if ((big ? bigMax : smallMax) <= 0) return budget;
         int x0 = Mathf.FloorToInt((f.x - radius) / size), x1 = Mathf.FloorToInt((f.x + radius) / size);
         int z0 = Mathf.FloorToInt((f.z - radius) / size), z1 = Mathf.FloorToInt((f.z + radius) / size);

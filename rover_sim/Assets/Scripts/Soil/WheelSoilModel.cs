@@ -115,6 +115,8 @@ public class WheelSoilModel
     readonly float[] rayPushW = new float[16];
     float lastDt = 0.005f;
     float[] rayT; int[] rayC, rowStamp;
+    // SoilWorld.RayRowsAcross: for each row iy across the tyre, the row whose ray it uses (itself when cast)
+    int[] raySrc; int raySrcFor = -1, raySrcNY = -1;
     const int SidePoints = 8;
     readonly float[] sideD = new float[2 * SidePoints * 4];
     readonly Vector3[] sideP = new Vector3[2 * SidePoints * 4];
@@ -392,6 +394,23 @@ public class WheelSoilModel
         float sign = mirror ? -1f : 1f;
         float sideR = 0.65f * rMax, halfW = 0.5f * width;
         float cosMin = -2;
+        int across = SoilWorld.RayRowsAcross;
+        bool thin = across > 0 && across < nY;
+        if (thin && (raySrc == null || raySrcFor != across || raySrcNY != nY))
+        {
+            // cast rows: across evenly spaced ones (bin centres); every other row takes the nearest cast row
+            raySrc = new int[nY]; raySrcFor = across; raySrcNY = nY;
+            for (int iy = 0; iy < nY; iy++)
+            {
+                int best = 0, bd = int.MaxValue;
+                for (int k = 0; k < across; k++)
+                {
+                    int cy = (2 * k + 1) * nY / (2 * across), d = Math.Abs(cy - iy);
+                    if (d < bd) { bd = d; best = cy; }
+                }
+                raySrc[iy] = best;
+            }
+        }
         for (int ci = 0; ci < nRayCols; ci++)
         {
             var col = rayCols[ci];
@@ -426,6 +445,7 @@ public class WheelSoilModel
                 bool first = rowStamp[it] != step;
                 for (int iy = 0; iy < nY; iy++)
                 {
+                    if (thin && raySrc[iy] != iy) continue;            // filled from the nearest cast row below
                     int e = it * nY + iy;
                     if (first) rayT[e] = float.MaxValue;
                     float yoff = axialCentre + sign * ((iy + 0.5f) / nY - 0.5f) * width;
@@ -451,6 +471,18 @@ public class WheelSoilModel
                 if (rayGround == null) rayGround = GroundSpecTable.Lookup(col.sharedMaterial);
             }
         }
+        if (thin && nRayRows > 0)
+            for (int it = 0; it < nT; it++)
+            {
+                if (rowStamp[it] != step) continue;
+                int b = it * nY;
+                for (int iy = 0; iy < nY; iy++)
+                {
+                    int src = raySrc[iy];
+                    if (src == iy) continue;
+                    rayT[b + iy] = rayT[b + src]; rayC[b + iy] = rayC[b + src];
+                }
+            }
         if (rayGround == null)
         {
             if (fallbackGround == null) { fallbackGround = ScriptableObject.CreateInstance<GroundSpec>(); fallbackGround.name = "Rock (no ground spec)"; fallbackGround.rubberFriction = RockFriction; fallbackGround.shearModulus = RigidShearGive; }

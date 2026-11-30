@@ -103,7 +103,7 @@ public class TitleScreen : MonoBehaviour
     static bool Flag(string n) => Array.IndexOf(Environment.GetCommandLineArgs(), n) >= 0;
 
     static readonly string[] AutomationFlags = { "--play-shots", "--soil-demo", "--sim-menu-shots", "--actor-shots", "--character-shots", "--shotgun-shots",
-        "--audio-record", "--audio-capture", "--audio-listen", "--drive-test", "--arm-test" };
+        "--audio-record", "--audio-capture", "--audio-listen", "--drive-test", "--arm-test", "--perf-bench" };
 
     /// <summary>For tools that start themselves when the first scene loads (PlayShots, AudioRecorder, ArmTestRunner): if that
     /// is the title screen, run <paramref name="create"/> once the world it goes on to has loaded instead.</summary>

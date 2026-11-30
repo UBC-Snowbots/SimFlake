@@ -428,6 +428,17 @@ CPU-side work per frame matters more than GPU settings. Plan and open items: `cl
 - **RUT DETAIL / RUT DISTANCE** (Esc > SOIL, `SoilRenderer.TessellationScale`, `TessellationDistanceOverride`): tessellation triangle size
   and distance, live, no physics effect.
 - Loose stones' visible-ground heightfield (`StoneField.UpdateGround`, ~7 ms to apply) is only built and moved while a loose stone is awake.
+- **SHRUB DETAIL** (Esc > CAMERA, `RenderDetail.ShrubCullScreenSize`, default 1 %): player builds give the terrain tree prototypes runtime
+  copies with an LODGroup (the TerrainData asset is never touched; the editor keeps the scene's look). Colliders are the prototypes' own.
+- **TYRE RAYS** (Esc > SOIL, `SoilWorld.RayRowsAcross`, 0 = all): tread rows across the tyre that ray-cast against colliders; skipped rows
+  copy the nearest cast row. **STONES AROUND CAMERA** (`StoneField.CameraRadiusScale`): rovers always keep full stone radii.
+- **`--perf-bench <out.csv>`** (`Tools/PerfBench.cs`, windowed, with graphics; add `--no-audio --rosbridge-url ws://192.0.2.1:9` so it stays off
+  your ROS graph): drives 1 m/s and runs configs (soil off/low/high, rock cull, camera gating, shadows off, trees 150 m) for 8 s each,
+  vsync off, one CSV row + `[PerfBench]` line each. GPU time is n/a on OpenGL. Restore `~/.config/unity3d/.../prefs` after windowed runs.
+- First bench (URC site, 1280x720, vsync on so frames sat at 165 Hz; main-thread ms per frame): soil Off 2.3 / Low 3.2 / High 5.3;
+  boulder culling off 6.1 vs on 5.1. Uncapped rerun (same build, ms per frame, ~5.1-5.7 at baseline: run-to-run noise ~0.5 ms, so
+  only trust differences above ~1 ms): soil Off 4.9 (205 fps) / Low 5.2 / High 6.7; shadows off 4.8 (208 fps); boulder cull 0 vs 0.4 %
+  no clear difference in this view. Soil and shadows are the two knobs worth ~1-2 ms; the sim runs 150-200 fps at 1280x720 on the RTX 3060.
 - The sound synth is skipped for muted / zero-volume sources (the offline recorder still renders everything).
 
 ## Local saves

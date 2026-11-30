@@ -52,6 +52,10 @@ public class SoilWorld : MonoBehaviour
 
     /// <summary>Time spent in the soil model (Stopwatch ticks) and physics steps counted, for profiling.</summary>
     public static long SoilTicks, SoilSteps;
+    /// <summary>Runtime performance knob: tread rows across the tyre that cast rays against colliders (rocks, boulders,
+    /// steps; WheelSoilModel.CastRays). 0 = all nY rows (as before); 0 &lt; n &lt; nY = n evenly spaced rows, the others take
+    /// the hit of the nearest cast row. Read on the main thread at each wheel's CastRays.</summary>
+    public static int RayRowsAcross = 0;
 
     public static SoilWorld Instance { get; private set; }
     public SoilField Field { get; private set; }
