@@ -21,11 +21,10 @@ test `Tools/ChassisTestRunner.cs`.
 - **Coming off:** like the arm (body out of the articulation, own root, keeps its velocity, ignores the part it was on). Wheels in it
   `DriveWheel.Detach()`: no drive, no tyre model, no sound, colliders on Default and colliding with soil terrains/stones again.
   Sensors on it go offline (`RobotDamage.Apply` checks `ChassisBreakage.OnRover`). Parts on a part that came off (`carried`: no
-  more load checks) can still be shot off the debris (a rocker's bogie, then its wheels), each its own loose body. `RockerDifferential` lets go when a rocker is gone.
+  more load checks) stay on the debris. `RockerDifferential` lets go when a rocker is gone.
   **FIX CHASSIS** (ROVER AND WORLD > CHASSIS, ADVANCED > ROVER BODY > BREAKAGE, `ChassisBreakage.Repair`) puts the same objects
   back at their rest pose (and what came off with them), reconnects, re-ignores self-collisions. Toast + `[ChassisBreakage]` log line.
-- ADVANCED > ROVER BODY > BREAKAGE: each part's load now / peak (% of its limit), RESET PEAKS. Shots: see `claude/cake/` (structure
-  health: wheel 75, mast 120, bogie 300, rocker 500; hits lower the strengths).
+- ADVANCED > ROVER BODY > BREAKAGE: each part's load now / peak (% of its limit), RESET PEAKS.
 - Flags: `--no-chassis-breakage` (loads still measured), `--chassis-peaks` (logs `[ChassisBreakage] PEAKS` per rover when it goes
   away, e.g. every bench spawn; `tools/drive_bench.sh -- --chassis-peaks`).
 - Test: `<player> -batchmode -nographics --chassis-test --world ChassisPlayground --rover chassis2026|chassis2024|mini`: hard regular

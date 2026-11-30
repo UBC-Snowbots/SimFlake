@@ -7,7 +7,9 @@ someone who is just looking around.
 | File | What |
 |---|---|
 | this README | the shotgun: how you get it, robot damage (moved here from CLAUDE.md) |
-| [shotgun.md](shotgun.md) | 2026-11-28: R reload, iron sights, the shard-model fix, spread, no auto-reload |
+| [shotgun.md](shotgun.md) | 2026-11-28: R reload, iron sights, the shard-model fix, spread, no auto-reload; the keyboard bug (keep it) |
+| [parkour.md](parkour.md) | astronaut parkour mode: secret gesture, sprint, mantle, `--parkour-shots` |
+| [truck.md](truck.md) | truck certification on the title screen (hitch accessory, jiggle physics) |
 
 ## Getting the shotgun (secret activation, 2026-11-28)
 - Nobody carries it at the start: `ShotgunSetup` removes it from `Resources/Actors/Astronaut.prefab`, and `AstronautSetup` no longer adds it.
@@ -23,6 +25,7 @@ someone who is just looking around.
   `ShotgunItem` registers its code at load (`RuntimeInitializeOnLoadMethod` -> `CommandDeviceItem.AddCode("shotgun", ...)`). More
   codes: `AddCode` from anywhere.
 - Typing the letters also does what they do anyway: S walks back a step, T flashes the pose wheel (a tap just stops the pose).
+- `--shotgun-shots` ignores the saved character look (like `--actor-shots`).
 - The DAMAGE menu section (`ActorItem.AnySecretCarried`) appears only once the gun is picked up. An astronaut brought in later
   (Tab with none in the world) starts without one again.
 - Test (`--shotgun-shots`, step 0): types the code with the sign in hand (no drop), with a 1.6 s pause (no drop), with 1.3 s gaps
@@ -54,6 +57,9 @@ SimFlake.EditorTools.ShotgunSetup.SetUpFromCommandLine`, ~1 min: model import, m
   Smoke below half health, dark smoke + shorting sparks when destroyed. Hit test: the part's colliders (nearest `Damageable` parent), or a
   box (`Damageable.box`) for sensors without colliders or with tiny ones (chassis_2024's camera collider is 3 x 3 x 4 cm; boxes are at least
   ~6 cm). The IMU on chassis_link sits inside the body, so pellets reach it only through the electronics. Nothing adds colliders to the robot.
+- **Chassis structure** (moved from `claude/chassis-breakage.md`): structure health wheel 75, mast 120, bogie 300, rocker 500; hits lower
+  the `ChassisBreakage` strengths. Parts on a part that came off (`carried`) can still be shot off the debris (a rocker's bogie, then its
+  wheels), each its own loose body.
 - **One side dead:** physics and `deadside` bench results are in CLAUDE.md, Drive physics > Dead motors (they matter without the gun).
 - **Secret:** the shotgun is a secret item (`ActorItem.secret`, set by `ShotgunItem.Give`). The DAMAGE menu section exists only while some actor
   carries a secret item (`ActorItem.AnySecretCarried`); mark future secret items the same way.

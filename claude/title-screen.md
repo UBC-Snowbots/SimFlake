@@ -11,11 +11,7 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
   `TitleScreen.Specs` on every build), and the project's Build Settings. Framing constants at the bottom of the builder.
 - `Tools/TitleScreen.cs` (in the scene) builds the truck (`Environment/PickupTruck.cs`: the team's deep blue Chevy Colorado,
   crew cab short box, from its size and shape with no badges and a made-up BC plate "SNOWBOT": extruded side profile with wheel
-  arches, open bed with wheel wells, tailgate down on cables, chrome step bumper, hitch receiver (its small hitch accessory is
-  an easter egg: hold the mouse on the hitch receiver ~1 s and a "CERTIFY TRUCK?" tooltip slowly fades in by the cursor, a click hangs the
-  truck nuts on (`TitleScreen.Certify`, `PickupTruck.AddHitchToy`; jiggle physics: a damped pendulum on the pin nudged by a breeze, each lobe a
-  soft body on a spring shaken by the swing, squash and stretch; a click on them once certified pokes them, `TitleScreen.Poke`/`Jiggle`; stays for the session, `TitleScreen.TruckCertified`;
-  `hitchAccessory` = on from the start), third brake light; visual only, no colliders) and props at run time,
+  arches, open bed with wheel wells, tailgate down on cables, chrome step bumper, hitch receiver, third brake light; visual only, no colliders) and props at run time,
   including the team's comms station ("death ray", from a field camp photo: white 620 mm dish on an aluminium speaker-stand
   tripod with the grey radio enclosure on its pole, a black antenna stand with an omni, battery case, orange extension cord;
   `TitleScreen.CommsSpot` / `MastSpot`, between the menu panel and the cab) and scenery (`BuildScenery`: `UrcSiteProps` shrubs out to
@@ -41,6 +37,5 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
   themselves on the first scene (PlayShots, AudioRecorder, ArmTestRunner) wait for the world (`TitleScreen.DeferIfTitle`) and
   for the rover swap. The Esc menu's world list includes TitleScreen (back to the title).
 - Pictures + a start test: `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --title-shots <dir>` (windowed):
-  the title, each rover in the truck, each time of day (`title_time_*.png`), a poke of the certified
-  accessory (`title_jiggle.png`, log `[TitleShots] jiggle: ...` peak swing / lobe wobble), then START into the first world at night (log
+  the title, each rover in the truck, each time of day (`title_time_*.png`), then START into the first world at night (log
   `[TitleShots] started ..., rover ..., time of day Night (picked Night)`).

@@ -19,7 +19,7 @@ fixed, and what is still open). `CLAUDE.md` keeps a short overview and a pointer
 | [urc-site.md](urc-site.md) | UrcAutonomySite: real data pipeline, frame, soil map, ground relief, stones (size-frequency law, stamped into the soil, tyre rays, sinking, loose stones), ride measurements, limits |
 | [title-screen.md](title-screen.md) | Title screen: scene builder, truck and props, menu, night lights, how START hands over to the world, test flags |
 | [sim-menu.md](sim-menu.md) | Esc menu tabs, rover swap, ADVANCED tuning page, keyboard drive, cameras, `--sim-menu-shots`, local saves |
-| [actors.md](actors.md) | Playable astronaut: Quaternius models and body types, CharacterLook, creator, controller and IK, parkour, suit camera, hotbar items, footprints, tests |
+| [actors.md](actors.md) | Playable astronaut: Quaternius models and body types, CharacterLook, creator, controller and IK, suit camera, hotbar items, footprints, tests |
 | [drive-physics.md](drive-physics.md) | Drivetrain model (DriveWheel, motor/wheel/ground specs), physics settings, tyre rays vs colliders, bench, masses, results, dead motors, start-up |
 | [soil.md](soil.md) | Soil model (WheelSoilModel, SoilField, GroundSpecs, quality presets, rendering, numerics), results, and how it was built (iteration loop, mistakes not to repeat) |
 | [arm.md](arm.md) | Arm: stepper model, gripper, collisions, breakage strengths, mounting on the rover, arm camera, tests |

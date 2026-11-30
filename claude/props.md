@@ -112,23 +112,6 @@ from the same events. Written 2026-11-30, when the keyboard was built.
   - 3.70 mm at full force.
 - **ArUco check:** OpenCV detects all four panel tags (ids 1-4) in the straight-on picture, 33-36 px tags at 0.5 m. None at 1.3 m.
 
-### Shotgun bug: KEEP IT (happy accident)
-
-Shoot a keyboard with the astronaut's shotgun and it **freaks out, then rebuilds itself**. The team found it 2026-11-30 and wants it kept,
-just for fun. **Don't fix it**, and check it still happens after changing anything below.
-
-**Probable cause** (not investigated; a guess from the numbers):
-- **Huge kick:** each pellet hands over 1.2 N·s (`ShotgunItem.pelletImpulse`). That's ~460 m/s for a 2.6 g keycap, against a joint that
-  allows 3.7 mm of travel and locks everything else.
-- **Snapping back:** the joint's projection (`PositionAndRotation`, 0.2 mm) and the half-travel limit contact distance yank each key back
-  into its slot.
-- **Slow reassembly:** keys knocked into each other or into the case are pushed out at no more than `maxDepenetrationVelocity` 0.05 m/s,
-  which looks like the keyboard putting itself back together.
-
-**Settings that probably make it happen** (change with care; if one of them changes, shoot a keyboard to check):
-- `KeyboardKey.Init`: the key mass, solver iterations, projection, `maxDepenetrationVelocity`, the limit's `contactDistance`;
-- `ShotgunItem.pelletImpulse`.
-
 ## Warehouse world (`Scenes/Warehouse.unity`)
 
 **Layout:** steel portal-frame warehouse, 40 x 28 m, 9 m to the eaves:

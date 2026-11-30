@@ -1,4 +1,4 @@
-# Actors: the playable astronaut (model, character creator, controller, parkour, items, footprints)
+# Actors: the playable astronaut (model, character creator, controller, items, footprints)
 
 Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `claude/` (index: `claude/README.md`) or to a section of `CLAUDE.md`.
 
@@ -37,8 +37,8 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   5 km above the origin on layer 31, which only its camera and its two studio lights use; it renders only while the tab is shown.
   Each change goes onto every astronaut in the world at once and is saved as JSON (`CharacterLook.Data`) to `CharacterLook.SavePath`
   (`~/.config/unity3d/DefaultCompany/rover_sim/character.json`, shared by players and the editor; `--character-save <file>` for another),
-  which every astronaut loads in `Awake` (`useSavedLook`), so it carries across scenes and runs. `--actor-shots` / `--shotgun-shots`
-  ignore the save (they show the default look). One look for all astronauts.
+  which every astronaut loads in `Awake` (`useSavedLook`), so it carries across scenes and runs. `--actor-shots`
+  ignores the save (they show the default look). One look for all astronauts.
   **SAVED CHARACTERS** (bottom of the tab): name + SAVE (OVERWRITE if the name exists, case-insensitive; Enter saves), then each save
   newest first with LOAD and DELETE (asks SURE? once); ● marks the one being worn. Stored by `LocalSaves` (see Local saves).
   Test: `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --character-shots <dir>` (windowed): pictures of the tab with
@@ -50,25 +50,6 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   also follow slopes; legs tucked in the air). Raised items pull both arms up with arm IK. Head/neck follow the look pitch.
   First person: the body draws only as a shadow for the view camera (per camera, `Camera.onPreCull`), every other camera sees all of it.
   Third person (V): over-shoulder camera, `thirdPersonOrbit` for other angles.
-- **Parkour mode** (`Actors/AstronautParkour.cs`, a `partial` of AstronautController): **jump, look down (> 50 deg), tap Ctrl 3 times before
-  landing**; the same again turns it off (toast, orange PARKOUR on the HUD's bottom line). Not listed in CONTROLS on purpose (secret gesture).
-  Walk 2.0, sprint 7.0 m/s, jump 1.1 m, acceleration 14, air control 0.35 (fields `parkour*`). Jogging: the clip's arm swing scaled 3x
-  (`ExaggerateArms`). **Sprint** (forwards above half the sprint speed, on the ground; TF2-Scout cartoon run, fields `sprint*`): a procedural
-  cycle replaces the clip's legs and arms. Stance feet are planted (the stride is what the leg reaches from the hip; the stance share of the
-  cycle follows from speed, so feet don't slide: 0.4 m/s over the ground at 7 m/s), swing = Bezier (heel kick behind, high knee drive,
-  reach and pull back), flight phase with hips 6 cm up, 30 deg lean (40 % pelvis about the hip centre, 60 % chest), pelvis and shoulders
-  twist against each other, fists pump from behind the hip to chin height by forward kinematics from the shoulder (elbows open behind,
-  tight in front, crossing in). In first person the front fist stops at chest height and 75 % of the bounce is taken out of the eye. Its
-  phase follows the clip's (left foot furthest forward = left strike) while the clip has the legs, so the hand-over doesn't skip.
-  **Mantle:** in the air, moving forward into a wall whose walkable top is 0.3-2.0 m above the feet (`mantleReach`) with standing room on
-  it: CharacterController off; the root follows keyframes on a Hermite spline (`PlanMantle`: pulled up hugging the wall until the arms are
-  straight under the shoulders with the chest leaning over the edge, lean from the body's own arm / torso / leg lengths; hips over the edge;
-  standing), 0.5-0.85 s. Hands planted on the edge until out of reach, lead (right) foot pushes on the wall face then steps up onto the
-  top, trail foot dangles then follows. Refused: taller walls, thin walls / gaps behind the edge, moving bodies (rigid bodies, the rovers).
-  Ledges under ~0.3 m above the jump apex are taken by the controller's own step-up.
-  Test: `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --no-audio --parkour-shots <dir>` (windowed): gesture (also the
-  wrong ones), jump/sprint with and without, stance-foot slip, slow-motion picture sequences of one stride (side, front) and of each mantle
-  (1.2 / 2.4 m, no HUD), refuses 4 m, off again; `[ParkourShots]` PASS/FAIL, exit 1 on a fail.
 - **Suit camera** (rule 1.e.iv): `RGBCameraCapture` on a child camera; mount Helmet (turns with the look) / Chest / Shoulder (M), P shows
   it in a corner (rendered from the same camera).
 - **Hotbar** (`ActorHotbar`, 1-9 / scroll, LMB / RMB): items are `ActorItem` components on children of `Items`, in slot order. Each item
@@ -108,5 +89,5 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   Items: `... --no-audio --item-shots <dir>` (windowed): the device in first person (ahead, looking down 30/45, next command, send, walking)
   and third person, the sign raised and lowered in slow motion (side), raised from the front / close / behind / first person, walking
   with it; checks every frame that no finger joint or bone is inside the board (`[ItemShots]` PASS/FAIL, exit 1 on a fail).
-- **Not done:** ROS for the device (and voice / gesture commands, 1.e.vi), parkour beyond the mantle (vaults, wall runs, a real climb clip), the beckoning gesture (the model has a Wave clip), picking things
+- **Not done:** ROS for the device (and voice / gesture commands, 1.e.vi), the beckoning gesture (the model has a Wave clip), picking things
   up (Fetch/Give belong to the rover), more actors, named look presets per actor, the creator on the title screen. The walk clip puts the feet nearly in one line, so prints are close to single file.

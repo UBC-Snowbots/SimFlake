@@ -81,3 +81,20 @@ null sink; restore `~/.config/unity3d/DefaultCompany/rover_sim/prefs` afterwards
 `Scripts/Actors/ShotgunItem.cs`, `ActorItem.cs`, `ActorHotbar.cs`, `AstronautController.cs` (zoom, mouse), `Tools/SimMenuActors.cs`
 (crosshair, CONTROLS: R), `Tools/SimMenuDamage.cs` (test), `Robot/Damage/DamageEffects.cs` (`Click`), `Resources/Actors/Astronaut.prefab`
 (spread), `ThirdParty/OpenGameArt/DoubleBarrelShotgun/doubleBarrel.obj` (repaired), `tools/shotgun/prepare_shotgun.py`.
+
+## Keyboard bug: KEEP IT (happy accident, moved from `claude/props.md`)
+
+Shoot a keyboard with the astronaut's shotgun and it **freaks out, then rebuilds itself**. The team found it 2026-11-30 and wants it kept,
+just for fun. **Don't fix it**, and check it still happens after changing anything below (the keyboard itself: `claude/props.md`).
+
+**Probable cause** (not investigated; a guess from the numbers):
+- **Huge kick:** each pellet hands over 1.2 N·s (`ShotgunItem.pelletImpulse`). That's ~460 m/s for a 2.6 g keycap, against a joint that
+  allows 3.7 mm of travel and locks everything else.
+- **Snapping back:** the joint's projection (`PositionAndRotation`, 0.2 mm) and the half-travel limit contact distance yank each key back
+  into its slot.
+- **Slow reassembly:** keys knocked into each other or into the case are pushed out at no more than `maxDepenetrationVelocity` 0.05 m/s,
+  which looks like the keyboard putting itself back together.
+
+**Settings that probably make it happen** (change with care; if one of them changes, shoot a keyboard to check):
+- `KeyboardKey.Init`: the key mass, solver iterations, projection, `maxDepenetrationVelocity`, the limit's `contactDistance`;
+- `ShotgunItem.pelletImpulse`.
