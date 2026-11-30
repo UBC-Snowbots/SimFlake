@@ -32,8 +32,19 @@ public class TitleScreen : MonoBehaviour
     public Camera viewCamera;
     [Tooltip("Truck placement (its rear edge, facing its z axis).")]
     public Transform truckSpot;
-    [Tooltip("The truck's hitch accessory (off for now; the code stays in PickupTruck.Dangle).")]
+    [Tooltip("The truck's hitch accessory from the start. Off: it is an easter egg (hover the hitch, \"Certify Truck?\", click).")]
     public bool hitchAccessory = false;
+    [Tooltip("Seconds over the hitch before the tooltip starts to show, and how long it takes to fade in.")]
+    public float certifyDelay = 0.8f, certifyFade = 1.4f;
+
+    /// <summary>The truck was certified this session (the accessory stays when coming back to the title).</summary>
+    public static bool TruckCertified;
+    /// <summary>The "Certify Truck?" tooltip: 0 hidden .. 1 shown; after the click it reads "Truck certified." while it fades.</summary>
+    public float CertifyAlpha { get; private set; }
+    public bool CertifyDone { get; private set; }
+    /// <summary>Tests: pretend the mouse is here (screen pixels) instead of the real one.</summary>
+    [NonSerialized] public Vector2? testMouse;
+    float hoverTime, doneTime, swing;
     [Tooltip("Degrees the camera sways left and right, and the period (s).")]
     public float swayDegrees = 3f, swayPeriod = 26f;
 
@@ -155,7 +166,7 @@ public class TitleScreen : MonoBehaviour
         bed = PickupTruck.Build(spot, new PickupTruck.Materials
         {
             paint = M("TruckPaint"), trim = M("TruckTrim"), glass = M("TruckGlass"), tire = M("Tyre"), rim = M("Rim"), chrome = M("Chrome"),
-            headlight = M("Headlight"), taillight = M("Taillight"), bedLiner = M("BedLiner"), plate = M("Plate"), hitchToy = hitchAccessory ? M("HitchToy") : null,
+            headlight = M("Headlight"), taillight = M("Taillight"), bedLiner = M("BedLiner"), plate = M("Plate"), hitchToy = hitchAccessory || TruckCertified ? M("HitchToy") : null,
         });
         truck = spot;
         BuildProps(spot);
@@ -172,13 +183,47 @@ public class TitleScreen : MonoBehaviour
     {
         if (viewCamera == null || truck == null) return;
         float t = Time.unscaledTime;
-        // the thing on the hitch swings a little in the breeze
+        UpdateCertify();
+        // the thing on the hitch swings a little in the breeze (and a lot just after it is hung on)
+        swing *= Mathf.Exp(-Time.unscaledDeltaTime * 0.9f);
         if (PickupTruck.HitchToy != null)
-            PickupTruck.HitchToy.localRotation = Quaternion.Euler(3f * Mathf.Sin(t * 1.7f), 0, 2f * Mathf.Sin(t * 1.1f + 1f));
+            PickupTruck.HitchToy.localRotation = Quaternion.Euler(3f * Mathf.Sin(t * 1.7f) + swing * Mathf.Sin(t * 6.3f), 0,
+                                                                  2f * Mathf.Sin(t * 1.1f + 1f) + swing * 0.3f * Mathf.Sin(t * 5.1f + 0.5f));
         // slow sway round the bed, and a little breathing up and down
         var q = Quaternion.AngleAxis(swayDegrees * Mathf.Sin(t * 2 * Mathf.PI / swayPeriod), Vector3.up);
         viewCamera.transform.position = pivot + q * (camPos0 - pivot) + Vector3.up * 0.04f * Mathf.Sin(t * 2 * Mathf.PI / (swayPeriod * 0.61f));
         viewCamera.transform.rotation = q * camRot0;
+    }
+
+    // Easter egg: hold the mouse on the hitch receiver, a tooltip slowly asks "Certify Truck?", a click hangs the accessory on.
+    void UpdateCertify()
+    {
+        if (CertifyDone)
+        {
+            CertifyAlpha = Mathf.Clamp01(1 - (Time.unscaledTime - doneTime - 1.2f) / 1.5f);
+            return;
+        }
+        if (TruckCertified || PickupTruck.Hitch == null) { CertifyAlpha = 0; return; }
+        Vector2 mouse = testMouse ?? (Vector2)Input.mousePosition;
+        Vector3 p = PickupTruck.Hitch.position;
+        Vector3 sp = viewCamera.WorldToScreenPoint(p);
+        // ~12 cm round the receiver's end, at least 18 px
+        float r = Mathf.Max(18f, Vector2.Distance(sp, viewCamera.WorldToScreenPoint(p + viewCamera.transform.right * 0.12f)));
+        bool over = sp.z > 0 && Vector2.Distance(mouse, sp) < r && !SimMenu.MouseOverTitlePanel(mouse);
+        hoverTime = over ? hoverTime + Time.unscaledDeltaTime : Mathf.Max(0, hoverTime - 3f * Time.unscaledDeltaTime);
+        CertifyAlpha = Mathf.SmoothStep(0, 1, Mathf.Clamp01((hoverTime - certifyDelay) / certifyFade));
+        if (over && CertifyAlpha > 0.5f && Input.GetMouseButtonDown(0)) Certify();
+    }
+
+    /// <summary>Certify the truck: the accessory goes on the hitch (and swings).</summary>
+    public void Certify()
+    {
+        if (TruckCertified && PickupTruck.HitchToy != null) return;
+        TruckCertified = true;
+        PickupTruck.AddHitchToy(M("HitchToy"), M("Chrome"));
+        swing = 28f;
+        CertifyDone = true; doneTime = Time.unscaledTime;
+        Debug.Log("[TitleScreen] truck certified");
     }
 
     /// <summary>Put a still copy of catalog rover <paramref name="kind"/> in the truck bed (facing out over the tailgate).</summary>

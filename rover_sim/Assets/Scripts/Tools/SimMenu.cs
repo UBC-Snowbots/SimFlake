@@ -739,7 +739,7 @@ public partial class SimMenu : MonoBehaviour
         var oldMatrix = GUI.matrix;
         GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1));
 
-        if (title) DrawTitle();
+        if (title) { DrawTitle(); DrawCertifyTip(); }
         else if (open) DrawMenu();
         if (actorHud && !title) DrawActorHud();
         if (showToast)

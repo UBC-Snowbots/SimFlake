@@ -68,6 +68,35 @@ public partial class SimMenu
         RefreshScene();
     }
 
+    static Rect titlePanel;   // screen pixels, top-left origin
+
+    /// <summary>The mouse (Input.mousePosition: bottom-left origin) is over the title page's panel.</summary>
+    public static bool MouseOverTitlePanel(Vector2 mouse) => titlePanel.Contains(new Vector2(mouse.x, Screen.height - mouse.y));
+
+    GUIStyle sCertify;
+
+    // TitleScreen's hitch easter egg: a tooltip by the mouse that fades (and rises a little) in
+    void DrawCertifyTip()
+    {
+        var ts = TitleScreen.Instance;
+        if (ts == null || ts.CertifyAlpha <= 0.001f) return;
+        if (sCertify == null)
+        {
+            sCertify = new GUIStyle(sToast) { fontSize = 16 };
+            sCertify.normal.background = Chamfer(new Color(0.02f, 0.07f, 0.10f, 0.92f), Cyan, 6);
+            sCertify.normal.textColor = Cyan;
+        }
+        float a = ts.CertifyAlpha;
+        Vector2 m = ts.testMouse ?? (Vector2)Input.mousePosition;
+        var pos = new Vector2(m.x, Screen.height - m.y) / uiScale;
+        var c = new GUIContent(ts.CertifyDone ? "TRUCK CERTIFIED." : "CERTIFY TRUCK?");
+        var size = sCertify.CalcSize(c);
+        var old = GUI.color;
+        GUI.color = new Color(1, 1, 1, a);
+        GUI.Label(new Rect(pos.x + 18, pos.y - size.y - 10 + (1 - a) * 10, size.x, size.y), c, sCertify);
+        GUI.color = old;
+    }
+
     void BuildTitleStyles()
     {
         sBig = new GUIStyle(sTitle) { fontSize = 64 };
@@ -81,6 +110,7 @@ public partial class SimMenu
         if (sBig == null) BuildTitleStyles();
         float w = Mathf.Min(500, viewW * 0.42f), h = viewH - 64;
         var panel = new Rect(32, 32, w, h);
+        titlePanel = new Rect(panel.x * uiScale, panel.y * uiScale, panel.width * uiScale, panel.height * uiScale);
         GUI.Box(panel, GUIContent.none, sPanel);
         var inner = new Rect(panel.x + 4, panel.y + 4, panel.width - 8, panel.height - 8);
         GUI.DrawTextureWithTexCoords(inner, texGrid, new Rect(0, 0, inner.width / 32f, inner.height / 32f));
@@ -175,6 +205,25 @@ public partial class SimMenu
         for (int i = 0; i < 10; i++) yield return null;
         yield return Grab(dir, "title_arm");
         Debug.Log($"[TitleShots] default rover: {(cat != null && chosen >= 0 ? cat.rovers[chosen].label : "none")}");
+        // the hitch easter egg: hover until "Certify Truck?" is up, click, the accessory hangs on
+        var ts = TitleScreen.Instance;
+        if (ts != null && PickupTruck.Hitch != null && ts.viewCamera != null)
+        {
+            float t0 = Time.unscaledTime;
+            while (Time.unscaledTime - t0 < 4f)
+            {
+                ts.testMouse = ts.viewCamera.WorldToScreenPoint(PickupTruck.Hitch.position);   // the camera sways
+                if (Time.unscaledTime - t0 < 0.5f) Debug.Log($"[TitleShots] hitch on screen at {ts.testMouse.Value:F0}");
+                yield return null;
+            }
+            float alpha = ts.CertifyAlpha;
+            yield return Grab(dir, "title_certify_tip");
+            ts.Certify();
+            for (int i = 0; i < 30; i++) yield return null;
+            yield return Grab(dir, "title_certified");
+            ts.testMouse = null;
+            Debug.Log($"[TitleShots] certify tooltip alpha after 4 s hover {alpha:F2}, certified {TitleScreen.TruckCertified}, accessory {(PickupTruck.HitchToy != null)}");
+        }
         StartFromTitle();
         for (int i = 0; i < 400; i++) yield return null;
         FindRovers();

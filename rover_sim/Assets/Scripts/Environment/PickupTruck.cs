@@ -22,6 +22,8 @@ public static class PickupTruck
 
     /// <summary>The thing hanging off the hitch (it sways a little); null until built.</summary>
     public static Transform HitchToy { get; private set; }
+    /// <summary>End of the hitch receiver (where the pin goes through), for pointing at it (title screen).</summary>
+    public static Transform Hitch { get; private set; }
 
     public static Bed Build(Transform parent, Materials m)
     {
@@ -72,8 +74,11 @@ public static class PickupTruck
         Box(root, "Valance", new Vector3(0, 0.36f, bz + 0.03f), new Vector3(1.6f, 0.07f, 0.16f), m.trim);
         Box(root, "Hitch receiver", new Vector3(0, 0.33f, bz - 0.08f), new Vector3(0.065f, 0.065f, 0.24f), m.trim);
         Rod(root, "Hitch pin", new Vector3(-0.05f, 0.33f, bz - 0.17f), new Vector3(0.05f, 0.33f, bz - 0.17f), 0.006f, m.chrome);
-        // off for now (TitleScreen.hitchAccessory): no material, nothing hangs there
-        HitchToy = m.hitchToy != null ? Dangle(root, new Vector3(-0.045f, 0.305f, bz - 0.17f), m.hitchToy, m.chrome) : null;
+        Hitch = new GameObject("Hitch point").transform;
+        Hitch.SetParent(root, false);
+        Hitch.localPosition = new Vector3(0, 0.33f, bz - 0.17f);
+        // only from the start with a material (TitleScreen.hitchAccessory); else it is earned (AddHitchToy)
+        HitchToy = m.hitchToy != null ? AddHitchToy(m.hitchToy, m.chrome) : null;
 
         // lights
         foreach (float s in new[] { -1f, 1f })
@@ -139,6 +144,14 @@ public static class PickupTruck
         var blue = new Color(0.08f, 0.22f, 0.55f);
         Text("BRITISH COLUMBIA", 0.055f, 0.0016f, blue);
         Text("SNOWBOT", -0.012f, 0.0046f, blue);
+    }
+
+    /// <summary>Hang the accessory on the hitch pin (once); returns its pivot (it swings about it).</summary>
+    public static Transform AddHitchToy(Material toy, Material ring)
+    {
+        if (HitchToy != null) return HitchToy;
+        if (Hitch == null) return null;
+        return HitchToy = Dangle(Hitch.parent, Hitch.localPosition + new Vector3(-0.045f, -0.025f, 0), toy, ring);
     }
 
     // Hanging off the hitch, as on the real truck. Small, pale, mostly in the bumper's shadow.
