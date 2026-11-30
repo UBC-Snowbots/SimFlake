@@ -11,7 +11,7 @@ using Object = UnityEngine.Object;
 namespace SimFlake.EditorTools
 {
     /// <summary>
-    /// ONE-OFF MIGRATION (already run). Don't use it to add new robots; see "Adding a robot" in CLAUDE.md.
+    /// ONE-OFF MIGRATION (already run). Don't use it to add new robots; see "Adding a robot" in claude/robots.md.
     /// Turns the rover and arm that were copied into each scene into shared prefabs.
     ///   -executeMethod SimFlake.EditorTools.RobotPrefabs.MakeChassisPrefab [-dryrun]
     ///   -executeMethod SimFlake.EditorTools.RobotPrefabs.MakeArmPrefab [-dryrun]

@@ -2,7 +2,7 @@
 
 URC site, RTX 3060, 2560x1440, player build: main thread ~84 %, render thread 28 %, GPU 38 % at 1.16 GHz. **CPU (main thread) bound.**
 Frame time with graphics per subsystem was never measured: use the F7 HUD / `--perf-log` first, then A/B (soil Off/Low/High,
-terrain detail presets, cameras subscribed or not, arm on/off, `--no-stones`, iGPU vs RTX) and put the table in CLAUDE.md.
+terrain detail presets, cameras subscribed or not, arm on/off, `--no-stones`, iGPU vs RTX) and put the table below.
 
 ## Findings
 1. ~98k shrubs (terrain trees) drawn as full meshes to 450 m: no billboards (their shader isn't Nature/Soft Occlusion; the log warns
@@ -50,7 +50,7 @@ missed one ran 100-135 fps uncapped, so per-config differences on battery are no
   recheck on the full-power charger and note the power state, e.g. `cat /sys/class/power_supply/*/online`). The 720p bench missed it: run
   `--perf-bench` at native res, plugged in vs on battery. GPU-side suspects at 1440p: tessellated soil terrain over the whole 2x2 km (+ its
   shadow pass), shadows, ~98k shrubs. Also check worst frames: log per-frame worst cases with `--perf-log` / the F7 HUD max at native res, URC site, arm mounted. Suspects:
-  `DriveWheel.GatherRayColliders` calling `Physics.IgnoreCollision` for each new collider near a wheel (CLAUDE.md, Arm: each call
+  `DriveWheel.GatherRayColliders` calling `Physics.IgnoreCollision` for each new collider near a wheel (`claude/arm.md`: each call
   re-filters the whole body, ~10 s for the arm's 466-hull link; the mounted arm joins the rover's articulation, so capping the arm
   hulls may fix this too); a physics catch-up spiral after one slow frame (max allowed timestep 0.333 s = up to 66 steps of 5 ms);
   StoneField scans (250 stones per 0.2 s + `Physics.SyncTransforms`); GC spikes; fill rate at 1440p with tessellation + shadows.
@@ -68,3 +68,28 @@ missed one ran 100-135 fps uncapped, so per-config differences on battery are no
 
 Realism checks after each: `drive_bench.sh` soil tables, `PlayShots` ride roughness (within run scatter), `WheelRig`, `sim_check.py`,
 `arm_test.sh`, screenshot + ROS frame comparison for rendering changes.
+
+## Tools and measurements (was the "Performance" section of CLAUDE.md)
+Measured 2026-11-29 on the URC site (RTX 3060, 2560x1440): **main-thread bound** (main ~84 %, render thread 28 %, GPU 38 %), so
+CPU-side work per frame matters more than GPU settings. Plan and open items: `claude/perf-plan.md`.
+- **F7 = performance HUD** (`Tools/PerfHud.cs`, creates itself): fps, frame ms p50/p95/max, `FrameTimingManager` main / render / GPU
+  (Player Settings > Frame Timing Stats is on for this), physics steps per frame, soil ms per step. `--perf-log <file.csv>`: one row per second.
+- **Sensor cameras render only while a ROS node subscribes** to their image topic (`Ros/RosTopicWatch.cs`: asks `/rosapi/subscribers`
+  every ~2 s; `rosapi_node` is started next to rosbridge; no answer = render as before). Esc > CAMERA > RENDER WHEN = ALWAYS for the old way.
+- **ROCK DETAIL** (Esc > CAMERA, `Environment/RenderDetail.cs`): runtime LODGroups on the URC boulders, culled below a share of the
+  screen height (default 0.4 %, FULL = never). Drawing only: colliders and lidar unchanged.
+- **RUT DETAIL / RUT DISTANCE** (Esc > SOIL, `SoilRenderer.TessellationScale`, `TessellationDistanceOverride`): tessellation triangle size
+  and distance, live, no physics effect.
+- Loose stones' visible-ground heightfield (`StoneField.UpdateGround`, ~7 ms to apply) is only built and moved while a loose stone is awake.
+- **SHRUB DETAIL** (Esc > CAMERA, `RenderDetail.ShrubCullScreenSize`, default 1 %): player builds give the terrain tree prototypes runtime
+  copies with an LODGroup (the TerrainData asset is never touched; the editor keeps the scene's look). Colliders are the prototypes' own.
+- **TYRE RAYS** (Esc > SOIL, `SoilWorld.RayRowsAcross`, 0 = all): tread rows across the tyre that ray-cast against colliders; skipped rows
+  copy the nearest cast row. **STONES AROUND CAMERA** (`StoneField.CameraRadiusScale`): rovers always keep full stone radii.
+- **`--perf-bench <out.csv>`** (`Tools/PerfBench.cs`, windowed, with graphics; add `--no-audio --rosbridge-url ws://192.0.2.1:9` so it stays off
+  your ROS graph): drives 1 m/s and runs configs (soil off/low/high, rock cull, camera gating, shadows off, trees 150 m) for 8 s each,
+  vsync off, one CSV row + `[PerfBench]` line each. GPU time is n/a on OpenGL. Restore `~/.config/unity3d/.../prefs` after windowed runs.
+- First bench (URC site, 1280x720, vsync on so frames sat at 165 Hz; main-thread ms per frame): soil Off 2.3 / Low 3.2 / High 5.3;
+  boulder culling off 6.1 vs on 5.1. Uncapped rerun (same build, ms per frame, ~5.1-5.7 at baseline: run-to-run noise ~0.5 ms, so
+  only trust differences above ~1 ms): soil Off 4.9 (205 fps) / Low 5.2 / High 6.7; shadows off 4.8 (208 fps); boulder cull 0 vs 0.4 %
+  no clear difference in this view. Soil and shadows are the two knobs worth ~1-2 ms; the sim runs 150-200 fps at 1280x720 on the RTX 3060.
+- The sound synth is skipped for muted / zero-volume sources (the offline recorder still renders everything).

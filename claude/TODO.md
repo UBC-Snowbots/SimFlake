@@ -1,11 +1,11 @@
 # SimFlake to-do (wanted, not started)
 
-Things the team wants next, with what is already there to build on. Pick one up and move it to CLAUDE.md (as how it
-works) once it is done. Smaller "not done" items live in their own CLAUDE.md sections (Actors, Soil, Arm, URC site).
+Things the team wants next, with what is already there to build on. Pick one up and move it to its note in `claude/` (as how it
+works) once it is done. Smaller "not done" items live in the notes (actors.md, soil.md, arm.md, urc-site.md).
 
 ## Character creator (the rest)
 
-The creator is done (CLAUDE.md, Actors: Esc > CHARACTER, saved to `character.json`). Still wanted:
+The creator is done (`actors.md`: Esc > CHARACTER, saved to `character.json`). Still wanted:
 
 - **On the title screen** too (pick the look before START). The tab's drawing (`SimMenu.DrawCharacter`) and preview are reusable;
   the title page would need room for it (a CHARACTER button that swaps the left panel, say).
@@ -13,7 +13,7 @@ The creator is done (CLAUDE.md, Actors: Esc > CHARACTER, saved to `character.jso
   astronaut wears the one current look; an actor could remember which save it wears.
 - **Sharing saves** between team members: `LocalSaves` is local only (copying the JSON files works); a shared store would replace it.
 - **More parts:** Quaternius Animated Men, Animated Women (CC0, same style, links in
-  `ThirdParty/Quaternius/UltimateModularMen/LICENSE.txt`). Ultimate Modular Women is done (the Feminine body type, CLAUDE.md Actors):
+  `ThirdParty/Quaternius/UltimateModularMen/LICENSE.txt`). Ultimate Modular Women is done (the Feminine body type, `actors.md`):
   its skeleton had the men's bone names but another rest pose, so it became its own `CharacterParts.Rig`. Check the next pack's bind
   pose the same way (compare inverse bind matrices, not just names); a pack matching an existing rig can share it.
 - **Mixing across body types** (e.g. a feminine head on a masculine body): heads would almost work (Chest/Neck/Head bind identically),
@@ -22,7 +22,7 @@ The creator is done (CLAUDE.md, Actors: Esc > CHARACTER, saved to `character.jso
 
 ## Sound (the rest)
 
-The sound model is done for the rover, arm and footsteps (CLAUDE.md, "Sound model"; details and known issues in `claude/sound-model.md`,
+The sound model is done for the rover, arm and footsteps (`sound-model.md`; details and known issues in `claude/sound-model.md`,
 section 11: hardpack still a bit crackly, mini rover motor pitch a bit low). Still wanted:
 
 - **Astronaut:** breathing inside the helmet in first person, the command device's beep. The URC suit needs a microphone the C2 can

@@ -1,0 +1,25 @@
+# Checking your work: full command reference
+
+Moved out of `CLAUDE.md` (2026-11-30); `CLAUDE.md` keeps the short version. Feature-specific test flags are in each note.
+
+Other `-executeMethod` entry points in `SimFlakeTools`: `CheckMissingRefs` (opens every scene, logs missing scripts/prefabs
+and broken references, exit 1 if any; run it after moving or deleting assets), `UpgradeScenes [-dryrun]` (scene migration), `ReportUnusedAssets` (see Housekeeping), and
+`TestUrdfImport -urdf Assets/<copy>/x.urdf -prefab Assets/<copy>/x.prefab` (run it on a throwaway copy of a description
+package without .meta files, then delete the copy).
+```bash
+U=~/Unity/Hub/Editor/2022.3.62f3/Editor/Unity     # the editor GUI must be closed (project lock)
+$U -batchmode -nographics -projectPath rover_sim -executeMethod SimFlake.EditorTools.SimFlakeTools.SelfTest -logFile -   # compile + JSON/frames self-test
+$U -batchmode -nographics -projectPath rover_sim -executeMethod SimFlake.EditorTools.SimFlakeTools.BuildLinux \
+   -scenes Assets/Scenes/TaskWorlds/WaypointTask.unity -out /tmp/simbuild/rover_sim.x86_64 -logFile build.log
+/tmp/simbuild/rover_sim.x86_64 -batchmode -nographics --rosbridge-url ws://127.0.0.1:9090 -logFile player.log &   # physics/sensors without a GPU window
+python3 tools/sim_check.py --drive          # topic rates + drives the rover (cmd_vel at 20 Hz) and checks odom/GPS/IMU agree
+                                             # (player needs --drive-input cmdvel, or --ros-run "ros2 run drive_control wheel_speed_node")
+tools/drive_bench.sh                         # drivetrain test bench (no ROS), see Drive physics and Soil model
+/tmp/simbuild/rover_sim.x86_64 -batchmode -nographics --audio-record <dir>   # sound model: wavs + dB per part (see Sound model)
+/tmp/simbuild/rover_sim.x86_64 -batchmode --play-shots <dir> [--play-shots-drive 1.0] [--play-shots-seconds 12] \
+   [--play-shots-at x,z] [--play-shots-heading 135] [--play-shots-trace x.csv --play-shots-trace-dt 0.005]   # any scene in Play (needs graphics): the rover drives straight, the log
+                                             # gets speed made good + ride roughness, <dir> gets pictures (Tools/PlayShots.cs):
+                                             # 0a-0c = close-ups of the rover before it drives, then the drive and terrain views
+```
+For automated tests, use an isolated ROS graph so you don't publish onto the team's domain:
+`ROS_DOMAIN_ID=199 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, start rosbridge yourself on a spare port, and pass `--rosbridge-url`.
