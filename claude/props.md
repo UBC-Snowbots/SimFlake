@@ -82,7 +82,7 @@ from the same events. Written 2026-11-30, when the keyboard was built.
   - spring ping (6.3 kHz, 4 %);
   - stabiliser rattle on 2u+ keys (35 %).
 - **Variation:** ±25 % random per stroke.
-- **Measured** (`--keyboard-test`, mic 0.5 m): clicks 73 dB peak (75 max), bottom-outs 68-69, top-outs 69, upclicks 69; spectral centroid of
+- **Measured before sound round 1** (`--keyboard-test`, mic 0.5 m; now see "Not done / next"): clicks 73 dB peak (75 max), bottom-outs 68-69, top-outs 69, upclicks 69; spectral centroid of
   typing 2.5 kHz, 75 % of the energy between 1 and 8 kHz. Each stroke dies in ~60 ms.
 - **Not calibrated:** record the real K552 at 0.5 m (the same "Hello URC" typing) and tune the efficiencies and modes.
 
@@ -111,6 +111,23 @@ from the same events. Written 2026-11-30, when the keyboard was built.
   - bench keyboard: 52.7 gf (the cap's and finger's weight help: right);
   - 3.70 mm at full force.
 - **ArUco check:** OpenCV detects all four panel tags (ids 1-4) in the straight-on picture, 33-36 px tags at 0.5 m. None at 1.3 m.
+
+### Shotgun bug: KEEP IT (happy accident)
+
+Shoot a keyboard with the astronaut's shotgun and it **freaks out, then rebuilds itself**. The team found it 2026-11-30 and wants it kept,
+just for fun. **Don't fix it**, and check it still happens after changing anything below.
+
+**Probable cause** (not investigated; a guess from the numbers):
+- **Huge kick:** each pellet hands over 1.2 N·s (`ShotgunItem.pelletImpulse`). That's ~460 m/s for a 2.6 g keycap, against a joint that
+  allows 3.7 mm of travel and locks everything else.
+- **Snapping back:** the joint's projection (`PositionAndRotation`, 0.2 mm) and the half-travel limit contact distance yank each key back
+  into its slot.
+- **Slow reassembly:** keys knocked into each other or into the case are pushed out at no more than `maxDepenetrationVelocity` 0.05 m/s,
+  which looks like the keyboard putting itself back together.
+
+**Settings that probably make it happen** (change with care; if one of them changes, shoot a keyboard to check):
+- `KeyboardKey.Init`: the key mass, solver iterations, projection, `maxDepenetrationVelocity`, the limit's `contactDistance`;
+- `ShotgunItem.pelletImpulse`.
 
 ## Warehouse world (`Scenes/Warehouse.unity`)
 
@@ -147,3 +164,13 @@ Positions are the constants at the top.
 - Keycaps can't be pulled off. There are no switch LEDs glowing on the plate, and no per-key RGB.
 - Each keyboard has ~87 awake rigid bodies (sleeping doesn't happen while the springs push). Fine for two keyboards; watch F7 if there are many.
 - Sound efficiencies are uncalibrated; spring ping and stabiliser rattle are guesses.
+- Sound round 1 (team, 2026-11-30): "blues would be more clacky".
+  - Bottom-out efficiency 6e-6 -> 2e-5, top-out 6e-6 -> 2.5e-5.
+  - Stem modes 2.7 / 5.2 kHz (1.2 / 0.6 ms) -> 2.4 / 4.8 kHz (1.8 / 0.9 ms).
+  - Keycap cavity gain 0.7 -> 0.9, decays +1 ms.
+  - Measured (`--keyboard-test`, mic 0.5 m):
+    - bottom-outs 68-69 -> 73 dB peak;
+    - top-outs 69 -> 73-74 dB;
+    - clicks unchanged (73-74 dB);
+    - typing centroid 2.5 -> 2.05 kHz; share of energy at 1-2 kHz 24 -> 37 %.
+  - Now the clacks are as loud as the clicks.

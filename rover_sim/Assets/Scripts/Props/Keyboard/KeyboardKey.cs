@@ -43,6 +43,8 @@ public class KeyboardKey : MonoBehaviour, IPressable
     float keyMass, pressForce, fingerMass, pusherMass, pusherSpeed, lastSpeed, lastX, lastPress;
     bool pressing, atBottom, atTop = true;
 
+    // KEEP: shooting a keyboard makes it freak out and rebuild itself, a happy accident the team wants kept (claude/props.md,
+    // "Shotgun bug"). The mass, projection, maxDepenetrationVelocity and limit settings below probably cause it: shoot one after changing them.
     internal void Init(KeyboardProp board, KeyDef def, Transform plateFrame, Vector3 rest, Rigidbody boardBody, Collider[] boardColliders)
     {
         Board = board; Def = def; frame = plateFrame; restLocal = rest;

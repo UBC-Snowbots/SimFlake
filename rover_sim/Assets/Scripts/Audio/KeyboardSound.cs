@@ -21,7 +21,7 @@ public class KeyboardSound : SoundEmitter
     // keycap cavity + case resonance per size class (1-1.5u, 1.75-2.75u, spacebar). Estimates: published spectra of typing
     // put 1u bottom-outs around 1.5-3 kHz and spacebars a few hundred Hz lower ("thock")
     static readonly (float capHz, float capMs, float caseHz, float caseMs)[] SizeClass =
-        { (1650f, 2.5f, 430f, 9f), (1150f, 3.5f, 400f, 10f), (560f, 6f, 360f, 12f) };
+        { (1650f, 3.5f, 430f, 9f), (1150f, 4.5f, 400f, 10f), (560f, 7f, 360f, 12f) };
 
     public static int Class(float widthU) => widthU >= 6f ? 2 : widthU >= 1.75f ? 1 : 0;
 
@@ -35,7 +35,7 @@ public class KeyboardSound : SoundEmitter
             var sc = SizeClass[c];
             var m = new List<float>();
             for (int i = 0; i < Mathf.Min(2, s.stemModes.Length); i++) m.AddRange(new[] { s.stemModes[i].x, s.stemModes[i].y * 0.001f, s.stemModes[i].z });
-            m.AddRange(new[] { sc.capHz, sc.capMs * 0.001f, 0.7f, sc.caseHz, sc.caseMs * 0.001f, 0.3f });
+            m.AddRange(new[] { sc.capHz, sc.capMs * 0.001f, 0.9f, sc.caseHz, sc.caseMs * 0.001f, 0.3f });   // hollow ABS cap rings (clack)
             stem[c] = synth.AddRing(p, m.ToArray());
             // stabiliser wire in its housings: a rattle a bit lower than a click
             stab[c] = synth.AddRing(p, 950f * (c == 2 ? 0.8f : 1f), 0.004f, 1f, 2100f, 0.002f, 0.6f, 4400f, 0.001f, 0.35f);

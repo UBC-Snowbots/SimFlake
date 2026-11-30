@@ -61,9 +61,9 @@ public class KeySwitchSpec : ScriptableObject
     [Tooltip("The upstroke jacket click is this fraction of the downstroke one (blues are quieter going up).")]
     public float upClickFraction = 0.3f;
     [Tooltip("Bottom-out: stem hitting the bottom housing. Energy = 1/2 m v^2 of the key plus what pushed it (a fingertip or gripper, up to maxPusherMass).")]
-    public float bottomOutEfficiency = 6e-6f;
-    [Tooltip("Top-out: stem slapping the top housing when the spring returns it.")]
-    public float topOutEfficiency = 6e-6f;
+    public float bottomOutEfficiency = 2e-5f;
+    [Tooltip("Top-out: stem slapping the top housing when the spring returns it. Blues clack on the way up too. Raised with bottom-out 2026-11-30 (team: more clacky).")]
+    public float topOutEfficiency = 2.5e-5f;
     [Tooltip("Most of a pushing body's mass that takes part in the bottom-out impact (kg): a fingertip pad ~0.01-0.02, a stiff gripper more. Caps arm links (kilograms) to what a contact patch couples. Estimate.")]
     public float maxPusherMass = 0.03f;
     [Tooltip("Spring ping (Outemu springs ring a little): share of bottom- and top-out energy into the spring's ring.")]
@@ -74,8 +74,8 @@ public class KeySwitchSpec : ScriptableObject
     [Header("Resonances (Hz) and decays (ms). Estimates from published spectra of clicky boards")]
     [Tooltip("Click-jacket click: bright and short.")]
     public Vector3[] clickModes = { new Vector3(4200, 0.6f, 1f), new Vector3(7400, 0.35f, 0.6f), new Vector3(2300, 1.0f, 0.5f) };
-    [Tooltip("Stem on housing (bottom-out / top-out).")]
-    public Vector3[] stemModes = { new Vector3(2700, 1.2f, 1f), new Vector3(5200, 0.6f, 0.45f) };
+    [Tooltip("Stem on housing (bottom-out / top-out). Lowered and lengthened 2026-11-30 (team: blues should be more clacky).")]
+    public Vector3[] stemModes = { new Vector3(2400, 1.8f, 1f), new Vector3(4800, 0.9f, 0.55f) };
     [Tooltip("Spring ping.")]
     public Vector3 springMode = new Vector3(6300, 22f, 1f);
 

@@ -38,8 +38,8 @@ MonoBehaviour:
   stabiliserMass: 1.2
   clickEfficiency: 0.00004
   upClickFraction: 0.3
-  bottomOutEfficiency: 0.000006
-  topOutEfficiency: 0.000006
+  bottomOutEfficiency: 0.00002
+  topOutEfficiency: 0.000025
   maxPusherMass: 0.03
   springPing: 0.04
   stabiliserRattle: 0.35
@@ -48,6 +48,6 @@ MonoBehaviour:
   - {x: 7400, y: 0.35, z: 0.6}
   - {x: 2300, y: 1, z: 0.5}
   stemModes:
-  - {x: 2700, y: 1.2, z: 1}
-  - {x: 5200, y: 0.6, z: 0.45}
+  - {x: 2400, y: 1.8, z: 1}
+  - {x: 4800, y: 0.9, z: 0.55}
   springMode: {x: 6300, y: 22, z: 1}

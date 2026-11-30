@@ -42,3 +42,4 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
 - The project is in **Gamma** colour space: `Material.SetColor` takes the colour as is. Don't pass `Color.linear` (emission came out dark).
 - ConfigurableJoint linear limits are symmetric about the anchor (put the anchor at mid-travel), and a small `contactDistance` lets a fast
   light body run ~0.3 mm through the limit in one 5 ms step: use a large one (keys use half the travel).
+- Shooting a keyboard makes it freak out and rebuild itself. **That's wanted** (team, 2026-11-30); see `claude/props.md`, "Shotgun bug".
