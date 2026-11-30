@@ -18,8 +18,10 @@ terrain detail presets, cameras subscribed or not, arm on/off, `--no-stones`, iG
 9. Synth ran when muted (**done**); frame timing stats were off (**done**); max allowed timestep 0.333 s at 5 ms = up to 66 steps in one frame.
 
 ## Left to do (rough order; let measurements reorder it)
-- **FIRST: occasional drops to ~2 fps at native 2560x1440** (user report 2026-11-29; the 720p bench only measured averages). Look for hitches,
-  not averages: log per-frame worst cases with `--perf-log` / the F7 HUD max at native res, URC site, arm mounted. Suspects:
+- **FIRST: sustained drops to ~2 fps average at native 2560x1440** (user report 2026-11-29; possibly on battery / a low-power charger:
+  recheck on the full-power charger and note the power state, e.g. `cat /sys/class/power_supply/*/online`). The 720p bench missed it: run
+  `--perf-bench` at native res, plugged in vs on battery. GPU-side suspects at 1440p: tessellated soil terrain over the whole 2x2 km (+ its
+  shadow pass), shadows, ~98k shrubs. Also check worst frames: log per-frame worst cases with `--perf-log` / the F7 HUD max at native res, URC site, arm mounted. Suspects:
   `DriveWheel.GatherRayColliders` calling `Physics.IgnoreCollision` for each new collider near a wheel (CLAUDE.md, Arm: each call
   re-filters the whole body, ~10 s for the arm's 466-hull link; the mounted arm joins the rover's articulation, so capping the arm
   hulls may fix this too); a physics catch-up spiral after one slow frame (max allowed timestep 0.333 s = up to 66 steps of 5 ms);
