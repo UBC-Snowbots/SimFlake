@@ -33,8 +33,20 @@ terrain detail presets, cameras subscribed or not, arm on/off, `--no-stones`, iG
   sustained. Check on battery (steps per frame column near 66 confirms it). Fix: a lower `Time.maximumDeltaTime` (MAX CATCH-UP STEPS,
   e.g. 10 steps = 0.05 s): the sim then runs slower than real time instead of freezing.
 
+**On battery (same day, 75 -> 58 %, profile still performance; the laptop draws 75-95 W from the battery):** 2 fps sustained still not
+reproduced, but the dGPU power policy makes it hitch. `nvidia-smi` reasons: SW power cap (40 W instead of ~77 W, ~1.05 GHz instead of
+1.95) + "SW thermal slowdown" at 63 C (platform battery policy, not heat). About every 10-15 s the GPU drops to **P8 (210 MHz) for 2-3 s**:
+frames sit at a flat 57 ms (main thread only ~14 ms), and the switch itself stalls one frame 0.4-0.9 s, after which the sim runs the full
+66 catch-up steps (main thread 80-195 ms, soil 2-6 ms per step). Every freeze in the run lined up with a P8 transition; configs that
+missed one ran 100-135 fps uncapped, so per-config differences on battery are noise.
+- Uncapped: 46-135 fps per config, up to 37 frames > 50 ms per 5 s, worst 0.87 s, max 67 steps in one frame.
+- **Capped at 60 fps (`--perf-bench-fps 60`): 60 fps in 10 of 11 configs, no frame > 17.4 ms; one P8 drop still happened (42 fps, worst 62 ms,
+  13 steps) but without the long stall.** GPU still ~37 W (low clocks), battery ~74 W.
+- Sim-side fixes: cap the frame rate on battery (SimMenu's FRAME CAP 60 exists; could be picked automatically when AC0 is offline), and
+  limit the catch-up steps so a driver stall doesn't double itself. The P8 drops themselves are the platform's (EC / driver), not ours.
+
 ## Left to do (rough order; let measurements reorder it)
-- **FIRST: sustained drops to ~2 fps average at native 2560x1440** (AC + dGPU: not reproduced, see the bench above; battery run pending) (user report 2026-11-29; possibly on battery / a low-power charger:
+- **FIRST: sustained drops to ~2 fps average at native 2560x1440** (not reproduced on AC or battery; battery = GPU power-policy stalls amplified by physics catch-up, see above) (user report 2026-11-29; possibly on battery / a low-power charger:
   recheck on the full-power charger and note the power state, e.g. `cat /sys/class/power_supply/*/online`). The 720p bench missed it: run
   `--perf-bench` at native res, plugged in vs on battery. GPU-side suspects at 1440p: tessellated soil terrain over the whole 2x2 km (+ its
   shadow pass), shadows, ~98k shrubs. Also check worst frames: log per-frame worst cases with `--perf-log` / the F7 HUD max at native res, URC site, arm mounted. Suspects:

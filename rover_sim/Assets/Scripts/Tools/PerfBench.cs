@@ -9,7 +9,7 @@ using UnityEngine;
 /// <summary>
 /// Performance A/B bench in a running player (needs graphics, like --play-shots). Starts itself, nothing to add:
 ///   rover_sim.x86_64 [-batchmode] --perf-bench &lt;out.csv&gt; [--world UrcAutonomySite] [--perf-bench-seconds 8]
-///       [--perf-bench-warmup 2] [--perf-bench-speed 1.0] [--perf-bench-scene-cam]
+///       [--perf-bench-warmup 2] [--perf-bench-speed 1.0] [--perf-bench-scene-cam] [--perf-bench-fps 60]
 /// Skips the title screen, waits for the world and the rover swap, lets the rover settle 3 s, turns the follow camera on
 /// (unless --perf-bench-scene-cam), then drives straight (direction flips each config so it stays near the start) and runs
 /// each configuration: warm-up, then measures frame time mean / p95, FrameTimingManager main / render / GPU ms, physics
@@ -66,8 +66,9 @@ public class PerfBench : MonoBehaviour
         catch (Exception e) { Debug.LogError($"[PerfBench] can't write {outPath}: {e.Message}"); Application.Quit(1); yield break; }
 
         if (!Flag("--perf-bench-scene-cam")) FollowRover(body);
-        // uncapped: vsync / a frame cap would hide the differences (the main-thread column is the honest one either way)
-        QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
+        // uncapped: vsync / a frame cap would hide the differences (the main-thread column is the honest one either way);
+        // --perf-bench-fps 60 caps it (does a lighter GPU load avoid the battery power policy's clock drops?)
+        QualitySettings.vSyncCount = 0; Application.targetFrameRate = Mathf.RoundToInt(F("--perf-bench-fps", -1f));
         yield return new WaitForSeconds(3f);
 
         Debug.Log($"[PerfBench] {UnityEngine.SceneManagement.SceneManager.GetActiveScene().name}, {Screen.width}x{Screen.height}, quality '{QualitySettings.names[QualitySettings.GetQualityLevel()]}', " +
