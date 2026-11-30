@@ -572,11 +572,20 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   it in a corner (rendered from the same camera).
 - **Hotbar** (`ActorHotbar`, 1-9 / scroll, LMB / RMB): items are `ActorItem` components on children of `Items`, in slot order. Each item
   builds its model in code and says where the body's hands go (`ArmTargets`: wrist position, finger and thumb direction, grip, IK or
-  fingers only); `PoseWorld` puts the model in the hand. `CommandDeviceItem`: held out in the right fist in front of the chest, following
-  the look (look up = arm up), RMB picks FOLLOW/STAY/FETCH/COME/GIVE, LMB sends with a little jab (`CommandDeviceItem.Sent` event + toast;
-  not on ROS yet). `SignItem`: carried by the handle; LMB raises a 42 cm board with a 30 cm ArUco 4x4_50 tag in front of the chest, both
-  hands on its edges (RMB next id, textures from `Resources/Textures/Aruco`). Items can also use `ActorItem.Reload` (R),
+  fingers only, elbow `pole`, `animBlend` 0 = at the target .. 1 = the arm keeps its animation, for blending in and out); `PoseWorld` puts the
+  model in the hand. Items that know where the *thing* goes use `AstronautController.WristForGrip` (wrist target that puts the hand's grip
+  point there) and place the model relative to the hand where it really is (`HandFrame`), so it stays in the hand while the arm blends.
+  `CommandDeviceItem`: a 6.6 x 12 cm field handset held like a phone (palm behind, fingers round the left edge below the screen, elbow down),
+  at chest height: look down to read it. Its screen is TextMeshPro text (`COMMAND n/5`, the command in big letters, READY / SENDING... /
+  SENT TO ROVER; the send flashes it green). RMB (next, shown as « STAY ») and LMB (send, thumb push) bring it up in front of the look for
+  1.6 s so it can be read. RMB picks FOLLOW/STAY/FETCH/COME/GIVE (`CommandDeviceItem.Sent` event + toast; not on ROS yet).
+  `SignItem`: a 42 cm board with a 30 cm ArUco 4x4_50 tag on a 27 cm handle (tag id printed on the back, for first person). Lowered it
+  hangs from the right fist at the side; LMB swings it up through the front (an underdamped spring: ~8 deg past upright, settles; a click
+  mid-way turns it round) into both fists on the handle in front of the belly, board at chest height. The hands only touch the handle
+  (they used to hold the board's edges and went through it). RMB next id, textures from `Resources/Textures/Aruco`. Items can also use `ActorItem.Reload` (R),
   `Held` (buttons held), `Zoom` (first-person FOV) and `HidesCrosshair`. The device takes typed codes (`CommandDeviceItem.AddCode`).
+  Arms are short on these models (upper 0.18 + forearm 0.24 m) and the eye is 0.19 m in front of the root: hold things within ~0.3 m
+  of the shoulder or the arm looks straight (`logArms` logs the right arm in the body frame).
 - **Pickups** (`ItemPickup`): an item lying in the world (box collider + Rigidbody round a model, `ItemPickup.Drop`); within 2.2 m the HUD
   shows "[E] PICK UP ...", E adds it to the hotbar's next free slot and selects it.
 - **Empty slots and poses:** hotbar slots after the items are empty (empty hands). **Hold T** = pose wheel (`SimMenuActors.UpdatePoseWheel`:
@@ -595,6 +604,9 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
 - **Test:** `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --actor-shots <dir>` (windowed, like `--sim-menu-shots`):
   takes control, walks, runs, strafes, crouches, jumps, raises the sign, walks on the nearest sand and looks at the prints, each suit camera
   mount, every outfit of each body type from the front (`look_<type>_<outfit>.png`), back to the rover; PNGs + log lines `[ActorShots]` / `[Footprints]`.
+  Items: `... --no-audio --item-shots <dir>` (windowed): the device in first person (ahead, looking down 30/45, next command, send, walking)
+  and third person, the sign raised and lowered in slow motion (side), raised from the front / close / behind / first person, walking
+  with it; checks every frame that no finger joint or bone is inside the board (`[ItemShots]` PASS/FAIL, exit 1 on a fail).
 - **Not done:** ROS for the device (and voice / gesture commands, 1.e.vi), parkour beyond the mantle (vaults, wall runs, a real climb clip), the beckoning gesture (the model has a Wave clip), picking things
   up (Fetch/Give belong to the rover), more actors, named look presets per actor, the creator on the title screen. The walk clip puts the feet nearly in one line, so prints are close to single file.
 

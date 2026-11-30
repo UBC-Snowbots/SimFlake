@@ -506,7 +506,12 @@ public partial class AstronautController : Actor
                                   $"tip along fingers {Vector3.Dot(tip, f):F3}, look fwd {Look.forward:F2}");
         }
         if (logArms && armR.wrist != null)
+        {
             UnityEngine.Debug.Log($"[Astronaut] arms: wrist R {armR.wrist.position:F2} L {armL.wrist.position:F2}, root {transform.position:F2}, fwd {transform.forward:F2}");
+            Vector3 B(Transform x) => transform.InverseTransformPoint(x.position);
+            UnityEngine.Debug.Log($"[Astronaut] right arm (body frame): shoulder {B(armR.upper):F3} elbow {B(armR.lower):F3} wrist {B(armR.wrist):F3} " +
+                                  $"(upper {Vector3.Distance(armR.upper.position, armR.lower.position):F3} m, fore {Vector3.Distance(armR.lower.position, armR.wrist.position):F3} m), eye {B(Look):F3}");
+        }
         if (IsControlled) PlaceViewCamera();
         RenderSuitCameraPreview();
     }
@@ -539,10 +544,11 @@ public partial class AstronautController : Actor
         var h = t.active ? t : arm.last;
         if (h.ik)
         {
-            Vector3 target = Vector3.Lerp(arm.wrist.position, h.position, w);
+            float wi = w * (1f - Mathf.Clamp01(h.animBlend));
+            Vector3 target = Vector3.Lerp(arm.wrist.position, h.position, wi);
             Vector3 pole = h.hasPole ? h.pole : arm.lower.position - transform.up * 0.3f + transform.right * side * 0.25f - transform.forward * 0.1f;
-            TwoBoneIK(arm.upper, arm.lower, arm.wrist, target, pole);
-            AimHand(arm, h.fingers, h.thumb, w);
+            if (wi > 1e-3f) TwoBoneIK(arm.upper, arm.lower, arm.wrist, target, pole);
+            AimHand(arm, h.fingers, h.thumb, wi);
         }
         Curl(arm, side, h.grip * w);
     }
@@ -695,6 +701,27 @@ public partial class AstronautController : Actor
         transform.SetPositionAndRotation(p, Quaternion.Euler(0, newYaw, 0));
         yaw = newYaw; planarVel = Vector3.zero; fallSpeed = 0;
         cc.enabled = true;
+    }
+
+    /// <summary>The wrist and every finger / thumb joint of one hand (tests: does the hand go through an item?).</summary>
+    public IEnumerable<Transform> HandBones(bool right)
+    {
+        var arm = right ? armR : armL;
+        if (arm.wrist != null) yield return arm.wrist;
+        if (arm.fingers != null) foreach (var c in arm.fingers) foreach (var b in c) if (b != null) yield return b;
+        if (arm.thumbs != null) foreach (var b in arm.thumbs) if (b != null) yield return b;
+    }
+
+    /// <summary>Where the wrist has to go (the IK target, <see cref="ActorItem.HandTarget.position"/>) so that the hand's
+    /// grip point (<see cref="HandFrame"/>) lands on <paramref name="grip"/> with the fingers and thumb pointing as given.
+    /// Lets items say where the thing in the hand is instead of where the wrist is.</summary>
+    public Vector3 WristForGrip(bool right, Vector3 grip, Vector3 fingers, Vector3 thumb)
+    {
+        var arm = right ? armR : armL;
+        float len = arm.finger != null && arm.wrist != null ? Vector3.Distance(arm.finger.position, arm.wrist.position) : 0.09f;
+        Vector3 f = fingers.normalized, th = Vector3.ProjectOnPlane(thumb, f).normalized;
+        Vector3 palm = (right ? Vector3.Cross(f, th) : Vector3.Cross(th, f)).normalized;
+        return grip - f * len * 0.6f - palm * 0.02f;
     }
 
     /// <summary>Grip point and direction of a hand of the body model (for world items).</summary>

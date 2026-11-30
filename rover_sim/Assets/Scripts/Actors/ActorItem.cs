@@ -61,6 +61,7 @@ public abstract class ActorItem : MonoBehaviour
         public float grip;         // 0 open .. 1 fist
         public bool hasPole;       // elbow towards 'pole' (else down, out and a little back)
         public Vector3 pole;
+        public float animBlend;    // 0 = the arm goes to the target .. 1 = it keeps its animation (in-between: on the way)
     }
 
     /// <summary>Fill in what the hands should do this frame (called after the body's animation, before
