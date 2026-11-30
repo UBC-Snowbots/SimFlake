@@ -12,6 +12,7 @@ using UnityEngine.Rendering;
 ///
 ///   WASD walk, Shift run, Space jump, Ctrl crouch (hold), mouse look, V first / third person, M suit camera mount,
 ///   P suit camera picture-in-picture, 1-9 / scroll hotbar, LMB / RMB use the item. Tab (SimMenu) gives control back.
+///   Parkour mode (AstronautParkour.cs): jump, look down, tap Ctrl three times in the air.
 ///
 /// Animation: the model's own clips (Idle, Walk, Run, Run_Back/Left/Right) blended by the walking velocity through a
 /// PlayableGraph, all locomotion clips on one shared phase so the feet don't slide. The model has no jump or crouch
@@ -22,7 +23,7 @@ using UnityEngine.Rendering;
 /// </summary>
 [DefaultExecutionOrder(50)]
 [RequireComponent(typeof(CharacterController))]
-public class AstronautController : Actor
+public partial class AstronautController : Actor
 {
     public enum ViewMode { FirstPerson, ThirdPerson }
     public enum SuitCameraMount { Helmet, Chest, Shoulder }
@@ -342,6 +343,7 @@ public class AstronautController : Actor
         }
         else crouchHeld = false;
         if (move.sqrMagnitude > 1) move.Normalize();
+        ParkourGesture();
 
         // crouch: stand up only if there is room
         float targetCrouch = crouchHeld ? 1 : 0;
@@ -355,11 +357,12 @@ public class AstronautController : Actor
         float h = Mathf.Lerp(standHeight, crouchHeight, Crouch);
         cc.height = h; cc.center = new Vector3(0, h / 2 + cc.skinWidth, 0);
         Look.localRotation = Quaternion.Euler(pitch, 0, 0);   // position: follows the head, LateUpdate
+        if (mantle.active) { UpdateMantle(); Animate(); return; }
 
         // horizontal velocity
-        float speed = Crouch > 0.5f ? crouchSpeed : runKey ? runSpeed : walkSpeed;
+        float speed = Crouch > 0.5f ? crouchSpeed : runKey ? RunSpeed : WalkSpeed;
         Vector3 wish = transform.TransformDirection(new Vector3(move.x, 0, move.y)) * speed;
-        float accel = Grounded ? acceleration : acceleration * 0.15f;
+        float accel = Grounded ? Acceleration : Acceleration * AirControl;
         planarVel = Vector3.MoveTowards(planarVel, wish, accel * Time.deltaTime);
 
         // vertical
@@ -369,7 +372,7 @@ public class AstronautController : Actor
             if (!wasGrounded && airTime > 0.15f) { LandImpact = Mathf.Max(LandImpact, -fallSpeed); Landed?.Invoke(-fallSpeed); }
             airTime = 0;
             fallSpeed = -2f;   // keeps the controller pressed onto slopes
-            if (jump && Crouch < 0.5f) fallSpeed = Mathf.Sqrt(2 * 9.81f * jumpHeight);
+            if (jump && Crouch < 0.5f) fallSpeed = Mathf.Sqrt(2 * 9.81f * JumpHeight);
         }
         else
         {
@@ -383,6 +386,7 @@ public class AstronautController : Actor
         cc.Move((planarVel + Vector3.up * fallSpeed) * Time.deltaTime);
         Velocity = Time.deltaTime > 0 ? (transform.position - before) / Time.deltaTime : Vector3.zero;
         if (Grounded && fallSpeed > 0) Grounded = false;
+        if (!Grounded && Parkour && move.y > 0.3f) TryStartMantle();
 
         Animate();
     }
@@ -416,7 +420,8 @@ public class AstronautController : Actor
         float fwd = Mathf.Max(0, d.z), back = Mathf.Max(0, -d.z), left = Mathf.Max(0, -d.x), right = Mathf.Max(0, d.x);
         float sum = fwd + back + left + right; if (sum < 1e-4f) { fwd = 1; sum = 1; }
         fwd /= sum; back /= sum; left /= sum; right /= sum;
-        float runT = Mathf.InverseLerp(walkSpeed, runSpeed, s);
+        float runT = Mathf.InverseLerp(WalkSpeed, RunSpeed, s);
+        RunBlend = runT;
         // in the air: hold the pose (legs are tucked by IK)
         float m = Grounded ? MoveBlend : MoveBlend * 0.3f;
         float[] w = { 1 - m, m * fwd * (1 - runT), m * fwd * runT, m * back, m * left, m * right };
@@ -424,7 +429,8 @@ public class AstronautController : Actor
 
         // one phase for all locomotion clips: cycles per second from the speed each clip was made for
         float rate = 0;
-        float[] clipSpeed = { 1, walkClipSpeed, runClipSpeed, backClipSpeed, sideClipSpeed, sideClipSpeed };
+        float st = Parkour ? parkourStride : 1f;   // parkour: longer strides, else the legs would spin at 7 m/s
+        float[] clipSpeed = { 1, walkClipSpeed, runClipSpeed * st, backClipSpeed * st, sideClipSpeed * st, sideClipSpeed * st };
         float wl = 0;
         for (int i = 1; i < w.Length; i++)
         {
@@ -444,7 +450,7 @@ public class AstronautController : Actor
             Vector3 up = transform.up;
             float rootY = transform.position.y;
             float drop = Crouch * crouchHipDrop;
-            float tuck = Grounded ? 0 : Mathf.Clamp01(airTime * 4f) * 0.22f;
+            float tuck = mantle.active ? MantleTuck : Grounded ? 0 : Mathf.Clamp01(airTime * 4f) * 0.22f;
             float minOffset = 0;
             foreach (var leg in new[] { legL, legR })
             {
@@ -466,6 +472,8 @@ public class AstronautController : Actor
             }
         }
 
+        ParkourLean();
+
         // head and neck share the pitch (others see where the astronaut looks)
         if (neck != null && head != null)
         {
@@ -474,12 +482,14 @@ public class AstronautController : Actor
             head.rotation = q * head.rotation;
         }
         FollowHead();
+        ExaggerateArms();
 
         // the item's hands: the body's own arms (everyone, the rover included, sees what the player sees)
         var item = Hotbar != null ? Hotbar.Current : null;
         var rt = new ActorItem.HandTarget(); var lt = new ActorItem.HandTarget();
         if (Pose != null) Pose.Targets(this, ref rt, ref lt);
         else if (item != null) item.ArmTargets(this, ref rt, ref lt);
+        ParkourHands(item, ref rt, ref lt);
         float sinceSwitch = Hotbar != null ? Time.time - Hotbar.SwitchedAt : 10f;
         float dip = sinceSwitch < 0.4f ? Mathf.Sin(sinceSwitch / 0.4f * Mathf.PI) : 0f;   // hand drops while switching
         ApplyArm(armR, 1f, rt, dip);
@@ -678,6 +688,7 @@ public class AstronautController : Actor
     public void Teleport(Vector3 p, float newYaw)
     {
         cc.enabled = false;
+        mantle.active = false;
         transform.SetPositionAndRotation(p, Quaternion.Euler(0, newYaw, 0));
         yaw = newYaw; planarVel = Vector3.zero; fallSpeed = 0;
         cc.enabled = true;

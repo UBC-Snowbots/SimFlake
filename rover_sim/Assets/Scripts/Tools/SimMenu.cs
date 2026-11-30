@@ -38,8 +38,8 @@ public partial class SimMenu : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Create()
     {
-        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots"), gunShots = Arg("--shotgun-shots"), titleShots = Arg("--title-shots"), charShots = Arg("--character-shots");
-        if ((Application.isBatchMode && shots == null && actorShots == null && gunShots == null && titleShots == null && charShots == null) || Instance != null) return;
+        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots"), gunShots = Arg("--shotgun-shots"), titleShots = Arg("--title-shots"), charShots = Arg("--character-shots"), parkourShots = Arg("--parkour-shots");
+        if ((Application.isBatchMode && shots == null && actorShots == null && gunShots == null && titleShots == null && charShots == null && parkourShots == null) || Instance != null) return;
         var go = new GameObject("SimFlake Menu");
         DontDestroyOnLoad(go);
         var menu = go.AddComponent<SimMenu>();
@@ -48,6 +48,7 @@ public partial class SimMenu : MonoBehaviour
         else if (gunShots != null) menu.StartCoroutine(menu.ShotgunShots(gunShots));
         else if (titleShots != null) menu.StartCoroutine(menu.TitleShots(titleShots));
         else if (charShots != null) menu.StartCoroutine(menu.CharacterShots(charShots));
+        else if (parkourShots != null) menu.StartCoroutine(menu.ParkourShots(parkourShots));
     }
 
     static string Arg(string n) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }

@@ -205,7 +205,7 @@ public partial class SimMenu
         GUI.Label(new Rect(x0, y0 - 34, w, 26), status, sItemStatus);
         if (wheelOpen) DrawPoseWheel(a);
         GUI.Label(new Rect(x0, viewH - 20, w, 18),
-            $"[{KeyName(controlKey)}] ROVER   [V] {(a.view == AstronautController.ViewMode.FirstPerson ? "THIRD" : "FIRST")} PERSON   " +
+            (a.Parkour ? "<color=#ff9a3c><b>PARKOUR</b></color>   " : "") + $"[{KeyName(controlKey)}] ROVER   [V] {(a.view == AstronautController.ViewMode.FirstPerson ? "THIRD" : "FIRST")} PERSON   " +
             $"[M] SUIT CAMERA: {a.suitCameraMount.ToString().ToUpperInvariant()}   [P] {(a.showSuitCamera ? "HIDE" : "SHOW")} SUIT CAMERA   [ESC] MENU",
             new GUIStyle(sSub) { alignment = TextAnchor.MiddleCenter });
 
