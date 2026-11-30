@@ -13,7 +13,8 @@ MonoBehaviour:
   m_Name: CharacterParts
   m_EditorClassIdentifier: 
   parts:
-  - outfit: Casual
+  - bodyType: Masculine
+    outfit: Casual
     slot: 1
     mesh: {fileID: -2350566955361634573, guid: ce7bc25d2806d9e718e309c272fa31fd, type: 3}
     materials:
@@ -85,7 +86,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: 1
     handMaterial: 1
-  - outfit: Casual
+  - bodyType: Masculine
+    outfit: Casual
     slot: 3
     mesh: {fileID: 9141879553411566881, guid: ce7bc25d2806d9e718e309c272fa31fd, type: 3}
     materials:
@@ -157,7 +159,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Casual
+  - bodyType: Masculine
+    outfit: Casual
     slot: 0
     mesh: {fileID: 252221624590612397, guid: ce7bc25d2806d9e718e309c272fa31fd, type: 3}
     materials:
@@ -232,7 +235,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Casual
+  - bodyType: Masculine
+    outfit: Casual
     slot: 2
     mesh: {fileID: 2843959415324867372, guid: ce7bc25d2806d9e718e309c272fa31fd, type: 3}
     materials:
@@ -303,7 +307,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Hoodie
+  - bodyType: Masculine
+    outfit: Hoodie
     slot: 1
     mesh: {fileID: -5563774564237070297, guid: ef0f03f6ae41c3afa9b57f7541cafd51, type: 3}
     materials:
@@ -375,7 +380,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: 0
     handMaterial: 1
-  - outfit: Hoodie
+  - bodyType: Masculine
+    outfit: Hoodie
     slot: 3
     mesh: {fileID: -2277488472996677574, guid: ef0f03f6ae41c3afa9b57f7541cafd51, type: 3}
     materials:
@@ -447,7 +453,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Hoodie
+  - bodyType: Masculine
+    outfit: Hoodie
     slot: 0
     mesh: {fileID: 3611318529070627479, guid: ef0f03f6ae41c3afa9b57f7541cafd51, type: 3}
     materials:
@@ -521,7 +528,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Hoodie
+  - bodyType: Masculine
+    outfit: Hoodie
     slot: 2
     mesh: {fileID: 1542234047341142640, guid: ef0f03f6ae41c3afa9b57f7541cafd51, type: 3}
     materials:
@@ -593,7 +601,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Worker
+  - bodyType: Masculine
+    outfit: Worker
     slot: 1
     mesh: {fileID: -9119219179447516852, guid: 0e1a10ca6f57673dcb578df92891a036, type: 3}
     materials:
@@ -667,7 +676,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: 3
     handMaterial: 3
-  - outfit: Worker
+  - bodyType: Masculine
+    outfit: Worker
     slot: 3
     mesh: {fileID: -1356240223261870542, guid: 0e1a10ca6f57673dcb578df92891a036, type: 3}
     materials:
@@ -739,7 +749,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Worker
+  - bodyType: Masculine
+    outfit: Worker
     slot: 0
     mesh: {fileID: -7948621077769228039, guid: 0e1a10ca6f57673dcb578df92891a036, type: 3}
     materials:
@@ -814,7 +825,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Worker
+  - bodyType: Masculine
+    outfit: Worker
     slot: 2
     mesh: {fileID: -7236729443562629005, guid: 0e1a10ca6f57673dcb578df92891a036, type: 3}
     materials:
@@ -886,7 +898,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Farmer
+  - bodyType: Masculine
+    outfit: Farmer
     slot: 1
     mesh: {fileID: -1924271757604567024, guid: 159108dff49d107eeb361ca0e31d692e, type: 3}
     materials:
@@ -960,7 +973,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: 2
     handMaterial: 1
-  - outfit: Farmer
+  - bodyType: Masculine
+    outfit: Farmer
     slot: 3
     mesh: {fileID: 2181095624381680732, guid: 159108dff49d107eeb361ca0e31d692e, type: 3}
     materials:
@@ -1032,7 +1046,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Farmer
+  - bodyType: Masculine
+    outfit: Farmer
     slot: 0
     mesh: {fileID: 2621942869683365977, guid: 159108dff49d107eeb361ca0e31d692e, type: 3}
     materials:
@@ -1107,7 +1122,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Farmer
+  - bodyType: Masculine
+    outfit: Farmer
     slot: 2
     mesh: {fileID: -1974461921271714466, guid: 159108dff49d107eeb361ca0e31d692e, type: 3}
     materials:
@@ -1178,7 +1194,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Beach
+  - bodyType: Masculine
+    outfit: Beach
     slot: 1
     mesh: {fileID: 2333959077274776072, guid: 254bf587c1732aabe9efbad009464505, type: 3}
     materials:
@@ -1250,7 +1267,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: 1
     handMaterial: 1
-  - outfit: Beach
+  - bodyType: Masculine
+    outfit: Beach
     slot: 3
     mesh: {fileID: 3665564421191130238, guid: 254bf587c1732aabe9efbad009464505, type: 3}
     materials:
@@ -1322,7 +1340,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Beach
+  - bodyType: Masculine
+    outfit: Beach
     slot: 0
     mesh: {fileID: 3796409463641947886, guid: 254bf587c1732aabe9efbad009464505, type: 3}
     materials:
@@ -1397,7 +1416,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Beach
+  - bodyType: Masculine
+    outfit: Beach
     slot: 2
     mesh: {fileID: 4952907102170053566, guid: 254bf587c1732aabe9efbad009464505, type: 3}
     materials:
@@ -1470,7 +1490,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Punk
+  - bodyType: Masculine
+    outfit: Punk
     slot: 1
     mesh: {fileID: 8704956999977170936, guid: 7cef014bca9530957beb9af6d9312445, type: 3}
     materials:
@@ -1543,7 +1564,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: 2
     handMaterial: 2
-  - outfit: Punk
+  - bodyType: Masculine
+    outfit: Punk
     slot: 3
     mesh: {fileID: -2328052104320187592, guid: 7cef014bca9530957beb9af6d9312445, type: 3}
     materials:
@@ -1615,7 +1637,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Punk
+  - bodyType: Masculine
+    outfit: Punk
     slot: 0
     mesh: {fileID: -3185494231569859637, guid: 7cef014bca9530957beb9af6d9312445, type: 3}
     materials:
@@ -1691,7 +1714,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Punk
+  - bodyType: Masculine
+    outfit: Punk
     slot: 2
     mesh: {fileID: 7231540835129022052, guid: 7cef014bca9530957beb9af6d9312445, type: 3}
     materials:
@@ -1763,7 +1787,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Adventurer
+  - bodyType: Masculine
+    outfit: Adventurer
     slot: 1
     mesh: {fileID: 7172493088279459057, guid: 03dfc0336f30022c6b0db3962892eec2, type: 3}
     materials:
@@ -1836,7 +1861,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: 2
     handMaterial: 2
-  - outfit: Adventurer
+  - bodyType: Masculine
+    outfit: Adventurer
     slot: 3
     mesh: {fileID: 7912706161246801262, guid: 03dfc0336f30022c6b0db3962892eec2, type: 3}
     materials:
@@ -1908,7 +1934,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Adventurer
+  - bodyType: Masculine
+    outfit: Adventurer
     slot: 0
     mesh: {fileID: -57471782750839135, guid: 03dfc0336f30022c6b0db3962892eec2, type: 3}
     materials:
@@ -1982,7 +2009,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Adventurer
+  - bodyType: Masculine
+    outfit: Adventurer
     slot: 2
     mesh: {fileID: -5527998610198981010, guid: 03dfc0336f30022c6b0db3962892eec2, type: 3}
     materials:
@@ -2054,7 +2082,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Adventurer
+  - bodyType: Masculine
+    outfit: Adventurer
     slot: 4
     mesh: {fileID: -5003366202268185646, guid: 03dfc0336f30022c6b0db3962892eec2, type: 3}
     materials:
@@ -2128,7 +2157,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Business
+  - bodyType: Masculine
+    outfit: Business
     slot: 1
     mesh: {fileID: -4801902532729237052, guid: 41937976372ca14218a92660b2fb8f24, type: 3}
     materials:
@@ -2202,7 +2232,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: 0
     handMaterial: 3
-  - outfit: Business
+  - bodyType: Masculine
+    outfit: Business
     slot: 3
     mesh: {fileID: 5748080037744313156, guid: 41937976372ca14218a92660b2fb8f24, type: 3}
     materials:
@@ -2273,7 +2304,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Business
+  - bodyType: Masculine
+    outfit: Business
     slot: 0
     mesh: {fileID: 193981804591258177, guid: 41937976372ca14218a92660b2fb8f24, type: 3}
     materials:
@@ -2347,7 +2379,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Business
+  - bodyType: Masculine
+    outfit: Business
     slot: 2
     mesh: {fileID: 4273832711043519512, guid: 41937976372ca14218a92660b2fb8f24, type: 3}
     materials:
@@ -2418,7 +2451,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Swat
+  - bodyType: Masculine
+    outfit: Swat
     slot: 1
     mesh: {fileID: -7550111432667361718, guid: 9f1797c9f51328e6c98162c74d1f0abf, type: 3}
     materials:
@@ -2491,7 +2525,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: 2
     handMaterial: 1
-  - outfit: Swat
+  - bodyType: Masculine
+    outfit: Swat
     slot: 3
     mesh: {fileID: 5981137224822719473, guid: 9f1797c9f51328e6c98162c74d1f0abf, type: 3}
     materials:
@@ -2562,7 +2597,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Swat
+  - bodyType: Masculine
+    outfit: Swat
     slot: 0
     mesh: {fileID: 3704345517404014930, guid: 9f1797c9f51328e6c98162c74d1f0abf, type: 3}
     materials:
@@ -2635,7 +2671,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: Swat
+  - bodyType: Masculine
+    outfit: Swat
     slot: 2
     mesh: {fileID: 6041685920637887768, guid: 9f1797c9f51328e6c98162c74d1f0abf, type: 3}
     materials:
@@ -2707,7 +2744,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: King
+  - bodyType: Masculine
+    outfit: King
     slot: 1
     mesh: {fileID: -7389896218050618139, guid: ca6112f16af7306fb8828d7ff680393a, type: 3}
     materials:
@@ -2782,7 +2820,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: 1
     handMaterial: 4
-  - outfit: King
+  - bodyType: Masculine
+    outfit: King
     slot: 3
     mesh: {fileID: -4890970860640443847, guid: ca6112f16af7306fb8828d7ff680393a, type: 3}
     materials:
@@ -2853,7 +2892,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: King
+  - bodyType: Masculine
+    outfit: King
     slot: 0
     mesh: {fileID: -383534428409335826, guid: ca6112f16af7306fb8828d7ff680393a, type: 3}
     materials:
@@ -2927,7 +2967,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: King
+  - bodyType: Masculine
+    outfit: King
     slot: 2
     mesh: {fileID: -3926927994396176359, guid: ca6112f16af7306fb8828d7ff680393a, type: 3}
     materials:
@@ -3000,7 +3041,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: SpaceSuit
+  - bodyType: Masculine
+    outfit: SpaceSuit
     slot: 1
     mesh: {fileID: -7505031770321274010, guid: 7514cab2e73f2c141b5358dda9b7e0f8, type: 3}
     materials:
@@ -3074,7 +3116,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: 2
     handMaterial: 2
-  - outfit: SpaceSuit
+  - bodyType: Masculine
+    outfit: SpaceSuit
     slot: 3
     mesh: {fileID: 4044475261368118793, guid: 7514cab2e73f2c141b5358dda9b7e0f8, type: 3}
     materials:
@@ -3146,7 +3189,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: SpaceSuit
+  - bodyType: Masculine
+    outfit: SpaceSuit
     slot: 0
     mesh: {fileID: 4300000, guid: 54047b937c40a6f2abda098bf82b4502, type: 2}
     materials:
@@ -3220,7 +3264,8 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
-  - outfit: SpaceSuit
+  - bodyType: Masculine
+    outfit: SpaceSuit
     slot: 2
     mesh: {fileID: -3587713198222980033, guid: 7514cab2e73f2c141b5358dda9b7e0f8, type: 3}
     materials:
@@ -3294,3 +3339,2991 @@ MonoBehaviour:
     rootBone: Root
     sleeveMaterial: -1
     handMaterial: -1
+  - bodyType: Feminine
+    outfit: Casual
+    slot: 1
+    mesh: {fileID: -5563774564237070297, guid: 9bf3f9d24fdadd781bc4e9c4a26dd435, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 354d9277bdd5b584dab9832ca3b17291, type: 2}
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: 1
+    handMaterial: 1
+  - bodyType: Feminine
+    outfit: Casual
+    slot: 3
+    mesh: {fileID: -2277488472996677574, guid: 9bf3f9d24fdadd781bc4e9c4a26dd435, type: 3}
+    materials:
+    - {fileID: 2100000, guid: b0c501df527ef487e90b6f89b5db20e7, type: 2}
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Casual
+    slot: 0
+    mesh: {fileID: 3611318529070627479, guid: 9bf3f9d24fdadd781bc4e9c4a26dd435, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: 3c509e40360750f349e0037f69da657c, type: 2}
+    - {fileID: 2100000, guid: 4f3de4254192dfa5fa152d8967ec438c, type: 2}
+    - {fileID: 2100000, guid: 7d6947243cd621a439bf467cb11d28f7, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Casual
+    slot: 2
+    mesh: {fileID: 1542234047341142640, guid: 9bf3f9d24fdadd781bc4e9c4a26dd435, type: 3}
+    materials:
+    - {fileID: 2100000, guid: d9c8ff509cc860f61917657bf6d98870, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Worker
+    slot: 1
+    mesh: {fileID: -9119219179447516852, guid: 3da45d828face19b4bd28a8e2f27f8ca, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: 537b74915a5e8ddcd899f5655c48e54a, type: 2}
+    - {fileID: 2100000, guid: 7f80875a255cc4e0983a166a173c9331, type: 2}
+    - {fileID: 2100000, guid: 354d9277bdd5b584dab9832ca3b17291, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: 0
+    handMaterial: 0
+  - bodyType: Feminine
+    outfit: Worker
+    slot: 3
+    mesh: {fileID: -1356240223261870542, guid: 3da45d828face19b4bd28a8e2f27f8ca, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Worker
+    slot: 0
+    mesh: {fileID: -7948621077769228039, guid: 3da45d828face19b4bd28a8e2f27f8ca, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: b8ce4366aa608e7fb8fb4a6d4ed534d6, type: 2}
+    - {fileID: 2100000, guid: 7d6947243cd621a439bf467cb11d28f7, type: 2}
+    - {fileID: 2100000, guid: 7f80875a255cc4e0983a166a173c9331, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Worker
+    slot: 2
+    mesh: {fileID: -7236729443562629005, guid: 3da45d828face19b4bd28a8e2f27f8ca, type: 3}
+    materials:
+    - {fileID: 2100000, guid: c33eeb471443cea16ad9f3c4ea5e73ad, type: 2}
+    - {fileID: 2100000, guid: 7d7015c96ed0b7b0aa94941094b6a5d6, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Adventurer
+    slot: 1
+    mesh: {fileID: 7172493088279459057, guid: 18932340187745907814489e717e4f8b, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 81f7f906e3f0812e0bce96a8581a0936, type: 2}
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: add2f2e4ca454c04d9a6549c947e9658, type: 2}
+    - {fileID: 2100000, guid: 354d9277bdd5b584dab9832ca3b17291, type: 2}
+    - {fileID: 2100000, guid: 7d7015c96ed0b7b0aa94941094b6a5d6, type: 2}
+    - {fileID: 2100000, guid: 9daedde99aeca06a3a46153597fa609d, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: 3
+    handMaterial: 1
+  - bodyType: Feminine
+    outfit: Adventurer
+    slot: 3
+    mesh: {fileID: 7912706161246801262, guid: 18932340187745907814489e717e4f8b, type: 3}
+    materials:
+    - {fileID: 2100000, guid: c33eeb471443cea16ad9f3c4ea5e73ad, type: 2}
+    - {fileID: 2100000, guid: 7d7015c96ed0b7b0aa94941094b6a5d6, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Adventurer
+    slot: 0
+    mesh: {fileID: -57471782750839135, guid: 18932340187745907814489e717e4f8b, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: 4f3de4254192dfa5fa152d8967ec438c, type: 2}
+    - {fileID: 2100000, guid: 7d6947243cd621a439bf467cb11d28f7, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Adventurer
+    slot: 2
+    mesh: {fileID: -5527998610198981010, guid: 18932340187745907814489e717e4f8b, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: c33eeb471443cea16ad9f3c4ea5e73ad, type: 2}
+    - {fileID: 2100000, guid: 7d7015c96ed0b7b0aa94941094b6a5d6, type: 2}
+    - {fileID: 2100000, guid: 354d9277bdd5b584dab9832ca3b17291, type: 2}
+    - {fileID: 2100000, guid: 81f7f906e3f0812e0bce96a8581a0936, type: 2}
+    - {fileID: 2100000, guid: 9daedde99aeca06a3a46153597fa609d, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Punk
+    slot: 1
+    mesh: {fileID: 8704956999977170936, guid: 48d8459ccd8d80b13b9504f105fa1c66, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: 06fd2e27d88de33d98d7ca17b598615a, type: 2}
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: 0
+    handMaterial: 0
+  - bodyType: Feminine
+    outfit: Punk
+    slot: 3
+    mesh: {fileID: -2328052104320187592, guid: 48d8459ccd8d80b13b9504f105fa1c66, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    - {fileID: 2100000, guid: b0c501df527ef487e90b6f89b5db20e7, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Punk
+    slot: 0
+    mesh: {fileID: -3185494231569859637, guid: 48d8459ccd8d80b13b9504f105fa1c66, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: 06fd2e27d88de33d98d7ca17b598615a, type: 2}
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    - {fileID: 2100000, guid: 4f3de4254192dfa5fa152d8967ec438c, type: 2}
+    - {fileID: 2100000, guid: 7d6947243cd621a439bf467cb11d28f7, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Punk
+    slot: 2
+    mesh: {fileID: 7231540835129022052, guid: 48d8459ccd8d80b13b9504f105fa1c66, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Business
+    slot: 1
+    mesh: {fileID: -4801902532729237052, guid: 05a9157f7d322765ba16b50f79ec6700, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    - {fileID: 2100000, guid: 354d9277bdd5b584dab9832ca3b17291, type: 2}
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: 0
+    handMaterial: 2
+  - bodyType: Feminine
+    outfit: Business
+    slot: 3
+    mesh: {fileID: 5748080037744313156, guid: 05a9157f7d322765ba16b50f79ec6700, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Business
+    slot: 0
+    mesh: {fileID: 193981804591258177, guid: 05a9157f7d322765ba16b50f79ec6700, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: 3c509e40360750f349e0037f69da657c, type: 2}
+    - {fileID: 2100000, guid: 4f3de4254192dfa5fa152d8967ec438c, type: 2}
+    - {fileID: 2100000, guid: 7d6947243cd621a439bf467cb11d28f7, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Business
+    slot: 2
+    mesh: {fileID: 4273832711043519512, guid: 05a9157f7d322765ba16b50f79ec6700, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Formal
+    slot: 0
+    mesh: {fileID: 6782741254813643927, guid: d094bf78b06e32dea96c4635a56b5ae6, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: a30477617218ceff883ba8d095a790a5, type: 2}
+    - {fileID: 2100000, guid: 7d6947243cd621a439bf467cb11d28f7, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Formal
+    slot: 1
+    mesh: {fileID: 8499865240995098828, guid: d094bf78b06e32dea96c4635a56b5ae6, type: 3}
+    materials:
+    - {fileID: 2100000, guid: fc36e0a94017b66a1ab43c0e70a02233, type: 2}
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: 9daedde99aeca06a3a46153597fa609d, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: 1
+    handMaterial: 1
+  - bodyType: Feminine
+    outfit: Formal
+    slot: 3
+    mesh: {fileID: -4699439308484124236, guid: d094bf78b06e32dea96c4635a56b5ae6, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: a30477617218ceff883ba8d095a790a5, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Formal
+    slot: 2
+    mesh: {fileID: 6301355257568209496, guid: d094bf78b06e32dea96c4635a56b5ae6, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: fc36e0a94017b66a1ab43c0e70a02233, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Soldier
+    slot: 1
+    mesh: {fileID: 8237019251648712944, guid: f530eca884568a2e5bf64f50b54bf7d0, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    - {fileID: 2100000, guid: b896f2ae3fcc8e091a888a05ce5f0291, type: 2}
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: 2
+    handMaterial: 2
+  - bodyType: Feminine
+    outfit: Soldier
+    slot: 3
+    mesh: {fileID: -7566649154013552356, guid: f530eca884568a2e5bf64f50b54bf7d0, type: 3}
+    materials:
+    - {fileID: 2100000, guid: b0c501df527ef487e90b6f89b5db20e7, type: 2}
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Soldier
+    slot: 0
+    mesh: {fileID: 845193984232853374, guid: f530eca884568a2e5bf64f50b54bf7d0, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: 4f3de4254192dfa5fa152d8967ec438c, type: 2}
+    - {fileID: 2100000, guid: 7d6947243cd621a439bf467cb11d28f7, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Soldier
+    slot: 2
+    mesh: {fileID: 5061900252265892918, guid: f530eca884568a2e5bf64f50b54bf7d0, type: 3}
+    materials:
+    - {fileID: 2100000, guid: b896f2ae3fcc8e091a888a05ce5f0291, type: 2}
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    - {fileID: 2100000, guid: b0c501df527ef487e90b6f89b5db20e7, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Medieval
+    slot: 1
+    mesh: {fileID: -5580718613859733922, guid: a0a97bd90b24b98008ec832c64d3218e, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    - {fileID: 2100000, guid: f4f8d5a9cecca000784e16188c754a4a, type: 2}
+    - {fileID: 2100000, guid: b8ce4366aa608e7fb8fb4a6d4ed534d6, type: 2}
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: 9daedde99aeca06a3a46153597fa609d, type: 2}
+    - {fileID: 2100000, guid: 198ed62540066ae09a79d5095e216dc0, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: 2
+    handMaterial: 3
+  - bodyType: Feminine
+    outfit: Medieval
+    slot: 3
+    mesh: {fileID: -8217345517368959628, guid: a0a97bd90b24b98008ec832c64d3218e, type: 3}
+    materials:
+    - {fileID: 2100000, guid: b8ce4366aa608e7fb8fb4a6d4ed534d6, type: 2}
+    - {fileID: 2100000, guid: f4f8d5a9cecca000784e16188c754a4a, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Medieval
+    slot: 0
+    mesh: {fileID: 1164554812108996378, guid: a0a97bd90b24b98008ec832c64d3218e, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: 354d9277bdd5b584dab9832ca3b17291, type: 2}
+    - {fileID: 2100000, guid: 7d6947243cd621a439bf467cb11d28f7, type: 2}
+    - {fileID: 2100000, guid: b8ce4366aa608e7fb8fb4a6d4ed534d6, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Medieval
+    slot: 2
+    mesh: {fileID: 6211051630856501891, guid: a0a97bd90b24b98008ec832c64d3218e, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Witch
+    slot: 1
+    mesh: {fileID: 8279834116377303410, guid: 3d75e8b7eefa52cb8b7d85792f1bce12, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 4df49ee82e165ae318e76826f926d601, type: 2}
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: 9daedde99aeca06a3a46153597fa609d, type: 2}
+    - {fileID: 2100000, guid: 7d7015c96ed0b7b0aa94941094b6a5d6, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: 0
+    handMaterial: 1
+  - bodyType: Feminine
+    outfit: Witch
+    slot: 3
+    mesh: {fileID: -240516716651434037, guid: 3d75e8b7eefa52cb8b7d85792f1bce12, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 7d7015c96ed0b7b0aa94941094b6a5d6, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Witch
+    slot: 0
+    mesh: {fileID: 778809386001684579, guid: 3d75e8b7eefa52cb8b7d85792f1bce12, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: 7b04dd0eef6213a6d8af2484002452c2, type: 2}
+    - {fileID: 2100000, guid: 4df49ee82e165ae318e76826f926d601, type: 2}
+    - {fileID: 2100000, guid: 9daedde99aeca06a3a46153597fa609d, type: 2}
+    - {fileID: 2100000, guid: 7d6947243cd621a439bf467cb11d28f7, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: Witch
+    slot: 2
+    mesh: {fileID: -5386009176433217864, guid: 3d75e8b7eefa52cb8b7d85792f1bce12, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 7d6947243cd621a439bf467cb11d28f7, type: 2}
+    - {fileID: 2100000, guid: 9daedde99aeca06a3a46153597fa609d, type: 2}
+    - {fileID: 2100000, guid: 4df49ee82e165ae318e76826f926d601, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: SciFi
+    slot: 1
+    mesh: {fileID: -8128596998530245534, guid: 1a6349b0731c7065585859b48c815402, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    - {fileID: 2100000, guid: 16de971459b962877bef9670f15eb000, type: 2}
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: 198ed62540066ae09a79d5095e216dc0, type: 2}
+    - {fileID: 2100000, guid: d74222b7d72c474d8849bcbff37b01d5, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: 2
+    handMaterial: 2
+  - bodyType: Feminine
+    outfit: SciFi
+    slot: 3
+    mesh: {fileID: 5766717460601541873, guid: 1a6349b0731c7065585859b48c815402, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    - {fileID: 2100000, guid: 198ed62540066ae09a79d5095e216dc0, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: SciFi
+    slot: 0
+    mesh: {fileID: -7687238059810011266, guid: 1a6349b0731c7065585859b48c815402, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    - {fileID: 2100000, guid: 093ef01160d7b8b709d0ea747dddaa75, type: 2}
+    - {fileID: 2100000, guid: 7b04dd0eef6213a6d8af2484002452c2, type: 2}
+    - {fileID: 2100000, guid: d74222b7d72c474d8849bcbff37b01d5, type: 2}
+    - {fileID: 2100000, guid: 7d6947243cd621a439bf467cb11d28f7, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  - bodyType: Feminine
+    outfit: SciFi
+    slot: 2
+    mesh: {fileID: 4561398415848033035, guid: 1a6349b0731c7065585859b48c815402, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 198ed62540066ae09a79d5095e216dc0, type: 2}
+    - {fileID: 2100000, guid: 49b9cccb8ce33b79898f384eb1fa8a3f, type: 2}
+    - {fileID: 2100000, guid: 16de971459b962877bef9670f15eb000, type: 2}
+    bones:
+    - Root
+    - Body
+    - Hips
+    - Abdomen
+    - Torso
+    - Chest
+    - Neck
+    - Head
+    - Shoulder.L
+    - UpperArm.L
+    - LowerArm.L
+    - Wrist.L
+    - Index1.L
+    - Index2.L
+    - Index3.L
+    - Index4.L
+    - Middle1.L
+    - Middle2.L
+    - Middle3.L
+    - Middle4.L
+    - Ring1.L
+    - Ring2.L
+    - Ring3.L
+    - Ring4.L
+    - Pinky1.L
+    - Pinky2.L
+    - Pinky3.L
+    - Pinky4.L
+    - Thumb1.L
+    - Thumb2.L
+    - Thumb3.L
+    - Shoulder.R
+    - UpperArm.R
+    - LowerArm.R
+    - Wrist.R
+    - Index1.R
+    - Index2.R
+    - Index3.R
+    - Index4.R
+    - Middle1.R
+    - Middle2.R
+    - Middle3.R
+    - Middle4.R
+    - Ring1.R
+    - Ring2.R
+    - Ring3.R
+    - Ring4.R
+    - Pinky1.R
+    - Pinky2.R
+    - Pinky3.R
+    - Pinky4.R
+    - Thumb1.R
+    - Thumb2.R
+    - Thumb3.R
+    - UpperLeg.L
+    - LowerLeg.L
+    - UpperLeg.R
+    - LowerLeg.R
+    - Foot.L
+    - PT.L
+    - Foot.R
+    - PT.R
+    rootBone: Root
+    sleeveMaterial: -1
+    handMaterial: -1
+  rigs:
+  - bodyType: Masculine
+    model: {fileID: 919132149155446097, guid: 7514cab2e73f2c141b5358dda9b7e0f8, type: 3}
+    idle: {fileID: 9061338213343248790, guid: 7514cab2e73f2c141b5358dda9b7e0f8, type: 3}
+    walk: {fileID: -5599002979973759676, guid: 7514cab2e73f2c141b5358dda9b7e0f8, type: 3}
+    run: {fileID: 1395189703230314720, guid: 7514cab2e73f2c141b5358dda9b7e0f8, type: 3}
+    runBack: {fileID: 4505450311895319909, guid: 7514cab2e73f2c141b5358dda9b7e0f8, type: 3}
+    runLeft: {fileID: 701305088695040914, guid: 7514cab2e73f2c141b5358dda9b7e0f8, type: 3}
+    runRight: {fileID: 6051821925488956567, guid: 7514cab2e73f2c141b5358dda9b7e0f8, type: 3}
+    walkClipSpeed: 1.3363591
+    runClipSpeed: 3.0832438
+    backClipSpeed: 3.0184345
+    sideClipSpeed: 3.0856056
+  - bodyType: Feminine
+    model: {fileID: 919132149155446097, guid: 9bf3f9d24fdadd781bc4e9c4a26dd435, type: 3}
+    idle: {fileID: 9061338213343248790, guid: 9bf3f9d24fdadd781bc4e9c4a26dd435, type: 3}
+    walk: {fileID: -5599002979973759676, guid: 9bf3f9d24fdadd781bc4e9c4a26dd435, type: 3}
+    run: {fileID: 1395189703230314720, guid: 9bf3f9d24fdadd781bc4e9c4a26dd435, type: 3}
+    runBack: {fileID: 4505450311895319909, guid: 9bf3f9d24fdadd781bc4e9c4a26dd435, type: 3}
+    runLeft: {fileID: 701305088695040914, guid: 9bf3f9d24fdadd781bc4e9c4a26dd435, type: 3}
+    runRight: {fileID: 6051821925488956567, guid: 9bf3f9d24fdadd781bc4e9c4a26dd435, type: 3}
+    walkClipSpeed: 1.0690838
+    runClipSpeed: 2.4665952
+    backClipSpeed: 2.4147475
+    sideClipSpeed: 2.468443

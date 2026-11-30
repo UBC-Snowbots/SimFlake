@@ -138,6 +138,7 @@ public class AstronautController : Actor
         Look.localPosition = new Vector3(0, eyeHeight, 0.1f);
         Hotbar = GetComponent<ActorHotbar>();
         FindRig();
+        if (TryGetComponent(out CharacterLook look)) look.Changed += LookChanged;
 
         // Several astronauts: each gets its own camera topics (/astronaut, /astronaut2, ...).
         int n = ++count;
@@ -158,6 +159,7 @@ public class AstronautController : Actor
         if (graph.IsValid()) graph.Destroy();
         if (pipRT != null) { pipRT.Release(); Destroy(pipRT); }
         Camera.onPreCull -= PerCamera;
+        if (TryGetComponent(out CharacterLook look)) look.Changed -= LookChanged;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -170,12 +172,22 @@ public class AstronautController : Actor
         Camera.onPreCull += PerCamera;
     }
 
+    // Bones, Animator and clips of the current skeleton (CharacterLook swaps it per body type: Masculine / Feminine).
     void FindRig()
     {
-        var all = new Dictionary<string, Transform>();
-        foreach (var t in GetComponentsInChildren<Transform>(true)) if (!all.ContainsKey(t.name)) all[t.name] = t;
-        Transform B(string n) => all.TryGetValue(n, out var t) ? t : null;
+        TryGetComponent(out CharacterLook look);
+        Transform skel = look != null && look.skeleton != null ? look.skeleton : null;
+        if (skel != null && skel.TryGetComponent(out Animator a)) animator = a;
         if (animator == null) animator = GetComponentInChildren<Animator>();
+        var rig = look != null ? look.Rig : null;
+        if (rig != null && rig.idle != null)
+        {
+            idle = rig.idle; walk = rig.walk; run = rig.run; runBack = rig.runBack; runLeft = rig.runLeft; runRight = rig.runRight;
+            walkClipSpeed = rig.walkClipSpeed; runClipSpeed = rig.runClipSpeed; backClipSpeed = rig.backClipSpeed; sideClipSpeed = rig.sideClipSpeed;
+        }
+        var all = new Dictionary<string, Transform>();
+        foreach (var t in (skel != null ? skel : transform).GetComponentsInChildren<Transform>(true)) if (!all.ContainsKey(t.name)) all[t.name] = t;
+        Transform B(string n) => all.TryGetValue(n, out var t) ? t : null;
         bodyBone = B("Body"); neck = B("Neck"); head = B("Head"); chest = B("Chest");
         legL = new Leg { upper = B("UpperLeg.L"), lower = B("LowerLeg.L"), end = B("LowerLeg.L_end"), foot = B("Foot.L"), toe = B("Foot.L_end") };
         legR = new Leg { upper = B("UpperLeg.R"), lower = B("LowerLeg.R"), end = B("LowerLeg.R_end"), foot = B("Foot.R"), toe = B("Foot.R_end") };
@@ -187,8 +199,20 @@ public class AstronautController : Actor
         };
         armL = MakeArm("L"); armR = MakeArm("R");
         CollectBodyRenderers();
-        if (TryGetComponent(out CharacterLook look)) look.Changed += CollectBodyRenderers;
         if (bodyBone == null || legL.upper == null || legL.end == null) Debug.LogWarning($"[{name}] astronaut rig bones not found: IK off");
+    }
+
+    void LookChanged()
+    {
+        if (TryGetComponent(out CharacterLook look) && look.skeleton != null && (animator == null || animator.transform != look.skeleton))
+        {
+            // new skeleton (body type): its bones, its clips, a graph on its Animator
+            bool running = graph.IsValid();
+            if (running) graph.Destroy();
+            FindRig();
+            if (running) BuildGraph();
+        }
+        CollectBodyRenderers();
     }
 
     // Everything that is the person (body parts, helmet, backpack, taped camera), not the hotbar items.
@@ -213,6 +237,7 @@ public class AstronautController : Actor
     {
         if (animator == null || idle == null) return;
         clipList = new[] { idle, walk, run, runBack, runLeft, runRight };
+        clips.Clear();
         graph = PlayableGraph.Create(name + " animation");
         graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
         var output = AnimationPlayableOutput.Create(graph, "body", animator);

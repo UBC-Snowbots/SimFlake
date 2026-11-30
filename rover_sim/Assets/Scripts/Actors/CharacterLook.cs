@@ -8,7 +8,10 @@ using UnityEngine.Rendering;
 /// home-made accessories built from primitives (a fishbowl helmet, a cardboard box life-support pack held on with duct
 /// tape, the suit camera taped to wherever it is mounted). Everything is rebuilt by <see cref="Apply"/>, so a character
 /// creator only has to change the fields and call it.
-/// The skeleton (and Animator) is the actor's own model; the parts are skinned onto its bones by name.
+/// The skeleton (and Animator) is the actor's own model; the parts are skinned onto its bones by name. Each body type
+/// (Masculine = the men's pack, Feminine = the women's pack) has its own skeleton (<see cref="CharacterParts.Rig"/>): when <see cref="bodyType"/> changes, Apply
+/// swaps the model for that type's (same name, place and layer) and <see cref="Changed"/> tells the controller,
+/// footprints and preview to pick up the new bones, Animator and clips.
 /// </summary>
 [DefaultExecutionOrder(-10)]   // before AstronautController collects the renderers
 public class CharacterLook : MonoBehaviour
@@ -17,7 +20,9 @@ public class CharacterLook : MonoBehaviour
     [Tooltip("The skeleton the parts are skinned onto (the actor's model)")]
     public Transform skeleton;
 
-    [Header("Parts (outfit names, see CharacterParts)")]
+    [Tooltip("Masculine / Feminine: which pack's skeleton and parts (they don't mix, see CharacterParts)")]
+    public string bodyType = CharacterParts.DefaultBodyType;
+    [Header("Parts (outfit names of that body type, see CharacterParts)")]
     public string head = "Casual";
     public string body = "Worker";
     public string legs = "Casual";
@@ -54,7 +59,12 @@ public class CharacterLook : MonoBehaviour
     /// of the player's own view (they would fill the screen); every other camera sees them.</summary>
     public readonly List<GameObject> HeadObjects = new List<GameObject>();
 
+    /// <summary>The current skeleton's rig (clips), or null if the library has none for it.</summary>
+    public CharacterParts.Rig Rig => library != null ? library.GetRig(skeletonBodyType) : null;
+
     [SerializeField, HideInInspector] List<GameObject> built = new List<GameObject>();
+    [Tooltip("Body type of the model in 'skeleton' (set by AstronautSetup and by a swap)")]
+    [SerializeField, HideInInspector] string skeletonBodyType = CharacterParts.DefaultBodyType;
     Dictionary<string, Transform> bones;
 
     static readonly Color Clear = new Color(0, 0, 0, 0);
@@ -71,6 +81,7 @@ public class CharacterLook : MonoBehaviour
     [Serializable]
     public class Data
     {
+        public string bodyType = CharacterParts.DefaultBodyType;
         public string head = "Casual", body = "Worker", legs = "Casual", feet = "Worker", extra = "";
         public bool fishbowlHelmet = true, boxBackpack = true, tapedCamera = true;
         public Color skinTone = Clear, hairColour = Clear, bodyTint = Clear, legsTint = Clear, feetTint = Clear;
@@ -79,13 +90,14 @@ public class CharacterLook : MonoBehaviour
 
     public Data Get() => new Data
     {
-        head = head, body = body, legs = legs, feet = feet, extra = extra,
+        bodyType = bodyType, head = head, body = body, legs = legs, feet = feet, extra = extra,
         fishbowlHelmet = fishbowlHelmet, boxBackpack = boxBackpack, tapedCamera = tapedCamera,
         skinTone = skinTone, hairColour = hairColour, bodyTint = bodyTint, legsTint = legsTint, feetTint = feetTint,
     };
 
     public void Set(Data d, bool apply = true)
     {
+        bodyType = string.IsNullOrEmpty(d.bodyType) ? CharacterParts.DefaultBodyType : d.bodyType;
         head = d.head; body = d.body; legs = d.legs; feet = d.feet; extra = d.extra ?? "";
         fishbowlHelmet = d.fishbowlHelmet; boxBackpack = d.boxBackpack; tapedCamera = d.tapedCamera;
         skinTone = d.skinTone; hairColour = d.hairColour; bodyTint = d.bodyTint; legsTint = d.legsTint; feetTint = d.feetTint;
@@ -152,6 +164,7 @@ public class CharacterLook : MonoBehaviour
         foreach (var g in built) if (g != null) DestroyObj(g);
         built.Clear();
         HeadObjects.Clear();
+        SwapSkeletonIfNeeded();
         bones = new Dictionary<string, Transform>();
         foreach (var t in skeleton.GetComponentsInChildren<Transform>(true)) if (!bones.ContainsKey(t.name)) bones[t.name] = t;
         // the model's own meshes stand down, the chosen parts take over
@@ -187,9 +200,11 @@ public class CharacterLook : MonoBehaviour
         m.StartsWith("Eyebrow", StringComparison.OrdinalIgnoreCase) || m.StartsWith("Moustache", StringComparison.OrdinalIgnoreCase);
     // heads whose hair uses a generic colour material: Punk's "Red" is the mohawk (and the lips: same material, they
     // follow the hair), "Red_Dark" the shaved sides
+    // (key "<body type>/<outfit>")
     static readonly Dictionary<string, string[]> HairByOutfit = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        { "Punk", new[] { "Red", "Red_Dark" } },
+        { "Masculine/Punk", new[] { "Red", "Red_Dark" } },
+        { "Feminine/Punk", new[] { "Pink" } },
     };
     static bool IsFixed(string m) => m.StartsWith("Eye", StringComparison.OrdinalIgnoreCase) || m.StartsWith("Visor", StringComparison.OrdinalIgnoreCase);
 
@@ -201,7 +216,7 @@ public class CharacterLook : MonoBehaviour
             if (g == null || !g.TryGetComponent(out SkinnedMeshRenderer r)) continue;
             bool isHead = g.name.StartsWith("Part Head");
             string[] extraHair = null;
-            if (isHead) HairByOutfit.TryGetValue(head ?? "", out extraHair);
+            if (isHead) HairByOutfit.TryGetValue(skeletonBodyType + "/" + (head ?? ""), out extraHair);
             Color tint = g.name.StartsWith("Part Body") ? bodyTint : g.name.StartsWith("Part Legs") ? legsTint : g.name.StartsWith("Part Feet") ? feetTint : Clear;
             var mats = r.sharedMaterials;
             for (int i = 0; i < mats.Length; i++)
@@ -223,10 +238,32 @@ public class CharacterLook : MonoBehaviour
         }
     }
 
+    /// <summary>The model in <see cref="skeleton"/> is replaced by the body type's own (its bind pose differs).</summary>
+    void SwapSkeletonIfNeeded()
+    {
+        if (library == null || skeleton == null || skeleton == transform) return;
+        string want = string.IsNullOrEmpty(bodyType) ? CharacterParts.DefaultBodyType : bodyType;
+        if (string.Equals(want, skeletonBodyType, StringComparison.OrdinalIgnoreCase)) return;
+        var rig = library.GetRig(want);
+        if (rig == null || rig.model == null) { Debug.LogWarning($"[{name}] no skeleton for body type '{want}'"); return; }
+        var old = skeleton;
+        var go = Instantiate(rig.model, old.parent, false);
+        go.name = old.name;
+        go.transform.SetLocalPositionAndRotation(old.localPosition, old.localRotation);
+        foreach (var t in go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = old.gameObject.layer;
+        if (!go.TryGetComponent(out Animator anim)) anim = go.AddComponent<Animator>();
+        if (old.TryGetComponent(out Animator oldAnim)) { anim.cullingMode = oldAnim.cullingMode; anim.applyRootMotion = oldAnim.applyRootMotion; }
+        else { anim.cullingMode = AnimatorCullingMode.AlwaysAnimate; anim.applyRootMotion = false; }
+        old.gameObject.SetActive(false);   // Destroy waits for the end of the frame: no second set of bones meanwhile
+        DestroyObj(old.gameObject);
+        skeleton = go.transform;
+        skeletonBodyType = rig.bodyType;
+    }
+
     CharacterParts.Part Add(CharacterParts.Slot slot, string outfit)
     {
-        var p = library.Get(slot, outfit);
-        if (p == null || p.mesh == null) { if (!string.IsNullOrEmpty(outfit)) Debug.LogWarning($"[{name}] no {slot} part '{outfit}'"); return null; }
+        var p = library.Get(slot, outfit, skeletonBodyType);
+        if (p == null || p.mesh == null) { if (!string.IsNullOrEmpty(outfit)) Debug.LogWarning($"[{name}] no {skeletonBodyType} {slot} part '{outfit}'"); return null; }
         var go = new GameObject($"Part {slot} ({p.outfit})");
         go.transform.SetParent(skeleton, false);
         var smr = go.AddComponent<SkinnedMeshRenderer>();

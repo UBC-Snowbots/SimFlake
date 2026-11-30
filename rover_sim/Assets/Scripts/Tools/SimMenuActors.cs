@@ -437,15 +437,17 @@ public partial class SimMenu
         {
             a.SetView(AstronautController.ViewMode.ThirdPerson);
             a.thirdPersonOrbit = 160; a.thirdPersonDistance = 3f; a.scriptPitch = 5;
-            string h = look.head, b = look.body, l = look.legs, f = look.feet;
-            foreach (var outfit in look.library.Outfits(CharacterParts.Slot.Body))
-            {
-                look.head = look.body = look.legs = look.feet = outfit;
-                look.Apply();
-                yield return Wait(0.2f);
-                yield return Grab(dir, "look_" + outfit.ToLowerInvariant());
-            }
-            look.head = h; look.body = b; look.legs = l; look.feet = f;
+            string bt = look.bodyType, h = look.head, b = look.body, l = look.legs, f = look.feet;
+            foreach (var type in look.library.BodyTypes())
+                foreach (var outfit in look.library.Outfits(CharacterParts.Slot.Body, type))
+                {
+                    look.bodyType = type;
+                    look.head = look.body = look.legs = look.feet = outfit;
+                    look.Apply();
+                    yield return Wait(0.2f);
+                    yield return Grab(dir, $"look_{type.ToLowerInvariant()}_{outfit.ToLowerInvariant()}");
+                }
+            look.bodyType = bt; look.head = h; look.body = b; look.legs = l; look.feet = f;
             look.Apply();
             yield return Wait(0.2f);
             yield return Grab(dir, "look_default");

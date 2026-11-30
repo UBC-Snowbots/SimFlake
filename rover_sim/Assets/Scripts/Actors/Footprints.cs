@@ -43,12 +43,24 @@ public class Footprints : MonoBehaviour
     void Start()
     {
         body = GetComponent<AstronautController>();
-        foreach (var t in GetComponentsInChildren<Transform>(true))
+        FindFeet();
+        if (TryGetComponent(out CharacterLook look)) look.Changed += FindFeet;   // a new skeleton (body type)
+        if (body != null) body.Landed += v => { if (v > 1f) { landBoostUntil = Time.time + 0.15f; landSpeed = v; } };
+    }
+
+    void FindFeet()
+    {
+        var root = TryGetComponent(out CharacterLook look) && look.skeleton != null ? look.skeleton : transform;
+        foreach (var t in root.GetComponentsInChildren<Transform>(true))
         {
             if (t.name == "Foot.L") footL = t; else if (t.name == "Foot.R") footR = t;
             else if (t.name == "Foot.L_end") toeL = t; else if (t.name == "Foot.R_end") toeR = t;
         }
-        if (body != null) body.Landed += v => { if (v > 1f) { landBoostUntil = Time.time + 0.15f; landSpeed = v; } };
+    }
+
+    void OnDestroy()
+    {
+        if (TryGetComponent(out CharacterLook look)) look.Changed -= FindFeet;
     }
 
     void LateUpdate()

@@ -474,17 +474,25 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   All share one 62-bone skeleton (same bone order). Skeleton, Animator and clips come from `Spacesuit.fbx`; the others give meshes only.
   Their colours are linear values: the setup converts them to sRGB and makes them matte (`Actors/Characters/Materials`, one per source
   name), which gives the pale washed-out look of the pack's previews (chosen on purpose, garage / Garry's Mod vibe).
-  Same style, not imported yet: Ultimate Modular Women, Animated Men, Animated Women (Quaternius, CC0, links in that LICENSE.txt).
+  Plus Quaternius Ultimate Modular Women (CC0, `ThirdParty/Quaternius/UltimateModularWomen`, 10 FBX from the poly.pizza bundle zip,
+  materials in `Materials/Women`): Casual, Worker, Adventurer, Punk, Business, Formal, Soldier, Medieval, Witch, SciFi.
+  **Two body types, named for the build, not for who plays them:** Masculine (men's pack) and Feminine (women's pack). Their skeletons
+  have the same 62 bone names and order but not the same rest pose (feminine hips 11 cm higher, narrower shoulders and hips,
+  shoulder/leg/thumb bones rolled up to 90 deg), so parts never cross body types and each has its own skeleton + clips
+  (`CharacterParts.Rig`; feminine from `Casual.fbx`, its clips are slower: walk 1.07, run 2.47 m/s). `CharacterLook.bodyType` picks it:
+  `Apply` swaps the actor's `Model` for that rig's FBX, and `AstronautController`, `Footprints` and the creator preview rebind bones,
+  Animator and clips on `Changed`. The IK works on either (it uses bone positions, not axes).
+  Not imported yet: Animated Men, Animated Women (Quaternius, CC0, links in the men's LICENSE.txt).
 - **`CharacterLook`** (on the actor): head / body / legs / feet by outfit name from `CharacterParts`
-  (`Resources/Actors/CharacterParts.asset`, 45 parts; each body knows its forearm and hand material for the first-person hands), skinned
+  (`Resources/Actors/CharacterParts.asset`, 45 masculine + 40 feminine parts; each body knows its forearm and hand material for the first-person hands), skinned
   onto the actor's bones by name, plus home-made accessories built from primitives: fishbowl helmet (glass), cardboard box backpack with
   duct-tape straps and a hose, an action camera taped behind the suit camera (moves with M). Change the fields and call `Apply()`;
   the hands and the first-person hiding follow (`Changed`). Default: Casual head and legs, Worker body (hi-vis) and boots.
   The space suit helmet's hoses shared the visor's black material and read as hair: the setup splits them (`SplitHelmet`).
-  Colours: `skinTone` / `hairColour` replace the Skin* / Hair*, Eyebrows, Moustache colours (Punk's mohawk is the generic `Red`:
-  `HairByOutfit`), `bodyTint` / `legsTint` / `feetTint` multiply the rest of that part (eyes, visor untouched); alpha 0 = the pack's own.
+  Colours: `skinTone` / `hairColour` replace the Skin* / Hair*, Eyebrows, Moustache colours (the Punk mohawks are generic `Red` / `Pink`:
+  `HairByOutfit`, keyed by body type), `bodyTint` / `legsTint` / `feetTint` multiply the rest of that part (eyes, visor untouched); alpha 0 = the pack's own.
   Done with a `MaterialPropertyBlock` per renderer and material slot, so the shared .mat files never change.
-- **Character creator** (Esc > CHARACTER, `Tools/SimMenuCharacter.cs`): per-slot "< outfit >" steppers + WHOLE OUTFIT, colour
+- **Character creator** (Esc > CHARACTER, `Tools/SimMenuCharacter.cs`): BODY TYPE (MASCULINE / FEMININE; outfits a type lacks fall back to its first), per-slot "< outfit >" steppers + WHOLE OUTFIT, colour
   swatches, accessory toggles, RANDOM / RESET, and a turntable preview (drag to turn, scroll / HEAD to zoom). The preview is its own copy of
   the Astronaut prefab stripped to the look (no controller, items, cameras, colliders, sounds: Tab can't pick it, nothing is published),
   5 km above the origin on layer 31, which only its camera and its two studio lights use; it renders only while the tab is shown.
@@ -527,7 +535,7 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   Wheels feel the prints. Needs a `SoilWorld` with ruts on; while an astronaut is controlled the `SoilRenderer` window follows it.
 - **Test:** `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --actor-shots <dir>` (windowed, like `--sim-menu-shots`):
   takes control, walks, runs, strafes, crouches, jumps, raises the sign, walks on the nearest sand and looks at the prints, each suit camera
-  mount, every outfit from the front (`look_*.png`), back to the rover; PNGs + log lines `[ActorShots]` / `[Footprints]`.
+  mount, every outfit of each body type from the front (`look_<type>_<outfit>.png`), back to the rover; PNGs + log lines `[ActorShots]` / `[Footprints]`.
 - **Not done:** ROS for the device (and voice / gesture commands, 1.e.vi), the beckoning gesture (the model has a Wave clip), picking things
   up (Fetch/Give belong to the rover), more actors, named look presets per actor, the creator on the title screen. The walk clip puts the feet nearly in one line, so prints are close to single file.
 

@@ -1,0 +1,7 @@
+Quaternius "Ultimate Modular Women Pack", https://quaternius.com/packs/ultimatemodularwomen.html
+Downloaded 2026-11-29 from poly.pizza (https://poly.pizza/bundle/Ultimate-Modular-Women-Pack-aCBDXDdTNN, bundle zip), one FBX per character:
+Adventurer, Casual, Formal, Medieval, Punk, SciFi, Soldier, Suit, Witch, Worker.
+License: CC0 1.0 Universal (public domain), https://creativecommons.org/publicdomain/zero/1.0/ . Files unchanged.
+Same 62 bone names and order as the men's pack, but a different rest pose (hips 11 cm higher, narrower shoulders and hips,
+shoulder/leg/thumb bones rolled up to 90 deg): this pack is the Feminine body type, with its own skeleton and clips (Casual.fbx), see
+Scripts/Actors/CharacterParts.cs. Import settings: Scripts/Editor/AstronautSetup.cs.

@@ -20,6 +20,8 @@ public partial class SimMenu
     Camera previewCam;
     RenderTexture previewRT;
     PlayableGraph previewGraph;
+    Animator previewAnim;
+    AnimationClip previewIdle;
     float previewYaw = 25f;
     bool previewHead, previewDrag;
     Vector3 previewCamPos;
@@ -101,7 +103,8 @@ public partial class SimMenu
         go.name = "Preview Astronaut";
         go.transform.localPosition = Vector3.zero;
         var ctl = go.GetComponent<AstronautController>();
-        var idle = ctl != null ? ctl.idle : null;
+        previewIdle = ctl != null ? ctl.idle : null;
+        previewAnim = null;
         var suitCam = ctl != null && ctl.suitCamera != null ? ctl.suitCamera.transform : null;
         // a mannequin: no actor (Tab would pick it), no suit camera topic, no footprints or sounds, no colliders
         var items = go.transform.Find("Items");
@@ -115,7 +118,7 @@ public partial class SimMenu
         previewLook.useSavedLook = false;
         previewLook.suitCameraOverride = suitCam;
         previewLook.Set(charEdit, false);
-        previewLook.Changed += () => SetLayer(previewRoot.transform, PreviewLayer);
+        previewLook.Changed += () => { SetLayer(previewRoot.transform, PreviewLayer); AnimatePreview(); };
 
         // a plinth to stand on
         var plinth = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -157,15 +160,24 @@ public partial class SimMenu
 
         previewRoot.SetActive(true);                 // CharacterLook.Awake builds the look
         SetLayer(previewRoot.transform, PreviewLayer);
-        var anim = go.GetComponentInChildren<Animator>();
-        if (anim != null && idle != null)
-        {
-            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-            anim.applyRootMotion = false;
-            AnimationPlayableUtilities.PlayClip(anim, idle, out previewGraph);
-            previewGraph.SetTimeUpdateMode(DirectorUpdateMode.UnscaledGameTime);
-        }
+        AnimatePreview();
         UpdateCharacterPreview();
+    }
+
+    // Idle on the preview's skeleton; again after a body type change (the look swaps in that type's skeleton)
+    void AnimatePreview()
+    {
+        if (previewLook == null || previewLook.skeleton == null) return;
+        if (!previewLook.skeleton.TryGetComponent(out Animator anim) || anim == previewAnim) return;
+        if (previewGraph.IsValid()) previewGraph.Destroy();
+        previewAnim = anim;
+        var rig = previewLook.Rig;
+        var idle = rig != null && rig.idle != null ? rig.idle : previewIdle;
+        if (idle == null) return;
+        anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        anim.applyRootMotion = false;
+        AnimationPlayableUtilities.PlayClip(anim, idle, out previewGraph);
+        previewGraph.SetTimeUpdateMode(DirectorUpdateMode.UnscaledGameTime);
     }
 
     static void SetLayer(Transform t, int layer)
@@ -198,7 +210,16 @@ public partial class SimMenu
         else
         {
             Section("OUTFIT");
-            var outfits = lib.Outfits(CharacterParts.Slot.Body);
+            var types = lib.BodyTypes();
+            if (types.Count > 1)
+            {
+                Row("BODY TYPE", 150);
+                int bt = types.FindIndex(t => string.Equals(t, charEdit.bodyType, System.StringComparison.OrdinalIgnoreCase));
+                int nb = Seg(Mathf.Max(bt, 0), types.ConvertAll(t => t.ToUpperInvariant()).ToArray());
+                EndRow();
+                if (nb != bt) { SetBodyType(lib, types[nb]); changed = true; }
+            }
+            var outfits = lib.Outfits(CharacterParts.Slot.Body, charEdit.bodyType);
             Row("WHOLE OUTFIT", 150);
             int cur = outfits.FindIndex(o => o == charEdit.head && o == charEdit.body && o == charEdit.legs && o == charEdit.feet);
             int n = Stepper(cur, outfits, "MIXED");
@@ -266,7 +287,7 @@ public partial class SimMenu
     // "<  Worker  >" through the outfits that have this slot (extra: NONE first)
     bool PartRow(CharacterParts lib, string label, CharacterParts.Slot slot, ref string value, bool allowNone)
     {
-        var list = new List<string>(lib.Outfits(slot));
+        var list = new List<string>(lib.Outfits(slot, charEdit.bodyType));
         if (allowNone) list.Insert(0, "");
         string v = value ?? "";
         int cur = list.FindIndex(o => string.Equals(o, v, System.StringComparison.OrdinalIgnoreCase));
@@ -324,9 +345,29 @@ public partial class SimMenu
         return true;
     }
 
+    // Parts don't cross body types (different skeletons): keep each slot's outfit if the new type has it, else its first.
+    void SetBodyType(CharacterParts lib, string type)
+    {
+        charEdit.bodyType = type;
+        string Keep(CharacterParts.Slot s, string cur, bool allowNone)
+        {
+            var l = lib.Outfits(s, type);
+            if (allowNone && string.IsNullOrEmpty(cur)) return "";
+            int i = l.FindIndex(o => string.Equals(o, cur, System.StringComparison.OrdinalIgnoreCase));
+            return i >= 0 ? l[i] : allowNone || l.Count == 0 ? "" : l[0];
+        }
+        charEdit.head = Keep(CharacterParts.Slot.Head, charEdit.head, false);
+        charEdit.body = Keep(CharacterParts.Slot.Body, charEdit.body, false);
+        charEdit.legs = Keep(CharacterParts.Slot.Legs, charEdit.legs, false);
+        charEdit.feet = Keep(CharacterParts.Slot.Feet, charEdit.feet, false);
+        charEdit.extra = Keep(CharacterParts.Slot.Extra, charEdit.extra, true);
+    }
+
     void Randomise(CharacterParts lib)
     {
-        string Pick(CharacterParts.Slot s) { var l = lib.Outfits(s); return l.Count > 0 ? l[Random.Range(0, l.Count)] : ""; }
+        var types = lib.BodyTypes();
+        charEdit.bodyType = types.Count > 0 ? types[Random.Range(0, types.Count)] : CharacterParts.DefaultBodyType;
+        string Pick(CharacterParts.Slot s) { var l = lib.Outfits(s, charEdit.bodyType); return l.Count > 0 ? l[Random.Range(0, l.Count)] : ""; }
         charEdit.head = Pick(CharacterParts.Slot.Head);
         charEdit.body = Pick(CharacterParts.Slot.Body);
         charEdit.legs = Pick(CharacterParts.Slot.Legs);
@@ -360,6 +401,16 @@ public partial class SimMenu
         CharacterChanged();
         for (int i = 0; i < 20; i++) yield return null;
         yield return Grab(dir, "character_mixed");
+        if (lib != null && lib.GetRig("Feminine") != null)
+        {
+            SetBodyType(lib, "Feminine");
+            charEdit.head = "Punk"; charEdit.body = "Casual"; charEdit.legs = "Soldier"; charEdit.feet = "Casual";
+            charEdit.fishbowlHelmet = true;
+            CharacterChanged();
+            for (int i = 0; i < 30; i++) yield return null;
+            yield return Grab(dir, "character_feminine");
+            charEdit.fishbowlHelmet = false;
+        }
         previewHead = true;
         for (int i = 0; i < 40; i++) yield return null;
         yield return Grab(dir, "character_head");

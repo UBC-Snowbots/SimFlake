@@ -11,10 +11,13 @@ namespace SimFlake.EditorTools
 {
     /// <summary>
     /// Builds the playable astronaut (Resources/Actors/Astronaut.prefab) from Quaternius' Ultimate Modular Men pack
-    /// (ThirdParty/Quaternius/UltimateModularMen, CC0, 11 outfits on one skeleton):
-    ///   - import settings: generic rig; clips (looping) only from Spacesuit.fbx, the others give meshes;
+    /// (ThirdParty/Quaternius/UltimateModularMen, CC0, 11 outfits on one skeleton) and Ultimate Modular Women pack
+    /// (ThirdParty/Quaternius/UltimateModularWomen, CC0, 10 outfits on another skeleton: same bone names, other rest pose):
+    ///   - import settings: generic rig; clips (looping) only from one FBX per pack (Spacesuit.fbx, Casual.fbx: the
+    ///     body type's skeleton, CharacterParts.Rig), the others give meshes;
     ///   - materials: the pack's colours are linear values, so they are converted to sRGB (the pale, washed-out look of
-    ///     the pack's previews) and made matte: Actors/Characters/Materials, one per source material name, shared;
+    ///     the pack's previews) and made matte: Actors/Characters/Materials (men), .../Materials/Women, one per source
+    ///     material name, shared within a pack;
     ///   - the part library Resources/Actors/CharacterParts.asset (head / body / legs / feet / extra per outfit, with the
     ///     forearm and hand material of each body for the first-person hands);
     ///   - accessory materials (glass, cardboard, duct tape, gadget plastic);
@@ -37,11 +40,34 @@ namespace SimFlake.EditorTools
         const string Waypoints = "Assets/Worlds/UrcSite/waypoints.csv";
         static readonly string[] Looping = { "Idle", "Idle_Neutral", "Walk", "Run", "Run_Back", "Run_Left", "Run_Right", "Wave" };
 
-        /// <summary>FBX file -> outfit name used in CharacterLook.</summary>
-        static readonly Dictionary<string, string> Outfit = new Dictionary<string, string>
+        /// <summary>One Quaternius pack = one body type: its folder, the FBX whose skeleton and clips the type uses, and
+        /// FBX file -> outfit name used in CharacterLook.</summary>
+        class Pack
         {
-            { "Casual_2", "Casual" }, { "Casual_Hoodie", "Hoodie" }, { "Worker", "Worker" }, { "Farmer", "Farmer" }, { "Beach", "Beach" },
-            { "Punk", "Punk" }, { "Adventurer", "Adventurer" }, { "Suit", "Business" }, { "Swat", "Swat" }, { "King", "King" }, { "Spacesuit", "SpaceSuit" },
+            public string bodyType, dir, rigFile, matDir;
+            public Dictionary<string, string> outfits;
+            public string RigPath => $"{dir}/{rigFile}.fbx";
+        }
+        static readonly Pack[] Packs =
+        {
+            new Pack
+            {
+                bodyType = "Masculine", dir = PackDir, rigFile = "Spacesuit", matDir = MatDir,
+                outfits = new Dictionary<string, string>
+                {
+                    { "Casual_2", "Casual" }, { "Casual_Hoodie", "Hoodie" }, { "Worker", "Worker" }, { "Farmer", "Farmer" }, { "Beach", "Beach" },
+                    { "Punk", "Punk" }, { "Adventurer", "Adventurer" }, { "Suit", "Business" }, { "Swat", "Swat" }, { "King", "King" }, { "Spacesuit", "SpaceSuit" },
+                },
+            },
+            new Pack
+            {
+                bodyType = "Feminine", dir = "Assets/ThirdParty/Quaternius/UltimateModularWomen", rigFile = "Casual", matDir = MatDir + "/Women",
+                outfits = new Dictionary<string, string>
+                {
+                    { "Casual", "Casual" }, { "Worker", "Worker" }, { "Adventurer", "Adventurer" }, { "Punk", "Punk" }, { "Suit", "Business" },
+                    { "Formal", "Formal" }, { "Soldier", "Soldier" }, { "Medieval", "Medieval" }, { "Witch", "Witch" }, { "SciFi", "SciFi" },
+                },
+            },
         };
 
         [MenuItem("SimFlake/Actors/Set Up Astronaut (pack import, parts, prefab, URC site)", priority = 270)]
@@ -57,19 +83,16 @@ namespace SimFlake.EditorTools
 
         public static bool SetUp()
         {
-            Directory.CreateDirectory(MatDir);
+            foreach (var pk in Packs) Directory.CreateDirectory(pk.matDir);
             Directory.CreateDirectory(Path.GetDirectoryName(PrefabPath));
             if (AssetDatabase.IsValidFolder("Assets/Actors/Astronaut")) AssetDatabase.DeleteAsset("Assets/Actors/Astronaut");   // the first version's suit materials
             AssetDatabase.Refresh();
 
-            foreach (var file in Outfit.Keys) ImportModel($"{PackDir}/{file}.fbx", file == "Spacesuit");
+            foreach (var pk in Packs)
+                foreach (var file in pk.outfits.Keys) ImportModel($"{pk.dir}/{file}.fbx", file == pk.rigFile, pk.matDir);
             var lib = BuildLibrary();
             var acc = AccessoryMaterials();
-
-            var clips = AssetDatabase.LoadAllAssetsAtPath(ModelPath).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__preview__")).ToDictionary(c => c.name);
-            AnimationClip C(string n) { if (!clips.TryGetValue(n, out var c)) throw new Exception($"clip {n} missing in {ModelPath}"); return c; }
-            var speeds = new Dictionary<string, float>();
-            foreach (var n in new[] { "Walk", "Run", "Run_Back", "Run_Left", "Run_Right" }) speeds[n] = ClipSpeed(C(n), n);
+            var man = lib.GetRig("Masculine");
 
             var root = new GameObject("Astronaut");
             try
@@ -95,16 +118,16 @@ namespace SimFlake.EditorTools
                 var ctl = root.AddComponent<AstronautController>();
                 ctl.displayName = "Astronaut";
                 ctl.animator = anim;
-                ctl.idle = C("Idle"); ctl.walk = C("Walk"); ctl.run = C("Run"); ctl.runBack = C("Run_Back"); ctl.runLeft = C("Run_Left"); ctl.runRight = C("Run_Right");
-                ctl.walkClipSpeed = speeds["Walk"]; ctl.runClipSpeed = speeds["Run"]; ctl.backClipSpeed = speeds["Run_Back"];
-                ctl.sideClipSpeed = (speeds["Run_Left"] + speeds["Run_Right"]) / 2;
+                // the masculine rig (default look); a feminine look swaps in its own rig (CharacterLook, AstronautController.FindRig)
+                ctl.idle = man.idle; ctl.walk = man.walk; ctl.run = man.run; ctl.runBack = man.runBack; ctl.runLeft = man.runLeft; ctl.runRight = man.runRight;
+                ctl.walkClipSpeed = man.walkClipSpeed; ctl.runClipSpeed = man.runClipSpeed; ctl.backClipSpeed = man.backClipSpeed; ctl.sideClipSpeed = man.sideClipSpeed;
                 // templates for items and the hands' fallback colours
                 ctl.suitLight = Mat("White"); ctl.suitMain = Mat("Skin"); ctl.suitDark = acc["Gadget"]; ctl.suitAccent = acc["Tape"];
                 ctl.suitCamera = cam;
 
                 var look = root.AddComponent<CharacterLook>();
                 look.library = lib; look.skeleton = model.transform;
-                look.head = "Casual"; look.body = "Worker"; look.legs = "Casual"; look.feet = "Worker";
+                look.bodyType = "Masculine"; look.head = "Casual"; look.body = "Worker"; look.legs = "Casual"; look.feet = "Worker";
                 look.glass = acc["Glass"]; look.cardboard = acc["Cardboard"]; look.tape = acc["Tape"]; look.gadget = acc["Gadget"];
                 look.Apply();   // baked into the prefab for the editor; rebuilt at runtime
 
@@ -118,7 +141,8 @@ namespace SimFlake.EditorTools
                 PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
             }
             finally { UnityEngine.Object.DestroyImmediate(root); }
-            Debug.Log($"[AstronautSetup] prefab {PrefabPath}; clip speeds (m/s): " + string.Join(", ", speeds.Select(kv => $"{kv.Key} {kv.Value:0.00}")));
+            Debug.Log($"[AstronautSetup] prefab {PrefabPath}; clip speeds (m/s): " + string.Join("; ", lib.rigs.Select(r =>
+                $"{r.bodyType} walk {r.walkClipSpeed:0.00}, run {r.runClipSpeed:0.00}, back {r.backClipSpeed:0.00}, side {r.sideClipSpeed:0.00}")));
             return PlaceInUrcSite();
         }
 
@@ -126,7 +150,7 @@ namespace SimFlake.EditorTools
 
         static Material Mat(string sourceName) => AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/{sourceName}.mat");
 
-        static void ImportModel(string path, bool clips)
+        static void ImportModel(string path, bool clips, string matDir)
         {
             var imp = (ModelImporter)AssetImporter.GetAtPath(path);
             if (imp == null) throw new Exception("missing " + path);
@@ -153,14 +177,14 @@ namespace SimFlake.EditorTools
             // washed-out matte copies of the embedded materials, shared by name across the pack
             foreach (var src in AssetDatabase.LoadAllAssetsAtPath(path).OfType<Material>())
             {
-                string p = $"{MatDir}/{src.name}.mat";
+                string p = $"{matDir}/{src.name}.mat";
                 var m = AssetDatabase.LoadAssetAtPath<Material>(p);
                 if (m == null) { m = new Material(Shader.Find("Standard")); AssetDatabase.CreateAsset(m, p); }
                 Color c = src.color.gamma; c.a = 1;
                 m.color = c;
                 string n = src.name.ToLowerInvariant();
                 bool metal = n.Contains("metal") || n == "gold";
-                bool shiny = n.Contains("visor") || n.StartsWith("eye") || n == "grey" && path.EndsWith("Spacesuit.fbx");
+                bool shiny = n.Contains("visor") || n.StartsWith("eye") || n == "grey" && path.EndsWith(PackDir + "/Spacesuit.fbx");
                 m.SetFloat("_Glossiness", shiny ? 0.8f : metal ? 0.45f : 0.12f);
                 m.SetFloat("_Metallic", metal ? 0.5f : 0f);
                 EditorUtility.SetDirty(m);
@@ -204,9 +228,11 @@ namespace SimFlake.EditorTools
             var lib = AssetDatabase.LoadAssetAtPath<CharacterParts>(LibraryPath);
             if (lib == null) { lib = ScriptableObject.CreateInstance<CharacterParts>(); AssetDatabase.CreateAsset(lib, LibraryPath); }
             lib.parts.Clear();
-            foreach (var kv in Outfit)
+            lib.rigs.Clear();
+            foreach (var pk in Packs)
+            foreach (var kv in pk.outfits)
             {
-                var go = AssetDatabase.LoadAssetAtPath<GameObject>($"{PackDir}/{kv.Key}.fbx");
+                var go = AssetDatabase.LoadAssetAtPath<GameObject>($"{pk.dir}/{kv.Key}.fbx");
                 foreach (var smr in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 {
                     string n = smr.name;
@@ -215,18 +241,34 @@ namespace SimFlake.EditorTools
                              : CharacterParts.Slot.Extra;
                     var part = new CharacterParts.Part
                     {
-                        outfit = kv.Value, slot = slot, mesh = smr.sharedMesh, materials = smr.sharedMaterials,
+                        bodyType = pk.bodyType, outfit = kv.Value, slot = slot, mesh = smr.sharedMesh, materials = smr.sharedMaterials,
                         bones = smr.bones.Select(b => b.name).ToArray(), rootBone = smr.rootBone != null ? smr.rootBone.name : "Root",
                     };
                     if (slot == CharacterParts.Slot.Body) ArmMaterials(part);
-                    if (kv.Key == "Spacesuit" && slot == CharacterParts.Slot.Head) SplitHelmet(part, smr.transform);
+                    if (pk.bodyType == "Masculine" && kv.Key == "Spacesuit" && slot == CharacterParts.Slot.Head) SplitHelmet(part, smr.transform);
                     lib.parts.Add(part);
                 }
             }
+            foreach (var pk in Packs) lib.rigs.Add(MakeRig(pk));
             EditorUtility.SetDirty(lib);
             AssetDatabase.SaveAssets();
-            Debug.Log($"[AstronautSetup] {lib.parts.Count} parts: " + string.Join(", ", lib.parts.Select(p => $"{p.outfit}/{p.slot}")));
+            Debug.Log($"[AstronautSetup] {lib.parts.Count} parts: " + string.Join(", ", lib.parts.Select(p => $"{p.bodyType}/{p.outfit}/{p.slot}")));
             return lib;
+        }
+
+        static CharacterParts.Rig MakeRig(Pack pk)
+        {
+            string path = pk.RigPath;
+            var clips = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__preview__")).ToDictionary(c => c.name);
+            AnimationClip C(string n) { if (!clips.TryGetValue(n, out var c)) throw new Exception($"clip {n} missing in {path}"); return c; }
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            float S(string n) => ClipSpeed(model, C(n), n);
+            return new CharacterParts.Rig
+            {
+                bodyType = pk.bodyType, model = model,
+                idle = C("Idle"), walk = C("Walk"), run = C("Run"), runBack = C("Run_Back"), runLeft = C("Run_Left"), runRight = C("Run_Right"),
+                walkClipSpeed = S("Walk"), runClipSpeed = S("Run"), backClipSpeed = S("Run_Back"), sideClipSpeed = (S("Run_Left") + S("Run_Right")) / 2,
+            };
         }
 
         /// <summary>Which of a body's materials covers the forearm (sleeve) and which the hand: by the bones the
@@ -294,9 +336,9 @@ namespace SimFlake.EditorTools
 
         /// <summary>Ground speed a locomotion clip was animated for: how fast the planted foot slides backwards under the
         /// body (the clips are in place). Stance = the frames where that foot is within 2 cm of its lowest point.</summary>
-        static float ClipSpeed(AnimationClip clip, string name)
+        static float ClipSpeed(GameObject model, AnimationClip clip, string name)
         {
-            var go = (GameObject)UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath));
+            var go = (GameObject)UnityEngine.Object.Instantiate(model);
             try
             {
                 var feet = new[] { "Foot.L", "Foot.R" }.Select(n => go.GetComponentsInChildren<Transform>().First(t => t.name == n)).ToArray();

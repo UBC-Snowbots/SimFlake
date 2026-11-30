@@ -10,9 +10,12 @@ The creator is done (CLAUDE.md, Actors: Esc > CHARACTER, saved to `character.jso
 - **On the title screen** too (pick the look before START). The tab's drawing (`SimMenu.DrawCharacter`) and preview are reusable;
   the title page would need room for it (a CHARACTER button that swaps the left panel, say).
 - **Named presets** per actor (astronaut, setup crew): `CharacterLook.Data` is the unit; a list of them in the save file.
-- **More parts:** Quaternius Ultimate Modular Women, Animated Men, Animated Women (CC0, same style, links in
-  `ThirdParty/Quaternius/UltimateModularMen/LICENSE.txt`). Check first whether their skeletons match the men's 62 bones
-  (bone names and order); if not, a part needs its own skeleton or retargeting, and the IK bone names may differ.
+- **More parts:** Quaternius Animated Men, Animated Women (CC0, same style, links in
+  `ThirdParty/Quaternius/UltimateModularMen/LICENSE.txt`). Ultimate Modular Women is done (the Feminine body type, CLAUDE.md Actors):
+  its skeleton had the men's bone names but another rest pose, so it became its own `CharacterParts.Rig`. Check the next pack's bind
+  pose the same way (compare inverse bind matrices, not just names); a pack matching an existing rig can share it.
+- **Mixing across body types** (e.g. a feminine head on a masculine body): heads would almost work (Chest/Neck/Head bind identically),
+  bodies and legs need retargeting (Humanoid avatars, or rotations mapped through the two rest poses).
 - The menu is getting crowded (seven tabs): regroup the tabs at some point.
 
 ## Sound (the rest)
