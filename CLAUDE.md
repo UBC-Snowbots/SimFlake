@@ -407,6 +407,9 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
   `TitleScreen.CommsSpot` / `MastSpot`, between the menu panel and the cab) and scenery (`BuildScenery`: `UrcSiteProps` shrubs out to
   150 m, pebbles in three colours over the ground in view (only those >= ~4 px), cobbles, a few boulders; seeded, merged into one mesh
   per material, ~730k vertices; materials `Shrub`, `Stone_*` made by the builder),
+  on ground shaped by `TitleScreen.GroundHeight` (truck space): flat in the camp ellipse, gently rolling outside it, a terraced, gullied
+  badlands mound ~90 m behind the truck (like the one behind the team's camp) and further ridges (`Mound`). The scene file keeps a flat
+  plane; `BuildGround` swaps its mesh at run time (800 m grid, 0.4 m spacing in the middle, ~7 m at the fogged edge),
   and shows a still copy of the chosen catalog rover in the bed (its meshes only: no physics, scripts or ROS; renderers on
   cameras and text are left out), facing out over the tailgate. The camera sways a few degrees.
 - The menu is SimMenu's title page (`Tools/SimMenuTitle.cs`, same look as the Esc menu; Esc menu, keyboard drive and camera

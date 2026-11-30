@@ -86,6 +86,7 @@ namespace SimFlake.EditorTools
             spot.localRotation = Quaternion.Euler(0, TruckYaw, 0);
             title.truckSpot = spot;
             title.materials = mats;
+            title.ground = ground.GetComponent<MeshFilter>();
             SceneryMaterials(title);
 
             // camera behind and left of the open tailgate, the truck to the right of the menu panel, the comms station between them

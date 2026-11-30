@@ -185,6 +185,7 @@ public class TitleScreen : MonoBehaviour
         });
         truck = spot;
         BuildProps(spot);
+        BuildGround(spot);
         BuildComms(spot);
         BuildScenery(spot);
         ShowRover(ChosenRover);
@@ -387,6 +388,90 @@ public class TitleScreen : MonoBehaviour
         PickupTruck.Box(cooler, "Lid", new Vector3(0, 0.40f, 0), new Vector3(0.64f, 0.05f, 0.42f), M("CoolerLid"));
     }
 
+    // ---- the ground: flat where the camp is, gently rolling round it, a badlands mound behind the truck and ridges
+    // further out (one height function, truck space, metres; the scenery and the cord sit on it). Made at run time into
+    // the scene's ground object (the scene file keeps a flat plane: without the reference it stays flat).
+
+    [Tooltip("The ground (a flat plane in the scene file): its mesh is replaced at run time by GroundHeight.")]
+    public MeshFilter ground;
+
+    static float Sq(float x) => x * x;
+
+    /// <summary>Ground height (m) at truck-space (x, z). 0 everywhere in the camp (truck, canopy, station, start lane, camera).</summary>
+    public static float GroundHeight(float x, float z)
+    {
+        float e = Mathf.Sqrt(Sq((x - 0.5f) / 11f) + Sq((z - 3f) / 15f));
+        float open = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(1f, 2.4f, e));
+        if (open <= 0) return 0;
+        // rolling ground: two scales of smooth noise
+        float h = 1.6f * (Mathf.PerlinNoise(x * 0.02f + 31.4f, z * 0.02f + 12.9f) - 0.45f)
+                + 0.5f * (Mathf.PerlinNoise(x * 0.07f + 3.3f, z * 0.07f + 51.2f) - 0.5f);
+        // a capped badlands mound right behind the truck (like the one behind the camp in the team's photo), and further ridges
+        h += Mound(x, z, 14f, 92f, 30f, 19f, 12f, 2.4f, 0.35f);
+        h += Mound(x, z, -55f, 150f, 42f, 24f, 17f, 3.2f, -0.3f);
+        h += Mound(x, z, 75f, 185f, 55f, 22f, 21f, 3.6f, 0.15f);
+        h += Mound(x, z, -20f, 260f, 70f, 30f, 26f, 4f, 0.05f);
+        return h * open;
+    }
+
+    // One mound: elliptical footprint (rx, rz turned by yaw rad) with a ragged outline, steep stepped sides (hard layers
+    // standing out as benches), a rounded cap, and rills cut down the flanks.
+    static float Mound(float x, float z, float cx, float cz, float rx, float rz, float height, float step, float yaw)
+    {
+        float dx = x - cx, dz = z - cz, c = Mathf.Cos(yaw), s = Mathf.Sin(yaw);
+        float u = (dx * c - dz * s) / rx, v = (dx * s + dz * c) / rz;
+        float r = Mathf.Sqrt(u * u + v * v);
+        if (r > 2f) return 0;
+        float a = Mathf.Atan2(v, u);
+        r *= 1 + 0.10f * Mathf.Sin(3 * a + cx) + 0.06f * Mathf.Sin(7 * a + cz) + 0.08f * (Mathf.PerlinNoise(a * 2f + cx, cz) - 0.5f);
+        float p = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.3f, 1.15f, r));       // 1 on top .. 0 at the foot
+        float h = height * Mathf.Sqrt(p);                                              // steep sides, broad top
+        float k = h / step, fl = Mathf.Floor(k);
+        h = Mathf.Lerp(h, (fl + Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.5f, 1f, k - fl))) * step, 0.55f);
+        float flank = 4 * p * (1 - p);                                                 // 0 on top and at the foot
+        h -= 0.08f * height * flank * Mathf.Pow(0.5f + 0.5f * Mathf.Sin(a * 26f + 3f * Mathf.PerlinNoise(r * 4f, a + cx)), 3f);
+        return Mathf.Max(h, 0);
+    }
+
+    // Steepness (rise over run) of the ground at (x, z).
+    static float Slope(float x, float z)
+    {
+        const float d = 0.25f;
+        float gx = GroundHeight(x + d, z) - GroundHeight(x - d, z), gz = GroundHeight(x, z + d) - GroundHeight(x, z - d);
+        return Mathf.Sqrt(gx * gx + gz * gz) / (2 * d);
+    }
+
+    void BuildGround(Transform spot)
+    {
+        if (ground == null) return;
+        // a 800 m square grid, fine in the middle (0.4 m) and coarse at the edge (~7 m), where the fog hides it
+        const int N = 385; const float Half = 400f;
+        var xs = new float[N];
+        for (int i = 0; i < N; i++) { float u = i / (float)(N - 1) * 2 - 1; xs[i] = Half * (0.2f * u + 0.8f * u * u * u); }
+        var v = new Vector3[N * N]; var uv = new Vector2[N * N];
+        for (int j = 0; j < N; j++)
+            for (int i = 0; i < N; i++)
+            {
+                float x = xs[i], z = xs[j] + 3f;
+                v[j * N + i] = new Vector3(x, GroundHeight(x, z), z);
+                uv[j * N + i] = new Vector2(x, z) / (2 * Half);     // the material repeats 400 times over 0..1 = 2 m per tile, as on the plane
+            }
+        var t = new int[(N - 1) * (N - 1) * 6];
+        for (int j = 0, k = 0; j < N - 1; j++)
+            for (int i = 0; i < N - 1; i++)
+            {
+                int a = j * N + i, b = a + N, c = a + 1, d = b + 1;
+                t[k++] = a; t[k++] = b; t[k++] = c; t[k++] = c; t[k++] = b; t[k++] = d;
+            }
+        var mesh = new Mesh { name = "Title ground", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+        mesh.vertices = v; mesh.uv = uv; mesh.triangles = t;
+        mesh.RecalculateNormals(); mesh.RecalculateTangents(); mesh.RecalculateBounds();
+        foreach (var col in ground.GetComponents<Collider>()) Destroy(col);     // nothing here needs it; it was the flat plane
+        ground.transform.SetPositionAndRotation(spot.position, spot.rotation);
+        ground.transform.localScale = Vector3.one;
+        ground.sharedMesh = mesh;
+    }
+
     // ---- the comms station ("death ray", from a photo of the team's field camp): a white 620 mm dish on a speaker-stand
     // tripod with the grey radio enclosure clamped to its pole, a tall black antenna stand beside it, cables, a case, a box.
 
@@ -467,7 +552,7 @@ public class TitleScreen : MonoBehaviour
 
         // on the ground: an orange extension cord from off to the left to both stands, a cardboard box, a water jug
         var cord = M("ExtCord");
-        Vector3 S(Vector3 local) => local + new Vector3(0, 0.007f, 0);
+        Vector3 S(Vector3 p) => new Vector3(p.x, GroundHeight(p.x, p.z) + 0.007f, p.z);
         Cable(spot, cord, 0.0065f, Wiggle(new Vector3(-10f, 0, 18f), CommsSpot + new Vector3(0.25f, 0, -0.35f), 0.35f, 11).Select(S).ToArray());
         Cable(spot, cord, 0.0065f, Wiggle(CommsSpot + new Vector3(0.25f, 0, -0.35f), MastSpot + new Vector3(0.25f, 0, -0.1f), 0.25f, 23).Select(S).ToArray());
         var cardboard = PickupTruck.Box(spot, "Cardboard box", new Vector3(-3.0f, 0.14f, 9.0f), new Vector3(0.48f, 0.28f, 0.36f), M("Cardboard"));
@@ -594,7 +679,6 @@ public class TitleScreen : MonoBehaviour
         Vector3 eye = cam != null ? spot.InverseTransformPoint(cam.transform.position) : new Vector3(-2.3f, 1.5f, -3.5f);
         var rnd = new System.Random(20261130);
         float R(float a, float b) => a + (b - a) * (float)rnd.NextDouble();
-        static float Sq(float x) => x * x;
 
         // nothing grows or lies where the staging area is in use; shrubs also stay out of the start lane and the camera's face
         bool Blocked(float x, float z, bool big)
@@ -628,7 +712,7 @@ public class TitleScreen : MonoBehaviour
                 parts.Add(new CombineInstance
                 {
                     mesh = meshes[kind][rnd.Next(2)],
-                    transform = Matrix4x4.TRS(new Vector3(x, -0.02f, z), Quaternion.Euler(0, R(0, 360), 0), new Vector3(w, tall, w)),
+                    transform = Matrix4x4.TRS(new Vector3(x, GroundHeight(x, z) - 0.03f, z), Quaternion.Euler(0, R(0, 360), 0), new Vector3(w, tall, w)),
                 });
             }
             Merge(root, "Shrubs", parts, shrubMaterial);
@@ -646,7 +730,8 @@ public class TitleScreen : MonoBehaviour
             {
                 var mesh = set[rnd.Next(set.Length)];
                 var b = mesh.bounds;
-                float y = size * (-b.min.y - b.size.y * sink);
+                // on a slope the downhill side would float: sink by the rise over half the stone's width
+                float y = GroundHeight(x, z) + size * (-b.min.y - b.size.y * sink - 0.5f * Mathf.Min(Slope(x, z), 1f));
                 var rot = Quaternion.Euler(R(-tilt, tilt), R(0, 360), R(-tilt, tilt));
                 float pick = R(0, 1);
                 int m = 0;
