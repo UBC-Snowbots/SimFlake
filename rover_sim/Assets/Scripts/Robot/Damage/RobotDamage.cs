@@ -9,6 +9,8 @@ using UnityEngine;
 ///   every motor coasts, every sensor and the odometry go silent, the arm goes limp), each drive motor (in its wheel:
 ///   destroyed = the wheel coasts), each camera / IMU / GPS / lidar (destroyed = its scripts are disabled, so the topic
 ///   stops: "offline").
+///   Structure (<see cref="ChassisBreakage"/>): each wheel's mount on its motor shaft, bogie, rocker and the camera mast.
+///   Hits weaken it (its breakage strengths drop), at zero health it comes off. Wheels go first, rockers last.
 ///   Arm (on the <see cref="ArmBreakage"/> object): each link. Hits weaken the link (its breakage strengths drop, see
 ///   <c>ArmBreakage.Link.integrity</c>), below half health the stepper driving its joint dies (limp), at zero the link
 ///   comes off. The arm camera is a camera part.
@@ -77,6 +79,17 @@ public class RobotDamage : MonoBehaviour
             wheels.Add(new WheelEntry { wheel = w, part = p });
         }
         AddSensors(arms: false);
+        var cb = GetComponent<ChassisBreakage>();
+        if (cb != null)
+            foreach (var j in cb.joints)
+            {
+                if (j.body == null) continue;
+                var joint = j;
+                var p = Add(j.body.gameObject, Damageable.Kind.Structure, j.label, ChassisBreakage.Strengths(j.part).health, default);
+                p.onlyBody = j.body;
+                p.Damaged = h => joint.integrity = Mathf.Lerp(0.25f, 1f, p.Fraction);
+                p.Broken = () => { joint.integrity = 0; cb.Break(joint, "shot off"); };
+            }
         Apply();
     }
 
@@ -172,7 +185,7 @@ public class RobotDamage : MonoBehaviour
     {
         bool power = !PowerLost;
         foreach (var s in sensors)
-            foreach (var b in s.scripts) if (b != null) b.enabled = power && !s.part.Destroyed;
+            foreach (var b in s.scripts) if (b != null) b.enabled = power && !s.part.Destroyed && ChassisBreakage.OnRover(b, transform);   // not on a part that came off
         foreach (var w in wheels)
         {
             if (w.wheel == null) continue;
@@ -190,6 +203,7 @@ public class RobotDamage : MonoBehaviour
     /// <summary>Everything back to working order. Returns the arm's new damage model when the arm had to be replaced.</summary>
     public void RepairAll()
     {
+        GetComponent<ChassisBreakage>()?.Repair();   // broken-off wheels, bogies, rockers, mast back on first
         foreach (var p in parts) if (p != null) p.Repair();
         foreach (var l in links) l.link.integrity = 1f;
         foreach (var child in GetComponentsInChildren<RobotDamage>()) if (child != this) child.RepairAll();

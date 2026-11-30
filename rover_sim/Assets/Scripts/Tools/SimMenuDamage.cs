@@ -14,6 +14,7 @@ public partial class SimMenu
 
     static void OnPartDestroyed(Damageable d)
     {
+        if (d.kind == Damageable.Kind.Structure) return;   // ChassisBreakage.Broke says it came off
         string what = d.kind switch
         {
             Damageable.Kind.Camera or Damageable.Kind.Imu or Damageable.Kind.Gps or Damageable.Kind.Lidar => "OFFLINE",
@@ -40,7 +41,9 @@ public partial class SimMenu
         var arm = rd != null ? rd.GetComponentsInChildren<RobotDamage>().FirstOrDefault(r => r.IsArm) : null;
         if (rd == null || !ActorItem.AnySecretCarried) return;   // secret: only while someone carries the shotgun (or another secret item)
         Section("DAMAGE");
-        var broken = rd.DestroyedParts.Concat(arm != null ? arm.DestroyedParts : Enumerable.Empty<Damageable>()).Select(p => p.label).ToArray();
+        var cb = rd.GetComponent<ChassisBreakage>();
+        var broken = rd.DestroyedParts.Concat(arm != null ? arm.DestroyedParts : Enumerable.Empty<Damageable>()).Select(p => p.label)
+                       .Concat(cb != null ? cb.joints.Where(j => j.broken).Select(j => j.label) : Enumerable.Empty<string>()).Distinct().ToArray();
         var hurt = rd.parts.Concat(arm != null ? arm.parts : Enumerable.Empty<Damageable>()).Count(p => p != null && !p.Destroyed && p.Fraction < 1f);
         Row("STATE");
         GUILayout.Label(broken.Length == 0 ? (hurt == 0 ? "<color=#5ddcf2>UNDAMAGED</color>" : $"<color=#ffad2e>{hurt} PARTS HIT</color>")
@@ -61,7 +64,8 @@ public partial class SimMenu
              "(nearly free-rolling, like a rover with its power off). SHORTED: the windings brake like a generator into their own " +
              "resistance, n² kt² / R. SEIZED (default): the gearhead is jammed and the wheel locked.");
         Hint("The astronaut's shotgun (hotbar slot 3) damages the rover: a camera, the IMU, GPS or lidar shot to pieces goes offline " +
-             "(its topic stops), a drive motor dies (the wheel coasts), the electronics bay in the body takes all power, arm links " +
+             "(its topic stops), a drive motor dies (the wheel coasts), wheels, the camera mast, bogies and rockers are shot off (in that order of " +
+             "toughness), the electronics bay in the body takes all power, arm links " +
              "weaken, their stepper dies, then they come off. REPAIR ROVER fixes all of it (the arm comes back in its home pose).");
     }
 

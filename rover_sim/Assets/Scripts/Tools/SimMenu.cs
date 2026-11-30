@@ -182,6 +182,7 @@ public partial class SimMenu : MonoBehaviour
         CaptureBaseFixedDt();
         RoverSwap.Snapshot();
         ArmBreakage.Broke += OnArmBroke;
+        ChassisBreakage.Broke += OnChassisBroke;
     }
 
     // Fullscreen below the desktop resolution ("downscaled viewport") on Linux: the mouse positions Unity reports don't
@@ -199,6 +200,7 @@ public partial class SimMenu : MonoBehaviour
     {
         SceneManager.sceneLoaded -= OnSceneLoaded;
         ArmBreakage.Broke -= OnArmBroke;
+        ChassisBreakage.Broke -= OnChassisBroke;
         DestroyPreview();
         if (Instance == this) Instance = null;
     }
@@ -337,6 +339,7 @@ public partial class SimMenu : MonoBehaviour
     void DrawWorld()
     {
         DrawRover();
+        DrawChassisStatus();
         DrawArmStatus();
         DrawDamageStatus();
         DrawActors();

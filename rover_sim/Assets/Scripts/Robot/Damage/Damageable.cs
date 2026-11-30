@@ -16,7 +16,8 @@ using UnityEngine;
 /// </summary>
 public class Damageable : MonoBehaviour
 {
-    public enum Kind { Camera, Imu, Gps, Lidar, DriveMotor, ArmLink, Electronics }
+    /// <summary>Structure = a wheel's mount on its motor, a bogie, a rocker, the camera mast (<see cref="ChassisBreakage"/>): at zero it comes off.</summary>
+    public enum Kind { Camera, Imu, Gps, Lidar, DriveMotor, ArmLink, Electronics, Structure }
 
     public Kind kind;
     public string label = "PART";
@@ -60,16 +61,20 @@ public class Damageable : MonoBehaviour
     }
 
     /// <summary>Take a hit: <paramref name="damage"/> health points at <paramref name="point"/>, travelling along
-    /// <paramref name="dir"/>. <paramref name="surface"/> = the transform the mark sticks to.</summary>
-    public void Hit(float damage, Vector3 point, Vector3 dir, Vector3 normal, Transform surface)
+    /// <paramref name="dir"/>. <paramref name="surface"/> = the transform the mark sticks to. <paramref name="showEffects"/> false:
+    /// no sparks or mark (a second part hit by the same pellet: a wheel's motor and its mount).</summary>
+    public void Hit(float damage, Vector3 point, Vector3 dir, Vector3 normal, Transform surface, bool showEffects = true)
     {
-        DamageEffects.Sparks(point, Vector3.Reflect(dir, normal), Destroyed ? 6 : 14);
-        DamageEffects.Mark(point, normal, surface != null ? surface : transform);
+        if (showEffects)
+        {
+            DamageEffects.Sparks(point, Vector3.Reflect(dir, normal), Destroyed ? 6 : 14);
+            DamageEffects.Mark(point, normal, surface != null ? surface : transform);
+        }
         if (Destroyed) return;
         health = Mathf.Max(0, health - damage);
         Damaged?.Invoke(health);
         if (health <= 0) Break();
-        else if (Fraction < 0.5f && lightSmoke == null)
+        else if (Fraction < 0.5f && lightSmoke == null && kind != Kind.Structure)
         {
             lightSmoke = DamageEffects.Smoke(transform, LocalCentre, 0.35f * Size);
             effects.Add(lightSmoke);
@@ -88,6 +93,14 @@ public class Damageable : MonoBehaviour
         Vector3 c = transform.TransformPoint(LocalCentre);
         DamageEffects.Burst(c, Size);
         float s = Size;
+        if (kind == Kind.Structure)
+        {
+            // it comes off (Broken -> ChassisBreakage): the burst where it gave way, no smoke or fire after
+            Debug.Log($"[Damage] {Owner?.name ?? transform.root.name}: {label} shot off");
+            Broken?.Invoke();
+            PartDestroyed?.Invoke(this);
+            return;
+        }
         bool big = kind == Kind.Electronics || kind == Kind.DriveMotor;
         effects.Add(DamageEffects.Smoke(transform, LocalCentre, big ? 1.4f * Mathf.Max(s, 0.3f) : Mathf.Max(s, 0.12f) * 1.6f, dark: true));
         effects.Add(DamageEffects.SparkFountain(transform, LocalCentre, kind == Kind.Electronics ? 2f : 1f));

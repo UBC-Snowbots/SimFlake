@@ -464,6 +464,8 @@ public partial class SimMenu
                    () => s0.angularDamping, v => { foreach (var b in bodies) if (!wheelBodies.Contains(b)) b.angularDamping = v; }, min: 0);
         }
 
+        AdvChassisLoads(rover);
+
         if (root != null)
         {
             Section("SOLVER");

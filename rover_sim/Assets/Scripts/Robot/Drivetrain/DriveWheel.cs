@@ -399,6 +399,81 @@ public class DriveWheel : MonoBehaviour
         CurrentLimitNow = Mathf.Lerp(motor.currentLimit, Mathf.Min(motor.nominalCurrent, motor.currentLimit), hot);
     }
 
+    /// <summary>The PhysX ground contact alone (without the tyre model's), from the last step's collisions.</summary>
+    public WheelContact PhysxContact => physxContact;
+
+    /// <summary>Friction force (N) the PhysX ground contact puts on the tyre, estimated by Coulomb's law from the contact's slip
+    /// velocity and the two materials' dynamic friction (PhysX reports only the normal impulse of a contact).</summary>
+    public Vector3 PhysxFrictionEstimate()
+    {
+        var k = physxContact;
+        if (!k.grounded || k.normalForce <= 0) return Vector3.zero;
+        Vector3 side = Vector3.Cross(k.normal, k.forward);
+        Vector3 slip = k.forward * (k.longitudinalVelocity - k.surfaceSpeed) + side * k.lateralVelocity;
+        if (myColliders == null) myColliders = GetComponentsInChildren<Collider>();
+        PhysicMaterial mine = null;
+        foreach (var c in myColliders) if (c != null && c.sharedMaterial != null) { mine = c.sharedMaterial; break; }
+        float mu = CombinedFriction(mine, k.ground != null ? k.ground.sharedMaterial : null);
+        return -mu * k.normalForce * slip / Mathf.Max(slip.magnitude, 0.03f);   // full sliding friction above 3 cm/s of slip
+    }
+
+    static float CombinedFriction(PhysicMaterial a, PhysicMaterial b)
+    {
+        float fa = a != null ? a.dynamicFriction : 0.6f, fb = b != null ? b.dynamicFriction : 0.6f;
+        var ca = a != null ? a.frictionCombine : PhysicMaterialCombine.Average;
+        var cb = b != null ? b.frictionCombine : PhysicMaterialCombine.Average;
+        // PhysX: the higher mode wins, Maximum > Multiply > Minimum > Average (Unity's enum values are in another order)
+        int Rank(PhysicMaterialCombine m) => m == PhysicMaterialCombine.Maximum ? 3 : m == PhysicMaterialCombine.Multiply ? 2 : m == PhysicMaterialCombine.Minimum ? 1 : 0;
+        var mode = Rank(ca) >= Rank(cb) ? ca : cb;
+        return mode switch
+        {
+            PhysicMaterialCombine.Maximum => Mathf.Max(fa, fb),
+            PhysicMaterialCombine.Multiply => fa * fb,
+            PhysicMaterialCombine.Minimum => Mathf.Min(fa, fb),
+            _ => 0.5f * (fa + fb),
+        };
+    }
+
+    // ---------------- coming off (ChassisBreakage) ----------------
+
+    /// <summary>The wheel (or the bogie / rocker it is on) came off the rover (<see cref="ChassisBreakage"/>).</summary>
+    public bool Detached { get; private set; }
+
+    /// <summary>Came off: no motor drive, no tyre model, no sound; its colliders meet the ground, stones and props in PhysX
+    /// like any loose object (the rover's wheels otherwise ignore soil terrains, stones and ray-met colliders).</summary>
+    public void Detach()
+    {
+        if (Detached) return;
+        Detached = true;
+        if (myColliders == null) myColliders = GetComponentsInChildren<Collider>();
+        foreach (var t in ignoredTerrains) if (t != null) foreach (var c in myColliders) if (c != null) Physics.IgnoreCollision(c, t, false);
+        ignoredTerrains.Clear();
+        foreach (var kv in rayKind) if (kv.Value && kv.Key != null) foreach (var c in myColliders) if (c != null) Physics.IgnoreCollision(c, kv.Key, false);
+        rayKind.Clear();
+        foreach (var c in myColliders) if (c != null) c.gameObject.layer = 0;
+        var d = body.xDrive; d.stiffness = 0; d.damping = 0; d.forceLimit = 0; d.targetVelocity = 0; body.xDrive = d;
+        body.jointFriction = 0.05f;
+        Soil = default; Contact = default; physxContact = default;
+        connected = false;
+        foreach (var s in GetComponentsInChildren<SoundEmitter>(true)) s.gameObject.SetActive(false);
+        enabled = false;
+    }
+
+    /// <summary>Back on the rover (repair): own layer, tyre model and sound again.</summary>
+    public void Reattach()
+    {
+        if (!Detached) return;
+        Detached = false;
+        int wl = WheelLayer;
+        if (myColliders == null) myColliders = GetComponentsInChildren<Collider>();
+        if (wl >= 0) foreach (var c in myColliders) if (c != null) c.gameObject.layer = wl;
+        body.jointFriction = 0;
+        rayKind.Clear();
+        connected = false;           // reconnects to the soil (ignores its terrains again) on the next step
+        foreach (var s in GetComponentsInChildren<SoundEmitter>(true)) s.gameObject.SetActive(true);
+        enabled = true;
+    }
+
     // ---------------- ground ----------------
 
     void OnCollisionEnter(Collision c) => Accumulate(c);

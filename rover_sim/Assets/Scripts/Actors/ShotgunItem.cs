@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using UnityEngine;
 
@@ -366,11 +367,21 @@ public class ShotgunItem : ActorItem
         }
         if (!hitWorld) return "nothing";
         Push(hit.articulationBody, hit.rigidbody, ray.direction, hit.point);
-        var part = hit.collider.GetComponentInParent<Damageable>();
-        if (part != null && (part.onlyBody == null || hit.collider.attachedArticulationBody == part.onlyBody))
+        var near = hit.collider.GetComponentInParent<Damageable>();
+        if (near != null)
         {
-            part.Hit(DamageAt(hit.distance), hit.point, ray.direction, hit.normal, hit.collider.transform);
-            return part.label + (part.Destroyed ? " (destroyed)" : $" ({part.health:0} hp)");
+            // every part on that object (a wheel = its motor and its mount on the motor shaft)
+            var hitBody = hit.collider.attachedArticulationBody;
+            Damageable first = null;
+            foreach (var part in near.GetComponents<Damageable>())
+            {
+                if (part.onlyBody != null && hitBody != part.onlyBody) continue;
+                part.Hit(DamageAt(hit.distance), hit.point, ray.direction, hit.normal, hit.collider.transform, showEffects: first == null);
+                if (first == null) first = part;
+            }
+            if (first != null)
+                return string.Join(" + ", near.GetComponents<Damageable>().Where(p => p.onlyBody == null || hitBody == p.onlyBody)
+                                             .Select(p => p.label + (p.Destroyed ? " (destroyed)" : $" ({p.health:0} hp)")));
         }
         if (hit.collider.attachedArticulationBody != null || hit.collider.GetComponentInParent<RobotDamage>() != null)
         {

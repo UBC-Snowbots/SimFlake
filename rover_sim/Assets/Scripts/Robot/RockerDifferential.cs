@@ -30,6 +30,15 @@ public class RockerDifferential : MonoBehaviour
 
     void Start()
     {
+        ApplyDrives();
+        if (leftRocker == null || rightRocker == null)
+            Debug.LogError($"[RockerDifferential] {name}: both rockers must be assigned");
+    }
+
+    bool decoupled;
+
+    void ApplyDrives()
+    {
         foreach (var j in new[] { leftRocker, rightRocker, differential })
         {
             if (j == null) continue;
@@ -40,13 +49,25 @@ public class RockerDifferential : MonoBehaviour
             d.target = 0;
             j.xDrive = d;
         }
-        if (leftRocker == null || rightRocker == null)
-            Debug.LogError($"[RockerDifferential] {name}: both rockers must be assigned");
     }
+
+    static bool Attached(ArticulationBody j) => j != null && j.isActiveAndEnabled && j.jointPosition.dofCount > 0;
 
     void FixedUpdate()
     {
         if (leftRocker == null || rightRocker == null) return;
+        // A rocker broke off (ChassisBreakage): the bar has nothing to push against, the other rocker swings free.
+        if (!Attached(leftRocker) || !Attached(rightRocker))
+        {
+            if (!decoupled)
+            {
+                decoupled = true;
+                foreach (var j in new[] { leftRocker, rightRocker, differential })
+                    if (j != null) { var d = j.xDrive; d.stiffness = 0; d.damping = damping; j.xDrive = d; }
+            }
+            return;
+        }
+        if (decoupled) { decoupled = false; ApplyDrives(); }
         float dt = Time.fixedDeltaTime;
         float l = Pos(leftRocker) + Vel(leftRocker) * dt, r = Pos(rightRocker) + Vel(rightRocker) * dt;
         float half = (l - r) * 0.5f; // the free (antisymmetric) mode, where it will be at the end of this step

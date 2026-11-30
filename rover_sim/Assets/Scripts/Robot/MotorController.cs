@@ -140,6 +140,9 @@ public class MotorController : MonoBehaviour
     // Swapped out at runtime (Esc menu): stop receiving commands for a rover that no longer exists.
     void OnDestroy() { foreach (var s in subs) s.Unsubscribe(); subs.Clear(); }
 
+    // Every rover can break (wheels off their motors, bogies, rockers, the mast): ChassisBreakage.
+    void Awake() { if (!TryGetComponent(out ChassisBreakage _)) gameObject.AddComponent<ChassisBreakage>(); }
+
     void Start()
     {
         for (int i = 0; i < motorCount; i++)
