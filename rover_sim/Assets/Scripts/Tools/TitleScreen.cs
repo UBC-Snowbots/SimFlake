@@ -46,7 +46,8 @@ public class TitleScreen : MonoBehaviour
     public bool CertifyDone { get; private set; }
     /// <summary>Tests: pretend the mouse is here (screen pixels) instead of the real one.</summary>
     [NonSerialized] public Vector2? testMouse;
-    float hoverTime, doneTime, swing;
+    float hoverTime, doneTime;
+    int certifyFrame = -1;
     [Tooltip("Degrees the camera sways left and right, and the period (s).")]
     public float swayDegrees = 3f, swayPeriod = 26f;
     [Tooltip("Scenery scattered at run time (BuildScenery): the desert shrub material (SimFlake/DesertShrub + the URC site's card atlas) " +
@@ -307,11 +308,10 @@ public class TitleScreen : MonoBehaviour
         if (viewCamera == null || truck == null) return;
         float t = Time.unscaledTime;
         UpdateCertify();
-        // the thing on the hitch swings a little in the breeze (and a lot just after it is hung on)
-        swing *= Mathf.Exp(-Time.unscaledDeltaTime * 0.9f);
-        if (PickupTruck.HitchToy != null)
-            PickupTruck.HitchToy.localRotation = Quaternion.Euler(3f * Mathf.Sin(t * 1.7f) + swing * Mathf.Sin(t * 6.3f), 0,
-                                                                  2f * Mathf.Sin(t * 1.1f + 1f) + swing * 0.3f * Mathf.Sin(t * 5.1f + 0.5f));
+        // once certified, a click on the accessory pokes it
+        if (TruckCertified && PickupTruck.HitchToy != null && Time.frameCount != certifyFrame && Input.GetMouseButtonDown(0) && MouseOverToy)
+            Poke();
+        Jiggle(Mathf.Min(Time.unscaledDeltaTime, 0.05f));
         // slow sway round the bed, and a little breathing up and down
         var q = Quaternion.AngleAxis(swayDegrees * Mathf.Sin(t * 2 * Mathf.PI / swayPeriod), Vector3.up);
         viewCamera.transform.position = pivot + q * (camPos0 - pivot) + Vector3.up * 0.04f * Mathf.Sin(t * 2 * Mathf.PI / (swayPeriod * 0.61f));
@@ -344,10 +344,119 @@ public class TitleScreen : MonoBehaviour
         if (TruckCertified && PickupTruck.HitchToy != null) return;
         TruckCertified = true;
         PickupTruck.AddHitchToy(M("HitchToy"), M("Chrome"));
-        swing = 28f;
+        jiggleFor = null;                                   // new body: rest pose from scratch
+        Jiggle(0);
+        Poke(1.4f);                                          // hung on with a swing
+        certifyFrame = Time.frameCount;
         CertifyDone = true; doneTime = Time.unscaledTime;
         Debug.Log("[TitleScreen] truck certified");
     }
+
+    // ---- jiggle physics for the hitch accessory. The whole thing is a damped pendulum about the hitch pin (two axes: fore-aft
+    // and sideways), nudged by a light breeze. Each lobe is a soft body on its own stiff, lightly damped spring, shaken by
+    // the acceleration of the point it hangs from and by gravity turning with the swing; it squashes and stretches with
+    // its spring (volume kept). Clicking it (once certified) pokes it. Unscaled time, 2 ms substeps.
+
+    [Tooltip("Pendulum: natural frequency (rad/s, ~a 8 cm hang) and damping ratio. Lobes: spring frequency (rad/s) and damping ratio.")]
+    public float swingOmega = 10.5f, swingDamping = 0.05f, lobeOmega = 55f, lobeDamping = 0.07f;
+    [Tooltip("How hard a click pokes it (rad/s of swing).")]
+    public float pokeStrength = 7f;
+
+    Vector2 swingAngle, swingRate;                  // rad: about the truck's x axis (fore-aft) and z axis (sideways)
+    Transform jiggleFor;
+    Transform[] lobes = new Transform[0];
+    Vector3[] lobeRest, lobeScale, lobeOff, lobeVel, anchorPrev, anchorPrev2;
+    float jiggleTime;
+
+    /// <summary>Largest swing (deg) and lobe wobble (mm) right now, for tests.</summary>
+    public float SwingDeg => swingAngle.magnitude * Mathf.Rad2Deg;
+    public float LobeWobbleMm { get { float m = 0; if (lobeOff != null) foreach (var o in lobeOff) m = Mathf.Max(m, o.magnitude); return m * 1000; } }
+
+    /// <summary>The mouse (or testMouse) is on the hitch accessory.</summary>
+    public bool MouseOverToy => PickupTruck.HitchToy != null && viewCamera != null && OverToy();
+
+    bool OverToy()
+    {
+        var toy = PickupTruck.HitchToy;
+        Vector2 mouse = testMouse ?? (Vector2)Input.mousePosition;
+        Vector3 p = toy.TransformPoint(new Vector3(0, -0.06f, 0));
+        Vector3 sp = viewCamera.WorldToScreenPoint(p);
+        float r = Mathf.Max(18f, Vector2.Distance(sp, viewCamera.WorldToScreenPoint(p + viewCamera.transform.right * 0.07f)));
+        return sp.z > 0 && Vector2.Distance(mouse, sp) < r && !SimMenu.MouseOverTitlePanel(mouse);
+    }
+
+    /// <summary>Poke the accessory: a swing in a random direction (mostly away from the camera) and the lobes knocked about.</summary>
+    public void Poke(float strength = 1f)
+    {
+        if (PickupTruck.HitchToy == null) return;
+        float a = UnityEngine.Random.Range(-0.9f, 0.9f);
+        swingRate += new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * pokeStrength * strength * UnityEngine.Random.Range(0.8f, 1.2f);
+        if (lobeVel != null)
+            for (int i = 0; i < lobeVel.Length; i++)
+                lobeVel[i] += UnityEngine.Random.insideUnitSphere * 0.08f * strength + (i % 2 == 0 ? Vector3.right : Vector3.left) * 0.06f * strength;
+        Debug.Log($"[TitleScreen] hitch accessory poked ({strength:F1})");
+    }
+
+    void Jiggle(float dt)
+    {
+        var toy = PickupTruck.HitchToy;
+        if (toy == null) return;
+        if (jiggleFor != toy)
+        {
+            jiggleFor = toy;
+            var list = new List<Transform>();
+            foreach (Transform c in toy) if (c.name == "Lobe") list.Add(c);
+            lobes = list.ToArray();
+            int n = lobes.Length;
+            lobeRest = new Vector3[n]; lobeScale = new Vector3[n]; lobeOff = new Vector3[n]; lobeVel = new Vector3[n];
+            anchorPrev = new Vector3[n]; anchorPrev2 = new Vector3[n];
+            for (int i = 0; i < n; i++)
+            {
+                lobeRest[i] = lobes[i].localPosition; lobeScale[i] = lobes[i].localScale;
+                anchorPrev[i] = anchorPrev2[i] = Anchor(toy, i);
+            }
+        }
+        int steps = Mathf.CeilToInt(dt / 0.002f);
+        float h = steps > 0 ? dt / steps : 0;
+        var g = new Vector3(0, -9.81f, 0);
+        for (int k = 0; k < steps; k++)
+        {
+            jiggleTime += h;
+            // pendulum (pendulum-exact restoring term, so a big poke swings like a big swing), driven towards a breeze angle
+            var breeze = new Vector2(0.05f * Mathf.Sin(jiggleTime * 1.7f), 0.035f * Mathf.Sin(jiggleTime * 1.1f + 1f));
+            var acc = new Vector2(-swingOmega * swingOmega * (Mathf.Sin(swingAngle.x) - breeze.x), -swingOmega * swingOmega * (Mathf.Sin(swingAngle.y) - breeze.y))
+                      - 2 * swingDamping * swingOmega * swingRate;
+            swingRate += acc * h;
+            swingAngle += swingRate * h;
+            if (swingAngle.magnitude > 1.3f) { swingAngle = swingAngle.normalized * 1.3f; swingRate *= 0.5f; }   // hits the bumper
+            toy.localRotation = Quaternion.Euler(swingAngle.x * Mathf.Rad2Deg, 0, swingAngle.y * Mathf.Rad2Deg);
+
+            // lobes: spring towards rest, pushed by the anchor's acceleration and by gravity as seen in the swinging frame
+            for (int i = 0; i < lobes.Length; i++)
+            {
+                var p = Anchor(toy, i);
+                var a = h > 0 ? (p - 2 * anchorPrev[i] + anchorPrev2[i]) / (h * h) : Vector3.zero;
+                anchorPrev2[i] = anchorPrev[i]; anchorPrev[i] = p;
+                // in the toy's frame; at rest this is zero (the rest pose already hangs under gravity)
+                var f = Quaternion.Inverse(toy.localRotation) * (g - a) - g;
+                var la = -lobeOmega * lobeOmega * lobeOff[i] - 2 * lobeDamping * lobeOmega * lobeVel[i] + f;
+                lobeVel[i] += la * h;
+                lobeOff[i] += lobeVel[i] * h;
+                if (lobeOff[i].magnitude > 0.011f) { lobeOff[i] = lobeOff[i].normalized * 0.011f; lobeVel[i] *= 0.6f; }     // the neck holds it
+            }
+        }
+        for (int i = 0; i < lobes.Length; i++)
+        {
+            lobes[i].localPosition = lobeRest[i] + lobeOff[i];
+            // squash and stretch: longer along y when pulled down/up from rest, thinner across (volume kept); a little sideways too
+            float sy = Mathf.Clamp(1 + Mathf.Abs(lobeOff[i].y) * 18f - Mathf.Abs(lobeOff[i].x + lobeOff[i].z) * 6f, 0.75f, 1.35f);
+            float sxz = 1 / Mathf.Sqrt(sy);
+            lobes[i].localScale = Vector3.Scale(lobeScale[i], new Vector3(sxz, sy, sxz));
+        }
+    }
+
+    // where lobe i hangs from (the pivot's parent space, i.e. truck space; the truck doesn't move)
+    Vector3 Anchor(Transform toy, int i) => toy.localPosition + toy.localRotation * lobeRest[i];
 
     /// <summary>Put a still copy of catalog rover <paramref name="kind"/> in the truck bed (facing out over the tailgate).</summary>
     public void ShowRover(int kind)

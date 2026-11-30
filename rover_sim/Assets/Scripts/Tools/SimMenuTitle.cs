@@ -244,6 +244,21 @@ public partial class SimMenu
             ts.Certify();
             for (int i = 0; i < 30; i++) yield return null;
             yield return Grab(dir, "title_certified");
+            // jiggle physics: let the hang-on swing die down, then poke it (as a click would) and watch the swing and the lobes
+            for (float w = Time.unscaledTime; Time.unscaledTime - w < 3f;) yield return null;
+            ts.testMouse = ts.viewCamera.WorldToScreenPoint(PickupTruck.HitchToy.TransformPoint(new Vector3(0, -0.06f, 0)));
+            bool over = ts.MouseOverToy;
+            float settled = ts.SwingDeg, maxSwing = 0, maxWobble = 0;
+            ts.Poke();
+            for (float w = Time.unscaledTime; Time.unscaledTime - w < 1.5f;)
+            {
+                maxSwing = Mathf.Max(maxSwing, ts.SwingDeg); maxWobble = Mathf.Max(maxWobble, ts.LobeWobbleMm);
+                if (Time.unscaledTime - w > 0.12f && Time.unscaledTime - w < 0.14f) yield return Grab(dir, "title_jiggle");
+                yield return null;
+            }
+            for (float w = Time.unscaledTime; Time.unscaledTime - w < 6f;) yield return null;
+            Debug.Log($"[TitleShots] jiggle: pointer on the accessory {over}, swing before poke {settled:F1} deg, peak {maxSwing:F1} deg, " +
+                      $"lobe wobble peak {maxWobble:F1} mm, 6 s later {ts.SwingDeg:F1} deg / {ts.LobeWobbleMm:F2} mm");
             ts.testMouse = null;
             Debug.Log($"[TitleShots] certify tooltip alpha after 4 s hover {alpha:F2}, certified {TitleScreen.TruckCertified}, accessory {(PickupTruck.HitchToy != null)}");
         }
