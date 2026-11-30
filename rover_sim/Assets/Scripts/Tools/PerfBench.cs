@@ -60,7 +60,7 @@ public class PerfBench : MonoBehaviour
             var dir = Path.GetDirectoryName(Path.GetFullPath(outPath));
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             csv = new StreamWriter(outPath, false);
-            csv.WriteLine("config,fps,mean_ms,p95_ms,main_ms,render_ms,gpu_ms,steps_per_frame,soil_ms");
+            csv.WriteLine("config,fps,mean_ms,p95_ms,p99_ms,max_ms,hitches_50ms,main_ms,main_max_ms,render_ms,gpu_ms,steps_per_frame,max_steps,soil_ms");
             csv.Flush();
         }
         catch (Exception e) { Debug.LogError($"[PerfBench] can't write {outPath}: {e.Message}"); Application.Quit(1); yield break; }
@@ -72,7 +72,7 @@ public class PerfBench : MonoBehaviour
 
         Debug.Log($"[PerfBench] {UnityEngine.SceneManagement.SceneManager.GetActiveScene().name}, {Screen.width}x{Screen.height}, quality '{QualitySettings.names[QualitySettings.GetQualityLevel()]}', " +
                   $"{speed:F1} m/s, {warmup:F0} s warm-up + {seconds:F0} s per config -> {outPath}");
-        Debug.Log($"[PerfBench] {"config",-16} {"fps",6} {"mean",6} {"p95",6} {"main",6} {"render",6} {"gpu",6} {"steps",5} {"soil",6}");
+        Debug.Log($"[PerfBench] {"config",-16} {"fps",6} {"mean",6} {"p95",6} {"p99",6} {"max",7} {"hitch",5} {"main",6} {"mainmx",7} {"render",6} {"gpu",6} {"steps",5} {"maxst",5} {"soil",6}");
 
         var configs = Configs();
         int run = 0;
@@ -91,20 +91,23 @@ public class PerfBench : MonoBehaviour
             yield return new WaitForSeconds(warmup);
 
             frames.Clear();
-            double mainSum = 0, renderSum = 0, gpuSum = 0; int mainN = 0, renderN = 0, gpuN = 0;
-            int steps0 = fixedSteps, nFrames = 0;
+            double mainSum = 0, renderSum = 0, gpuSum = 0, mainMax = 0; int mainN = 0, renderN = 0, gpuN = 0, maxSteps = 0, hitches = 0;
+            int steps0 = fixedSteps, nFrames = 0, lastSteps = fixedSteps;
             long soilT0 = SoilWorld.SoilTicks, soilS0 = SoilWorld.SoilSteps;
             float t0 = Time.realtimeSinceStartup;
             yield return null;
             while (Time.realtimeSinceStartup - t0 < seconds)
             {
-                frames.Add(Time.unscaledDeltaTime * 1000f);
+                float dtMs = Time.unscaledDeltaTime * 1000f;
+                frames.Add(dtMs);
+                if (dtMs > 50f) hitches++;
                 nFrames++;
+                maxSteps = Math.Max(maxSteps, fixedSteps - lastSteps); lastSteps = fixedSteps;
                 FrameTimingManager.CaptureFrameTimings();
                 if (FrameTimingManager.GetLatestTimings(1, timing) > 0)
                 {
                     var ft = timing[0];
-                    if (ft.cpuMainThreadFrameTime > 0 && ft.cpuMainThreadFrameTime < 1000) { mainSum += ft.cpuMainThreadFrameTime; mainN++; }
+                    if (ft.cpuMainThreadFrameTime > 0 && ft.cpuMainThreadFrameTime < 1000) { mainSum += ft.cpuMainThreadFrameTime; mainN++; mainMax = Math.Max(mainMax, ft.cpuMainThreadFrameTime); }
                     if (ft.cpuRenderThreadFrameTime > 0 && ft.cpuRenderThreadFrameTime < 1000) { renderSum += ft.cpuRenderThreadFrameTime; renderN++; }
                     if (ft.gpuFrameTime > 0 && ft.gpuFrameTime < 1000) { gpuSum += ft.gpuFrameTime; gpuN++; }
                 }
@@ -117,14 +120,15 @@ public class PerfBench : MonoBehaviour
 
             frames.Sort();
             int n = frames.Count;
-            float mean = n > 0 ? frames.Average() : 0, p95 = n > 0 ? frames[Mathf.Clamp(Mathf.RoundToInt(0.95f * (n - 1)), 0, n - 1)] : 0;
+            float mean = n > 0 ? frames.Average() : 0, p95 = Pct(frames, 0.95f), p99 = Pct(frames, 0.99f), max = n > 0 ? frames[n - 1] : 0;
             float fps = span > 0 ? n / span : 0, spf = nFrames > 0 ? (float)steps / nFrames : 0;
             double main = mainN > 0 ? mainSum / mainN : -1, render = renderN > 0 ? renderSum / renderN : -1, gpu = gpuN > 0 ? gpuSum / gpuN : -1;
 
             csv.WriteLine(string.Join(",", c.name, fps.ToString("F2", IC), mean.ToString("F3", IC), p95.ToString("F3", IC),
-                Csv(main), Csv(render), Csv(gpu), spf.ToString("F3", IC), Csv(soilMs)));
+                p99.ToString("F3", IC), max.ToString("F3", IC), hitches.ToString(IC), Csv(main), Csv(mainN > 0 ? mainMax : -1), Csv(render), Csv(gpu),
+                spf.ToString("F3", IC), maxSteps.ToString(IC), Csv(soilMs)));
             csv.Flush();
-            Debug.Log($"[PerfBench] {c.name,-16} {fps,6:F1} {mean,6:F2} {p95,6:F2} {Col(main)} {Col(render)} {Col(gpu)} {spf,5:F2} {Col(soilMs)}");
+            Debug.Log($"[PerfBench] {c.name,-16} {fps,6:F1} {mean,6:F2} {p95,6:F2} {p99,6:F2} {max,7:F1} {hitches,5} {Col(main)} {Col(mainN > 0 ? mainMax : -1),7} {Col(render)} {Col(gpu)} {spf,5:F2} {maxSteps,5} {Col(soilMs)}");
 
             try { restore(); }
             catch (Exception e) { Debug.LogWarning($"[PerfBench] {c.name}: restore failed: {e.Message}"); }
@@ -137,6 +141,7 @@ public class PerfBench : MonoBehaviour
         Application.Quit(0);
     }
 
+    static float Pct(List<float> sorted, float q) => sorted.Count > 0 ? sorted[Mathf.Clamp(Mathf.RoundToInt(q * (sorted.Count - 1)), 0, sorted.Count - 1)] : 0;
     static string Csv(double v) => v >= 0 ? v.ToString("F3", IC) : "";
     static string Col(double v) => v >= 0 ? v.ToString("F2", IC).PadLeft(6) : "   n/a";
 

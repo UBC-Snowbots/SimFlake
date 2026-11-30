@@ -17,8 +17,24 @@ terrain detail presets, cameras subscribed or not, arm on/off, `--no-stones`, iG
 8. Tyre rays: serial `Collider.Raycast` on the main thread (rows x nY: 8 at High, 32 at Ultra).
 9. Synth ran when muted (**done**); frame timing stats were off (**done**); max allowed timestep 0.333 s at 5 ms = up to 66 steps in one frame.
 
+## Native 2560x1440 bench (2026-11-30, URC site, chassis_2026, fullscreen, AC, platform profile performance, quality Medium)
+`--perf-bench` now also logs p99, max frame, frames > 50 ms, worst main-thread frame and most physics steps in one frame.
+| run | baseline fps (mean ms) | soil off / low / high | shadows off | frames > 50 ms | steps per frame |
+|---|---|---|---|---|---|
+| RTX 3060 (PRIME offload), no arm | 141 (7.1) | 167 / 172 / 145 | 173 | 0 (max 15 ms) | 1.4 (max 3) |
+| RTX 3060, arm mounted | 129 (7.7) | 149 / 141 / 130 | 152 | 0 (max 22 ms) | 1.55 (max 4) |
+| Radeon iGPU (no offload) | 30 (33) | 64 / 55 / 31 | 40 | 0 (max 42 ms) | 6.6 (max 9) |
+- On AC with the dGPU nothing reproduces the 2 fps: the dGPU runs at ~77 W, ~1.95 GHz, ~88 % SM uncapped (the 38 % at 1.16 GHz of the
+  first report looks power-limited). Boulder cull, camera gating and tree distance make no difference above noise at 1440p.
+- iGPU: GPU-bound; the tessellated soil terrain is half the frame (high 31 fps vs low 55), shadows the next biggest (40).
+- **Leading hypothesis for 2 fps: physics catch-up spiral.** At 30 fps the iGPU run already does 6.6 physics steps per frame
+  (~1.6 ms each incl. soil). If a step costs more than 5 ms (CPU clocked down on battery), the sim can't keep real time, frames grow,
+  each frame runs more steps, until Maximum Allowed Timestep (0.333 s = 66 steps) caps it: 66 x 5-7 ms = 0.33-0.46 s per frame = 2-3 fps,
+  sustained. Check on battery (steps per frame column near 66 confirms it). Fix: a lower `Time.maximumDeltaTime` (MAX CATCH-UP STEPS,
+  e.g. 10 steps = 0.05 s): the sim then runs slower than real time instead of freezing.
+
 ## Left to do (rough order; let measurements reorder it)
-- **FIRST: sustained drops to ~2 fps average at native 2560x1440** (user report 2026-11-29; possibly on battery / a low-power charger:
+- **FIRST: sustained drops to ~2 fps average at native 2560x1440** (AC + dGPU: not reproduced, see the bench above; battery run pending) (user report 2026-11-29; possibly on battery / a low-power charger:
   recheck on the full-power charger and note the power state, e.g. `cat /sys/class/power_supply/*/online`). The 720p bench missed it: run
   `--perf-bench` at native res, plugged in vs on battery. GPU-side suspects at 1440p: tessellated soil terrain over the whole 2x2 km (+ its
   shadow pass), shadows, ~98k shrubs. Also check worst frames: log per-frame worst cases with `--perf-log` / the F7 HUD max at native res, URC site, arm mounted. Suspects:
