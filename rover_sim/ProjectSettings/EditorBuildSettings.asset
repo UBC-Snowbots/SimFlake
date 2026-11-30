@@ -24,6 +24,9 @@ EditorBuildSettings:
     path: Assets/Scenes/SoilYard.unity
     guid: a317dc3d8c15342a6a0cf183b0120145
   - enabled: 1
+    path: Assets/Scenes/Warehouse.unity
+    guid: e43964b23c0b8e8508e18c50ce2f137b
+  - enabled: 1
     path: Assets/Scenes/ArmScene.unity
     guid: 25c72936084ab7d4d861345372e47430
   - enabled: 1

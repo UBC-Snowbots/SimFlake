@@ -1,0 +1,53 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c75f6bdc3ba5fd15a2d05d5200735b5, type: 3}
+  m_Name: Switch_OutemuBlue
+  m_EditorClassIdentifier: 
+  displayName: Outemu Blue (clicky)
+  kind: 0
+  totalTravel: 3.7
+  actuation: 1.9
+  resetPoint: 1.5
+  peakTravel: 1.45
+  jacketReset: 1.1
+  downArmed:
+  - {x: 0, y: 34}
+  - {x: 0.5, y: 40}
+  - {x: 1, y: 48}
+  - {x: 1.45, y: 57}
+  downSnapped:
+  - {x: 0, y: 31}
+  - {x: 1.45, y: 36}
+  - {x: 1.9, y: 39}
+  - {x: 3, y: 47}
+  - {x: 3.5, y: 52}
+  - {x: 3.7, y: 61}
+  friction: 3
+  frictionSpeed: 3
+  stemMass: 0.45
+  keycapMass1u: 1.9
+  stabiliserMass: 1.2
+  clickEfficiency: 0.00004
+  upClickFraction: 0.3
+  bottomOutEfficiency: 0.000006
+  topOutEfficiency: 0.000006
+  maxPusherMass: 0.03
+  springPing: 0.04
+  stabiliserRattle: 0.35
+  clickModes:
+  - {x: 4200, y: 0.6, z: 1}
+  - {x: 7400, y: 0.35, z: 0.6}
+  - {x: 2300, y: 1, z: 0.5}
+  stemModes:
+  - {x: 2700, y: 1.2, z: 1}
+  - {x: 5200, y: 0.6, z: 0.45}
+  springMode: {x: 6300, y: 22, z: 1}

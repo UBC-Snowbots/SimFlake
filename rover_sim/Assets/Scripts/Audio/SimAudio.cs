@@ -18,9 +18,9 @@ using UnityEngine;
 /// </summary>
 public static class SimAudio
 {
-    public enum Part { Motors, Gearboxes, Tyres, Slip, Impacts, Arm, Footsteps }
-    public const int PartCount = 7;
-    public static readonly string[] PartNames = { "DRIVE MOTORS", "GEARHEADS", "TYRES ON GROUND", "SLIP AND SCRUB", "IMPACTS AND RATTLE", "ARM STEPPERS", "FOOTSTEPS" };
+    public enum Part { Motors, Gearboxes, Tyres, Slip, Impacts, Arm, Footsteps, Props }
+    public const int PartCount = 8;
+    public static readonly string[] PartNames = { "DRIVE MOTORS", "GEARHEADS", "TYRES ON GROUND", "SLIP AND SCRUB", "IMPACTS AND RATTLE", "ARM STEPPERS", "FOOTSTEPS", "PROPS" };
     public static readonly string[] PartHints =
     {
         "Magnetic whine from the motor current (six-step commutation or commutator ripple), PWM whine, bearings and brushes.",
@@ -30,9 +30,10 @@ public static class SimAudio
         "Wheels landing and hitting stones, the body hitting things, suspension at its stops, loose parts rattling over bumps.",
         "Each arm stepper sings at its step rate, gearbox whine, knocks when it loses steps, a crash when a link breaks.",
         "The astronaut's boots: heel strike, crunch or hiss from the ground under them.",
+        "Things in the world: keyboard switches clicking, bottoming out and springing back (from each key's physics).",
     };
 
-    static readonly float[] volumes = { 1, 1, 1, 1, 1, 1, 1 };
+    static readonly float[] volumes = { 1, 1, 1, 1, 1, 1, 1, 1 };
     public static float Master = 1f;
     public static bool Muted;
     /// <summary>Sound pressure (Pa) that is digital full scale. 0.4 Pa = 86 dB SPL: a 70 dB rover at 1 m is about -16 dBFS.</summary>
@@ -58,12 +59,13 @@ public static class SimAudio
     static readonly Dictionary<ArticulationBody, StructureSound> structures = new Dictionary<ArticulationBody, StructureSound>();
     static readonly Dictionary<ArmController, ArmSound> arms = new Dictionary<ArmController, ArmSound>();
     static readonly Dictionary<Footprints, FootstepSound> feet = new Dictionary<Footprints, FootstepSound>();
+    static readonly Dictionary<KeyboardProp, KeyboardSound> keyboards = new Dictionary<KeyboardProp, KeyboardSound>();
     static bool hooked;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Boot()
     {
-        Offline = Arg("--audio-record") != null;
+        Offline = Arg("--audio-record") != null || Arg("--keyboard-test") != null;
         Live = !Application.isBatchMode && !HasArg("--no-audio") && AudioSettings.outputSampleRate > 0;
         if (Offline) Live = false;   // the recorder owns the synths
         SampleRate = Live ? AudioSettings.outputSampleRate : 48000;
@@ -72,6 +74,7 @@ public static class SimAudio
         DriveWheel.Stepped += OnWheel;
         ArmController.Stepped += OnArm;
         Footprints.Planted += OnFoot;
+        KeyboardKey.Events += OnKeySwitch;
         ArmBreakage.Broke += (b, l) => { var a = b.GetComponent<ArmController>(); if (a != null && arms.TryGetValue(a, out var s) && s != null) s.Broke(l); };
         var go = new GameObject("SimFlake Audio");
         UnityEngine.Object.DontDestroyOnLoad(go);
@@ -115,6 +118,18 @@ public static class SimAudio
             feet[f] = s;
         }
         s.Step(point, load, depth, heelSpeed);
+    }
+
+    static void OnKeySwitch(KeyboardKey k, KeyboardKey.SwitchEvent e, float joules)
+    {
+        var b = k.Board;
+        if (b == null) return;
+        if (!keyboards.TryGetValue(b, out var s) || s == null)
+        {
+            s = SoundEmitter.Create<KeyboardSound>(b.transform, b.transform.position, "Sound (keyboard)");
+            keyboards[b] = s;
+        }
+        s.Switch(k, e, joules);
     }
 
     public static ArticulationBody RootOf(ArticulationBody b)

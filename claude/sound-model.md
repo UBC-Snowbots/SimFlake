@@ -32,6 +32,7 @@ Code `Scripts/Audio/`, no audio assets. Not in `-batchmode` (benches unaffected)
   | IMPACTS AND RATTLE | wheel/hub thump; frame hits; suspension at its stops; loose parts rattling above 0.8 g | ½ m Δv² of the hub (> 6 g over 10 ms); J²/2m of a body collision; ½ I Δw² at a joint limit |
   | ARM STEPPERS | full-step rate and harmonics (detent), electrical frequency (a quarter of it) and 2x (phase mismatch: about half the ripple at 16 microsteps), steady (crystal step clock); each step rings the motor case (pulse train, NEMA 23 lower: the mechanical buzz), gear mesh, link collisions (J²/2m), pole slips at their (smoothed) rate = a regular grind when stalled, crash when a link breaks | `stepNoise` x ripple x torque x speed (ripple from `microsteps`); pole slip = 2 T / rotor teeth |
   | FOOTSTEPS | heel strike, crunch/hiss of the ground under the boot (`Footprints.Planted`) | ½ m v² of the heel (0.4 m/s walking, landing speed); print work x `rollingNoise` |
+  | PROPS | keyboard switches: click-jacket click, stem bottom-out / top-out through keycap cavity and case modes, spring ping, stabiliser rattle (`claude/props.md`) | leaf energy from the force curve; ½ m v² + work over the last step at the stops |
 - **Rolling vs slip loss on soil** come from the soil model's energy balance: the ground absorbs D = -(F.v + T.w) (whole force, hub velocity
   over 4 steps, axle torque); with net traction F = H - R and slip speed vs, D = H vs + R v + side scrub gives the rolling resistance R
   (`WheelSound.RollingResistanceN`; mini rover: sand and bentonite ~0.12 x load, slickrock ~0). On PhysX contacts: rolling-resistance torque x
@@ -79,6 +80,7 @@ Code `Scripts/Audio/`, no audio assets. Not in `-batchmode` (benches unaffected)
 | `Scripts/Audio/StructureSound.cs` | Per rover (root articulation): body hits, suspension at its stops, loose-part rattle. `StructureHitRelay` on non-wheel links |
 | `Scripts/Audio/ArmSound.cs` | `ArmSound` (on the ArmController: one `StepperSound` per axis, link-hit routing), `StepperSound`, `ArmHitRelay` |
 | `Scripts/Audio/FootstepSound.cs` | Per actor: heel strike, crunch / hush under the boot, from `Footprints.Planted` |
+| `Scripts/Audio/KeyboardSound.cs` | Per keyboard (part PROPS): switch clicks, bottom-out / top-out, spring ping, stabiliser rattle, from `KeyboardKey.Events` (details: `claude/props.md`) |
 | `Scripts/Tools/SimMenuAudio.cs` | Esc > AUDIO tab |
 | `Scripts/Tools/AudioRecorder.cs` | `--audio-record`, `--audio-capture`, `--audio-listen`; `ListenerCapture` |
 | `tools/audio/*.py` | Analysis scripts (section 9) |

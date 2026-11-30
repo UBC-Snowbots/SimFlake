@@ -3,7 +3,7 @@
 Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `claude/` (index: `claude/README.md`) or to a section of `CLAUDE.md`.
 
 `Scenes/TitleScreen` is build index 0 (Build Settings: the title, then UrcAutonomySite, ChassisPlayground, BadlandsTraversal,
-WaypointTask, SoilYard, ArmScene, SampleScene; `TitleScreenBuilder.Worlds`). The rover waits in the bed of a pickup at a desert
+WaypointTask, SoilYard, Warehouse, ArmScene, SampleScene; `TitleScreenBuilder.Worlds`; world builders call `ApplyBuildSettings`). The rover waits in the bed of a pickup at a desert
 staging area at sunset, tailgate down (waiting for task setup), with a pop-up canopy, table, laptop, cones, cooler.
 - `Editor/TitleScreenBuilder.cs` (`SimFlake > World Generation > Build Title Screen`, or `-executeMethod
   SimFlake.EditorTools.TitleScreenBuilder.BuildFromCommandLine`, ~10 s): scene (ground with the URC hardpack texture, desert mesa

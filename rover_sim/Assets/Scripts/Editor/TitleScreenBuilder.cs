@@ -28,6 +28,7 @@ namespace SimFlake.EditorTools
             "Assets/Scenes/TaskWorlds/BadlandsTraversal.unity",
             "Assets/Scenes/TaskWorlds/WaypointTask.unity",
             "Assets/Scenes/SoilYard.unity",
+            "Assets/Scenes/Warehouse.unity",
             "Assets/Scenes/ArmScene.unity",
             "Assets/Scenes/SampleScene.unity",
         };
@@ -101,10 +102,15 @@ namespace SimFlake.EditorTools
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.SaveAssets();
 
-            // Build Settings: title first, then the worlds that exist
+            ApplyBuildSettings();
+            Debug.Log($"[TitleScreen] built {ScenePath}; Build Settings: {string.Join(", ", EditorBuildSettings.scenes.Select(s => Path.GetFileNameWithoutExtension(s.path)))}");
+        }
+
+        /// <summary>Build Settings: the title first, then the worlds that exist (world builders call this too).</summary>
+        public static void ApplyBuildSettings()
+        {
             EditorBuildSettings.scenes = new[] { ScenePath }.Concat(Worlds.Where(File.Exists))
                 .Select(s => new EditorBuildSettingsScene(s, true)).ToArray();
-            Debug.Log($"[TitleScreen] built {ScenePath}; Build Settings: {string.Join(", ", EditorBuildSettings.scenes.Select(s => Path.GetFileNameWithoutExtension(s.path)))}");
         }
 
         // Materials for the scenery TitleScreen scatters at run time: the URC site's shrub cards, and its sandstone texture in

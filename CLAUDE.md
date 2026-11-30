@@ -85,6 +85,7 @@ Ros.Subscribe<geometry_msgs.msg.Twist>("/cmd_vel", msg => { ... });       // cal
 | `/joint_states`, `/arm/sim_feedback`, `/arm/camera/*` | JointState, Float64MultiArray, Image | `ArmController`, arm camera |
 | `/astronaut/camera/*` | Image, CameraInfo | astronaut suit camera |
 | `/chatter` / `/listener` | String | `testnode` (connection test) |
+| `/sim/keyboard/key`, `/sim/keyboard/typed`, `/sim/keyboard/clear` (sub) | String | `KeyboardRos`: sim-only ground truth for typing autonomy (Warehouse panel keyboard) |
 
 Exact contracts (wheel speed signs, clamps, ramps, feedback layout, arm commands) and rosbridge launch details: `claude/ros.md`.
 
@@ -92,11 +93,11 @@ Exact contracts (wheel speed signs, clamps, ramps, feedback layout, arm commands
 ```
 Robots/        Chassis/ (chassis_2024, mini_rover, chassis_2026 prefabs), Arm/, Descriptions/ (URDF packages), Drivetrain/ (spec assets)
 Actors/        astronaut materials; prefab Resources/Actors/Astronaut.prefab, part library Resources/Actors/CharacterParts.asset
-Prefabs/Props/ props we place in worlds (ArucoMarker_75cm)
-Scenes/        TitleScreen, TaskWorlds/ (UrcAutonomySite, BadlandsTraversal, WaypointTask), ChassisPlayground, SoilYard, ArmScene,
+Prefabs/Props/ props we place in worlds (ArucoMarker_75cm, Keyboard/: K552 prefab, switch spec, material templates)
+Scenes/        TitleScreen, TaskWorlds/ (UrcAutonomySite, BadlandsTraversal, WaypointTask), ChassisPlayground, SoilYard, Warehouse, ArmScene,
                SampleScene, Tests/DriveTest
 Worlds/        per-world data (Generated/ = builder output, wiped on rebuild; UrcSite/Source = processed real data, keep), Skies/
-Scripts/       Actors/, Audio/, Ros/, Robot/ (motors, arm, breakage, Drivetrain/, Damage/), Soil/, Sensors/, Environment/,
+Scripts/       Actors/, Audio/, Props/ (keyboard, ArUco tag, IPressable), Ros/, Robot/ (motors, arm, breakage, Drivetrain/, Damage/), Soil/, Sensors/, Environment/,
                Tools/ (menu, cameras, test runners), Saves/, Editor/ (builders, SimFlakeTools)
 Materials/, Shaders/, Resources/   ours
 ThirdParty/    Asset Store / downloaded packs, unchanged
@@ -114,6 +115,8 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
   BadlandsTraversal: `claude/worlds.md`. `TaskWorlds/UrcAutonomySite` is the real URC site built from USGS lidar + aerial
   photos, with soils and physically modelled stones: `claude/urc-site.md`. URC rules and what the sim models: `claude/urc-rules.md`
   (read before anything task-related). Course objects to recreate (lander, delivery objects, ...): `claude/urc-interactables.md`.
+- **Props** (interactable course objects, built in code; LMB presses keys) and the **Warehouse** world that holds them: `claude/props.md`.
+  Done: the K552 keyboard (physical keys, Outemu Blue clicks), the keyboard panel with ArUco tags.
 - **Title screen** (build index 0: pick world, rover, configuration, time of day): `claude/title-screen.md`.
 - **Esc menu, cameras, rover swap, ADVANCED tuning page, local saves**: `claude/sim-menu.md`. Arrow keys drive, V = follow camera,
   Tab = astronaut, F7 perf HUD, F8 wheel HUD, F9 soil quality.
@@ -153,7 +156,7 @@ tools/arm_test.sh                            # arm tests
 - `TODO.md`: the team's wish list. Check it before starting new features.
 - `gotchas.md`: non-obvious traps (rosbridge JSON escaping, GPU readback row order, `Shader.Find` in players, URDF importer path bug,
   `pkill -f` killing itself, terrain shader sampler limit, ...). Skim it when something behaves strangely.
-- `robots.md`, `worlds.md`, `urc-site.md`, `urc-rules.md`, `urc-interactables.md`, `title-screen.md`, `sim-menu.md`, `drive-physics.md`, `soil.md`, `arm.md`,
+- `robots.md`, `worlds.md`, `urc-site.md`, `urc-rules.md`, `urc-interactables.md`, `props.md`, `title-screen.md`, `sim-menu.md`, `drive-physics.md`, `soil.md`, `arm.md`,
   `chassis-breakage.md`, `actors.md`, `ros.md`, `testing.md`, `sound-model.md`, `perf-plan.md`, `players.md`, `rosbridge-camera-starvation.md`: see above.
 - `claude/cake/`: never open, list or search it unless the user explicitly asks for `cake/` (not when exploring or looking for context).
 

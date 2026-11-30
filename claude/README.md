@@ -11,6 +11,7 @@ fixed, and what is still open). `CLAUDE.md` keeps a short overview and a pointer
 | [TODO.md](TODO.md) | Wanted next, with what exists to build on: character creation scene (with saving), sound (tyres, motors, footsteps), astronaut lie-down pose, more task worlds |
 | [urc-rules.md](urc-rules.md) | URC 2027 rules: where the PDF is, summary of all missions, the astronaut sub-mission (Follow/Stay/Fetch/Come/Give, the four command methods and their points), what UrcAutonomySite models, notes for a playable astronaut |
 | [urc-interactables.md](urc-interactables.md) | To-do list of every URC 2027 course object the rover interacts with (lander, delivery objects, AR posts, hammer, ...), per mission: what the rules, figures and Q&A say, how much detail, what the sim has |
+| [props.md](props.md) | Interactable props: the Redragon K552 keyboard (switch physics, Outemu Blue force curve, sound, legends, LMB press, `--keyboard-test`), ArUco tags, the Warehouse world |
 | [perf-plan.md](perf-plan.md) | Performance: the URC site is main-thread bound; findings (shrubs/boulders without LOD, non-instanced soil terrain, cameras, arm hulls), what is done, what is left |
 | [ros.md](ros.md) | The ROS link in full: rosbridge launch and environment, why rosbridge, bandwidth, every topic's exact contract |
 | [robots.md](robots.md) | Scenes list, rover prefabs (chassis_2024, mini_rover and chassis_2026 builders: zero pose, rocker differential, looks, hulls, estimates), adding a robot, importing URDFs |

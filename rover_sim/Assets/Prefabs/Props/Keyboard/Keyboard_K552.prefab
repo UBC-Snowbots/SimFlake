@@ -1,0 +1,63 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &7519877187743009160
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2794338439996137014}
+  - component: {fileID: 2711031003825842535}
+  m_Layer: 0
+  m_Name: Keyboard_K552
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2794338439996137014
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7519877187743009160}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &2711031003825842535
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7519877187743009160}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d0c7d82855b260e839d8b9f84d3a9c90, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  model: Redragon K552 KUMARA
+  switchSpec: {fileID: 11400000, guid: bf82f9542733606b4a4c523ed175ee0f, type: 2}
+  totalMass: 0.88
+  mounted: 0
+  width: 354
+  depth: 123
+  plateFront: 12
+  plateBack: 19
+  skirtAbovePlate: 6.3
+  backlight: 1
+  backlightColor: {r: 1, g: 0.05, b: 0.03, a: 1}
+  backlightIntensity: 2.2
+  cableLength: 0.18
+  keycapMaterial: {fileID: 2100000, guid: 5d59a3ff280af64dbaff9e306bb313bf, type: 2}
+  plateMaterial: {fileID: 2100000, guid: 6e0d15c007b8437768f1b7fc016e34f4, type: 2}
+  caseMaterial: {fileID: 2100000, guid: d82cb818ae0d6b265900c2499ac7fea8, type: 2}
+  switchMaterial: {fileID: 2100000, guid: a3d82a298fc40f2c8a0279537774ad28, type: 2}

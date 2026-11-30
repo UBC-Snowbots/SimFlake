@@ -885,6 +885,11 @@ public partial class SimMenu : MonoBehaviour
                 new Hotkey { keys = "SHIFT", action = "Twice as fast", available = rovers.Count > 0 && keyboardDrive },
             }),
             ("ASTRONAUT", ActorHotkeys()),
+            ("PROPS", new List<Hotkey>
+            {
+                new Hotkey { keys = "LMB", action = "Press the key under the mouse (hold = hold it down)", available = KeyboardKey.Count > 0 },
+                new Hotkey { keys = "LMB (ASTRONAUT)", action = "Press what you look at, hands empty, within 1.2 m", available = KeyboardKey.Count > 0 },
+            }),
             ("ORBIT CAMERA (SAMPLESCENE)", new List<Hotkey>
             {
                 new Hotkey { keys = "ARROWS", action = "Orbit (when arrow-key driving is off)", available = orbitOn && !keyboardDrive },
