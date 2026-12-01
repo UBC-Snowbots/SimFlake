@@ -16,6 +16,9 @@ public class ItemPickup : MonoBehaviour
     public float reach = 2.2f;
     /// <summary>Adds the item under the actor's Items object and returns it.</summary>
     public Func<Transform, ActorItem> make;
+    /// <summary>If set, called after the item was given instead of destroying this object (a real thing that is carried,
+    /// e.g. the rock pick hammer: the item holds the object itself).</summary>
+    public Action<AstronautController> taken;
 
     void OnEnable() { All.Add(this); }
     void OnDisable() { All.Remove(this); }
@@ -48,7 +51,7 @@ public class ItemPickup : MonoBehaviour
         Debug.Log($"[ItemPickup] {a.displayName} picked up {label}");
         SimMenu.Notify($"PICKED UP {label}");
         make = null;
-        Destroy(gameObject);
+        if (taken != null) taken(a); else Destroy(gameObject);
         return it;
     }
 

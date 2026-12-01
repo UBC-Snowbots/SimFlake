@@ -229,7 +229,7 @@ Positions are the constants at the top.
   - **The arm has never picked it up.** `arm.md` measured the fingers closing to ~57 mm (EE at +122°). The shank is 17-19 mm wide and
     the head 23 mm, so if that's the gripper's limit it can't pinch the hammer. The URDF's finger joints have 93.5 mm of travel each:
     check how far they really close (`tools/arm_test.sh`) before designing the Fetch grasp. Otherwise scoop or hook it.
-  - The astronaut can't pick it up (no `ItemPickup` / hotbar item for it).
+  - The astronaut can pick it up with E (`Actors/HammerItem.cs`; what it does and its test, `--hammer-item-shots`, are in the code).
   - The URC site hammer only sits on PhysX terrain: it doesn't sink into the soil model or leave a print.
   - The sound is uncalibrated (see above).
   - The grip colour isn't confirmed.

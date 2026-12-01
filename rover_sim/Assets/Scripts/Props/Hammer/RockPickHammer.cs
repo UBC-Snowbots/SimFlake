@@ -93,7 +93,7 @@ public class RockPickHammer : MonoBehaviour
     public Mode[] modes = DefaultModes;
 
     /// <summary>One impact, for the sound: which part hit, on what, the kinetic energy it took out (J) and the speed it hit at.</summary>
-    public struct Impact { public Part part; public bool hard; public float joules, speed; public Vector3 point; }
+    public struct Impact { public Part part; public bool hard; public float joules, speed; public Vector3 point; public Collider other; }
     public static event Action<RockPickHammer, Impact> Impacts;
     /// <summary>Every physics step after the contacts were read (sliding power for the sound).</summary>
     public static event Action<RockPickHammer> Stepped;
@@ -161,6 +161,35 @@ public class RockPickHammer : MonoBehaviour
     static PropGeometry.MassProps unitSteel, unitGrip, unitTang;   // at density 1
 
     void Awake() => Build();
+
+    // the astronaut can pick it up with E (HammerItem, an easter egg)
+    void Start() => HammerItem.MakePickable(this);
+
+    /// <summary>Carried in a hand (<see cref="HammerItem"/>): kinematic, colliders off, posed by the item every frame.</summary>
+    public bool Held { get; private set; }
+
+    public void SetHeld(bool held)
+    {
+        if (Body == null) return;
+        Held = held;
+        foreach (var c in parts.Keys) if (c != null) c.enabled = !held;
+        Body.isKinematic = held;
+        Body.interpolation = held ? RigidbodyInterpolation.None : RigidbodyInterpolation.Interpolate;   // the item sets the transform
+        lastImpulse.Clear();
+        liftTimer = 0;
+        if (!held) Body.WakeUp();
+    }
+
+    /// <summary>An impact found by someone else (the held hammer's swing sweeps for hits itself): same sound path.</summary>
+    public void RaiseImpact(Impact e) => Impacts?.Invoke(this, e);
+
+    /// <summary><see cref="EffectiveMass"/> from the transform's pose (right while held: the body's pose lags a step).</summary>
+    public float EffectiveMassAt(Vector3 p, Vector3 n)
+    {
+        Vector3 r = p - transform.TransformPoint(ComputedCentreOfMass), rn = Vector3.Cross(r, n);
+        Vector3 l = Quaternion.Inverse(transform.rotation * Body.inertiaTensorRotation) * rn, I = Body.inertiaTensor;
+        return 1f / (1f / Body.mass + l.x * l.x / I.x + l.y * l.y / I.y + l.z * l.z / I.z);
+    }
 
     public void Build()
     {
@@ -423,7 +452,7 @@ public class RockPickHammer : MonoBehaviour
         // never more than the hammer had: landing on the head while the grip already pivots on the ground, the head is heavier
         // than the free body's effective mass says
         float joules = Mathf.Min(0.5f * m * v * v * (1 - e * e), keBefore);
-        Impacts?.Invoke(this, new Impact { part = part, hard = IsHard(c.collider), joules = joules, speed = v, point = p });
+        Impacts?.Invoke(this, new Impact { part = part, hard = IsHard(c.collider), joules = joules, speed = v, point = p, other = c.collider });
     }
 
     void OnCollisionStay(Collision c)

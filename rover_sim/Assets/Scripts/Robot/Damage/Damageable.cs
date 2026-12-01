@@ -39,6 +39,9 @@ public class Damageable : MonoBehaviour
     public Action<float> Damaged;
 
     public static readonly List<Damageable> All = new List<Damageable>();
+    /// <summary>How a part that comes off came off, for the log and the toast: "shot off" (the shotgun); the rock pick hammer
+    /// sets "knocked off" around its blows.</summary>
+    public static string Cause = "shot off";
     /// <summary>Any part destroyed: (part).</summary>
     public static event Action<Damageable> PartDestroyed;
 
@@ -96,7 +99,7 @@ public class Damageable : MonoBehaviour
         if (kind == Kind.Structure)
         {
             // it comes off (Broken -> ChassisBreakage): the burst where it gave way, no smoke or fire after
-            Debug.Log($"[Damage] {Owner?.name ?? transform.root.name}: {label} shot off");
+            Debug.Log($"[Damage] {Owner?.name ?? transform.root.name}: {label} {Cause}");
             Broken?.Invoke();
             PartDestroyed?.Invoke(this);
             return;

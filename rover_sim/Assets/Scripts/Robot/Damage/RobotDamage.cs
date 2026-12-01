@@ -88,7 +88,7 @@ public class RobotDamage : MonoBehaviour
                 var p = Add(j.body.gameObject, Damageable.Kind.Structure, j.label, ChassisBreakage.Strengths(j.part).health, default);
                 p.onlyBody = j.body;
                 p.Damaged = h => joint.integrity = Mathf.Lerp(0.25f, 1f, p.Fraction);
-                p.Broken = () => { joint.integrity = 0; cb.Break(joint, "shot off"); };
+                p.Broken = () => { joint.integrity = 0; cb.Break(joint, Damageable.Cause); };
             }
         Apply();
     }
