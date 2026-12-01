@@ -106,13 +106,21 @@ namespace SimFlake.EditorTools
         }
 
         // ---- keyboard panel (the rules' figure) ------------------------------------------------------------------------------
-        static void KeyboardPanel(Transform root, GameObject kbPrefab, GameObject displayPrefab, Material black)
+        /// <summary>The 12 mm black panel: width, thickness, how far it reaches below and above the keyboard's centre.</summary>
+        public const float PanelWidth = 0.46f, PanelThickness = 0.012f, PanelBelow = 0.115f, PanelAbove = 0.205f;
+
+        /// <summary>The keyboard panel alone (keyboard + 2 cm tags + e-paper display, /sim/keyboard/*), e.g. on a stand in a task world.
+        /// Same local frame as on the lander: the panel's back at z = 0, facing -z, the keyboard centred at KeyboardCentreY.</summary>
+        public static KeyboardProp KeyboardPanel(Transform parent, Material black) =>
+            KeyboardPanel(parent, PropsSetup.EnsureKeyboard(), PropsSetup.EnsureEPaper(), black);
+
+        static KeyboardProp KeyboardPanel(Transform root, GameObject kbPrefab, GameObject displayPrefab, Material black)
         {
             var g = new GameObject("Keyboard panel (rules 1.d.ii figure)").transform;
             g.SetParent(root, false);
             // a 12 mm black panel on the sheet; the keyboard centred at KeyboardCentreY, the display above (our guess: the rules
             // give neither the mounting nor the display's position)
-            const float pw = 0.46f, pt = 0.012f, below = 0.115f, above = 0.205f;
+            const float pw = PanelWidth, pt = PanelThickness, below = PanelBelow, above = PanelAbove;
             Box(g, "panel (black)", new Vector3(0, KeyboardCentreY + (above - below) * 0.5f, -pt * 0.5f), new Vector3(pw, above + below, pt), black);
             Vector3 face = new Vector3(0, KeyboardCentreY, -pt);
             var kb = (GameObject)PrefabUtility.InstantiatePrefab(kbPrefab, g);
@@ -138,6 +146,7 @@ namespace SimFlake.EditorTools
             d.transform.localRotation = Quaternion.Euler(-90, 0, 0);   // faces -z, image top up
             ep.keyboard = kp;
             PrefabUtility.RecordPrefabInstancePropertyModifications(ep);
+            return kp;
         }
 
         static void Tag(Transform p, int id, float size, Vector3 at)

@@ -52,6 +52,9 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
   kept its own pose, and knobs started at mid-range.
 - An implicit spring (`PropJoints.ImplicitSpring`) needs the other forces acting this step (`fExt`). Without them a spring holding a
   static load reads 1 + k dt²/m too soft (~3x on an 8 g button cap).
+- PhysX precision far from the origin: at ~850 m (the URC site's task area) positions resolve ~0.06 mm, so mm-scale mechanisms
+  (keyboard switches) misbehave under slow pushes (a key jumps 2 mm after "sticking"). Keep fine-mechanism props near the origin
+  (`claude/props.md`, "In the URC site").
 - TextMesh labels must not use `font.material`: its GUI/Text Shader doesn't depth-test, so labels drew through walls and props in
   camera images. Builders use `WorldText.Material(font)` (Resources/WorldText.mat, shader SimFlake/WorldText). Scenes built
   before that are fixed when they load (`WorldText.FixLabels`, logs `[WorldText] n labels moved`).

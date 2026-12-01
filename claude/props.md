@@ -422,6 +422,16 @@ Positions are the constants at the top.
 - **Lander:** placeholder throughout. No drawer, hatch, hose inlet, cache or sample tube yet. The controls make no sound and don't
   light up.
 
+## In the URC site (staged, 2026-12-01)
+
+The keyboard panel (`LanderBuilder.KeyboardPanel`, public: the same panel as on the lander), a hammer copy and an AR post stand 7 m in
+front of the C2 (`claude/urc-rules.md` table). **Float precision there:** the site is ~850 m from the world origin, where a float
+resolves ~0.06 mm. A slow push on a key can't creep through the switch: at 0.8-30 mm/s the step's motion is rounded away, the key's
+velocity builds up, and it jumps 2 mm at once. `--keyboard-test --world UrcAutonomySite` types "Hello URCx" fine and the display passes,
+but the quasi-static J sweep clicks at 36.9 gf instead of 57 (FAIL; the Warehouse, near the origin, still gives 57.4). Hammer and
+locks are coarse enough. For the real Equipment Servicing task (precise gripper presses), put the lander near the origin or
+shift the world origin (floating origin) first.
+
 ## Questions for the team (Discord)
 
 Answers change specs or placement, not code:

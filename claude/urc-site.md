@@ -141,7 +141,10 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
 - **Made up:** the task layout (URC publishes targets at the competition), following the rules (which rule each item is for:
   `claude/urc-rules.md`): C2 + start gate on the real URC staging area (vehicle tracks in the photo), mission start on flat
   ground, static astronaut figure, rock pick hammer (the KEILEOHO prop, `claude/props.md`), drone pad, T1 on a clay ridge 420 m away (+16 m; 26-30 deg from most sides, 22 deg straight in from the
-  south-west, 17 deg by the easiest winding route), T2 behind it without radio line of sight to the C2 mast. Also rocks
+  south-west, 17 deg by the easiest winding route), T2 behind it without radio line of sight to the C2 mast. Equipment
+  servicing props staged next to the C2 (keyboard panel on a stand, a second hammer, AR post id 3; `claude/urc-rules.md`
+  table; in-place update `UrcSiteBuilder.UpdateServicingFromCommandLine`, which also turns the C2 sign round on older scenes:
+  it read mirrored from the front before 2026-12-01). Also rocks
   under ~1 m (see above). Change the constants at the top of the builder and rebuild.
   Points are in `Worlds/UrcSite/waypoints.csv` (sim GNSS and true coordinates).
 - **Rovers:** `chassis_24` (active) and a mini_rover (inactive: same topics) start behind the gate. Their `LocationStuff`

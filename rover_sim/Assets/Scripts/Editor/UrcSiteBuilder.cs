@@ -701,12 +701,19 @@ namespace SimFlake.EditorTools
 
         // ------------------------------------------------------------------ props
 
-        static Material M(string name, Color c, float smooth = 0.15f)
+        static Material M(string name, Color c, float smooth = 0.15f, float metallic = 0)
         {
             if (mats.TryGetValue(name, out var m)) return m;
-            m = new Material(Shader.Find("Standard")) { name = name, color = c };
-            m.SetFloat("_Glossiness", smooth);
-            AssetDatabase.CreateAsset(m, $"{Gen}/Materials/{name}.mat");
+            string path = $"{Gen}/Materials/{name}.mat";
+            // an in-place update reuses the build's material (CreateAsset would replace it with a new GUID and break the scene)
+            m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null)
+            {
+                m = new Material(Shader.Find("Standard")) { name = name, color = c };
+                m.SetFloat("_Glossiness", smooth);
+                m.SetFloat("_Metallic", metallic);
+                AssetDatabase.CreateAsset(m, path);
+            }
             return mats[name] = m;
         }
 
@@ -772,6 +779,8 @@ namespace SimFlake.EditorTools
             Prim(PrimitiveType.Cylinder, c2, "antenna mast", new Vector3(2.3f, MastHeight / 2, -0.5f), new Vector3(0.05f, MastHeight / 2, 0.05f), steel);
             Prim(PrimitiveType.Cube, c2, "sector antenna", new Vector3(2.3f, MastHeight - 0.2f, -0.42f), new Vector3(0.14f, 0.5f, 0.06f), white, default, false);
             Label(c2, "C2", new Vector3(0, 2.75f, 1.66f), 0.07f, Color.white);
+            c2.Find("Label: C2").localRotation = C2LabelRotation;
+            BuildServicingProps(site, c2.position, yaw);
 
             // start gate: two cones' worth of posts 2 m apart, the rover leaves through it
             Vector2 gdir = (MissionStart - Gate).normalized;
@@ -854,6 +863,137 @@ namespace SimFlake.EditorTools
             Debug.Log($"[UrcSite] hammer replaced ({old.Length} old) at ({at.x}, {groundY:F3}, {at.y})");
         }
 
+        // ------------------------------------------------------------------ equipment servicing props (staged, not the task yet)
+
+        // a TextMesh reads from its -z side: turned round, the sign reads from in front of the canopy (it used to be mirrored there)
+        static readonly Quaternion C2LabelRotation = Quaternion.Euler(0, 180, 0);
+
+        public const string ServicingName = "Equipment servicing props (keyboard panel, hammer, AR post)";
+        // Where the group stands in the C2's frame (x = right, z = out of the canopy toward the mission start), metres: front-left
+        // of the canopy, inside the C2's clear 9 m (no shrubs or rocks), off the gate lane and away from the drone pad.
+        static readonly Vector2 ServicingInC2 = new Vector2(-2.5f, 6.5f);
+        const int ServicingPostId = 3;     // T1 and T2 use 1 and 2
+
+        /// <summary>
+        /// The props built so far for the Equipment Servicing mission (1.d) and the Fetch task, staged together next to the C2 (for
+        /// pictures, and a start on the real task): the keyboard panel (LanderBuilder.KeyboardPanel: K552, 2 cm tags 1-4, e-paper launch-key
+        /// display, /sim/keyboard/*) on a stand in place of the lander (the lander is still a placeholder), a rock pick hammer lying in
+        /// front of it (a copy without ROS: the fetch hammer keeps /sim/hammer/*), and an AR post. The panel faces away from the C2,
+        /// so the C2 is behind it seen from the front.
+        /// </summary>
+        static void BuildServicingProps(Transform parent, Vector3 c2Pos, float c2Yaw)
+        {
+            Vector3 at3 = c2Pos + Quaternion.Euler(0, c2Yaw, 0) * new Vector3(ServicingInC2.x, 0, ServicingInC2.y);
+            Vector2 at = new Vector2(at3.x, at3.z), f = (at - new Vector2(c2Pos.x, c2Pos.z)).normalized;
+            float yaw = Mathf.Atan2(-f.x, -f.y) * Mathf.Rad2Deg;      // local -z (the panel's front) = f, away from the C2
+            var rot = Quaternion.Euler(0, yaw, 0);
+            Vector2 W(float x, float z) { var v = at3 + rot * new Vector3(x, 0, z); return new Vector2(v.x, v.z); }
+
+            var g = new GameObject(ServicingName).transform;
+            g.SetParent(parent, false);
+            g.SetPositionAndRotation(OnGround(at), rot);
+
+            // the stand: a steel base plate (sunk into the ground so the uneven surface doesn't show a gap) and two 40 mm
+            // aluminium extrusions holding the panel at the lander's height (keyboard centre 0.8 m)
+            const float baseW = 0.7f, baseD = 0.45f, baseZ = 0.05f;
+            float top = Enumerable.Range(0, 9).Max(k => Ground(W((k % 3 - 1) * baseW / 2, baseZ + (k / 3 - 1) * baseD / 2)));
+            var stand = Group(g, "Keyboard panel stand (stands in for the lander)", new Vector3(at3.x, top, at3.z), yaw);
+            var steel = M("StandSteel", new Color(0.2f, 0.22f, 0.24f), 0.4f, 0.5f);
+            var alu = M("StandAluminium", new Color(0.72f, 0.74f, 0.76f), 0.45f, 0.7f);
+            float panelTop = LanderBuilder.KeyboardCentreY + LanderBuilder.PanelAbove;
+            Prim(PrimitiveType.Cube, stand, "base plate", new Vector3(0, -0.04f, baseZ), new Vector3(baseW, 0.12f, baseD), steel);
+            foreach (float x in new[] { -0.27f, 0.27f })
+            {
+                Prim(PrimitiveType.Cube, stand, "upright (40 mm extrusion)", new Vector3(x, (panelTop + 0.01f) / 2, 0.03f), new Vector3(0.04f, panelTop + 0.01f, 0.04f), alu);
+                foreach (float y in new[] { LanderBuilder.KeyboardCentreY - 0.05f, LanderBuilder.KeyboardCentreY + 0.14f })
+                    Prim(PrimitiveType.Cube, stand, "bracket", new Vector3(x * 0.93f, y, 0.015f), new Vector3(0.05f, 0.05f, 0.03f), alu, default, false);
+            }
+            LanderBuilder.KeyboardPanel(stand, M("Panel_Black", new Color(0.03f, 0.03f, 0.03f), 0.35f, 0.1f));
+
+            // the rock pick hammer, lying on the ground in front of the panel, a little to the right
+            var hp = W(0.45f, -0.9f);
+            var h = (GameObject)PrefabUtility.InstantiatePrefab(PropsSetup.EnsureHammer(), g);
+            h.name = "Rock pick hammer (staged copy, no ROS: the fetch hammer has /sim/hammer/*)";
+            h.transform.SetPositionAndRotation(new Vector3(hp.x, Ground(hp) + RockPickHammer.LyingHeight + 0.01f, hp.y), RockPickHammer.Lying(yaw + 65f));
+
+            // an AR post (the target kind, 1.e.xv) to the left of the panel, one face toward the panel's front
+            var markerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(ArucoPrefabPath);
+            if (markerPrefab == null) Debug.LogWarning($"[UrcSite] {ArucoPrefabPath} not found, no AR post by the keyboard panel");
+            else PlaceArPost(markerPrefab, g, ServicingPostId, OnGround(W(-1.3f, -0.3f)), yaw + ArPostFaceYaw).name = $"AR post (ArUco {ServicingPostId})";
+        }
+        const float ArPostFaceYaw = 0f;
+
+        /// <summary>(Re)builds the servicing props in the saved scene without rebuilding the world, next to the C2 as built.</summary>
+        [MenuItem("SimFlake/World Generation/Update URC Site Servicing Props (in place)", priority = 104)]
+        public static void UpdateServicingMenu()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            UpdateServicing();
+        }
+
+        /// <summary>Headless: -executeMethod SimFlake.EditorTools.UrcSiteBuilder.UpdateServicingFromCommandLine [-screenshots dir]</summary>
+        public static void UpdateServicingFromCommandLine()
+        {
+            try
+            {
+                UpdateServicing();
+                string shots = Arg("-screenshots");
+                if (!string.IsNullOrEmpty(shots)) ServicingShots(shots);
+                EditorApplication.Exit(0);
+            }
+            catch (System.Exception e) { Debug.LogException(e); EditorApplication.Exit(1); }
+        }
+
+        static void UpdateServicing()
+        {
+            var scene = EditorSceneManager.OpenScene(ScenePath);
+            var rootGo = scene.GetRootGameObjects().FirstOrDefault(g => g.name == RootName);
+            if (rootGo == null) throw new System.Exception($"{ScenePath} has no '{RootName}': build the site first");
+            var c2 = rootGo.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "C2 station");
+            if (c2 == null) throw new System.Exception("no 'C2 station' in the scene: rebuild the site");
+            var old = rootGo.GetComponentsInChildren<Transform>(true).Where(t => t.name == ServicingName).ToArray();
+            foreach (var t in old) Object.DestroyImmediate(t.gameObject);
+            var label = c2.Find("Label: C2");
+            if (label != null) label.localRotation = C2LabelRotation;   // scenes built before the fix had it mirrored from the front
+            mats.Clear();
+            LoadData();
+            BuildServicingProps(c2.parent, c2.position, c2.eulerAngles.y);
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            Debug.Log($"[UrcSite] servicing props rebuilt ({old.Length} old) next to the C2 at {c2.position}");
+        }
+
+        /// <summary>Editor pictures of the servicing props (the keyboard and display build themselves in Play, so they're missing here).</summary>
+        static void ServicingShots(string dir)
+        {
+            var g = Object.FindObjectsOfType<Transform>(true).First(t => t.name == ServicingName);
+            var c2 = Object.FindObjectsOfType<Transform>(true).First(t => t.name == "C2 station");
+            Directory.CreateDirectory(dir);
+            var cam = new GameObject("shotcam").AddComponent<Camera>();
+            cam.nearClipPlane = 0.05f; cam.farClipPlane = 14000; cam.fieldOfView = 50;
+            Vector3 front = -g.forward, side = g.right;
+            foreach (var (name, pos, look) in new[]
+            {
+                ("servicing_front", g.position + front * 3.2f + side * 0.6f + Vector3.up * 1.2f, g.position + Vector3.up * 0.6f),
+                ("servicing_wide", g.position + front * 7f + side * 2f + Vector3.up * 1.8f, Vector3.Lerp(g.position, c2.position, 0.5f) + Vector3.up * 1f),
+                ("servicing_top", g.position + Vector3.up * 14f + front * 0.01f, g.position),
+            })
+            {
+                cam.transform.position = pos; cam.transform.LookAt(look);
+                var rt = new RenderTexture(1600, 900, 24) { antiAliasing = 4 };
+                cam.targetTexture = rt; cam.Render();
+                RenderTexture.active = rt;
+                var tex = new Texture2D(1600, 900, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); tex.Apply();
+                File.WriteAllBytes(Path.Combine(dir, name + ".jpg"), tex.EncodeToJPG(88));
+                RenderTexture.active = null; cam.targetTexture = null;
+                Object.DestroyImmediate(rt); Object.DestroyImmediate(tex);
+            }
+            Object.DestroyImmediate(cam.gameObject);
+            Debug.Log($"[UrcSite] servicing props at {g.position}, panel facing {front}; pictures in {dir}");
+        }
+
         static void BuildTargets()
         {
             var group = new GameObject("Targets (AR posts)").transform; group.SetParent(root, false);
@@ -866,16 +1006,25 @@ namespace SimFlake.EditorTools
                 go.transform.position = OnGround(w.p);
                 if (markerPrefab == null) continue;
                 // the team's post prefab: three 20 cm faces (4x4_50), the texture is set from 'id' when Play starts
-                var marker = (GameObject)PrefabUtility.InstantiatePrefab(markerPrefab, go.transform);
-                marker.GetComponent<TripleAruco>().id = w.aruco;
-                PrefabUtility.RecordPrefabInstancePropertyModifications(marker.GetComponent<TripleAruco>());
-                var post = marker.GetComponentsInChildren<Renderer>().FirstOrDefault(r => r.name == "Post");
-                if (post != null)
-                {
-                    var b = post.bounds;
-                    marker.transform.position += go.transform.position - new Vector3(b.center.x, b.min.y, b.center.z);
-                }
+                PlaceArPost(markerPrefab, go.transform, w.aruco, go.transform.position, 0);
             }
+        }
+
+        /// <summary>The team's AR post prefab (three 20 cm faces, 4x4_50; the texture is set from 'id' when Play starts) with the
+        /// bottom of its post at <paramref name="foot"/>, turned by <paramref name="yaw"/> degrees.</summary>
+        static GameObject PlaceArPost(GameObject markerPrefab, Transform parent, int id, Vector3 foot, float yaw)
+        {
+            var marker = (GameObject)PrefabUtility.InstantiatePrefab(markerPrefab, parent);
+            marker.transform.rotation = Quaternion.Euler(0, yaw, 0) * marker.transform.rotation;
+            marker.GetComponent<TripleAruco>().id = id;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(marker.GetComponent<TripleAruco>());
+            var post = marker.GetComponentsInChildren<Renderer>().FirstOrDefault(r => r.name == "Post");
+            if (post != null)
+            {
+                var b = post.bounds;
+                marker.transform.position += foot - new Vector3(b.center.x, b.min.y, b.center.z);
+            }
+            return marker;
         }
 
         // ------------------------------------------------------------------ rovers, camera
