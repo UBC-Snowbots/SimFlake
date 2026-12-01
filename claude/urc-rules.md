@@ -92,14 +92,17 @@ Built by `rover_sim/Assets/Scripts/Editor/UrcSiteBuilder.cs`, `BuildSite()`; pos
 `FollowTo`, `Hammer`, `C2`, `Gate`, `DronePad`, `MissionStart`). Each point is snapped to the flattest ground within 10 m and kept
 clear of stones and shrubs (`keepClear`, 4 m). Coordinates are listed in `rover_sim/Assets/Worlds/UrcSite/waypoints.csv`.
 
-| Item | Where (world x, z) | Rule | What it is |
+Positions are site coordinates (metres from the centre of the square mile); the scene is shifted, Unity = site - (-600, 590)
+(`claude/urc-site.md`).
+
+| Item | Where (site x, z) | Rule | What it is |
 |---|---|---|---|
 | Astronaut | (-537, 545) | 1.e.iv-v | **Playable** (since 2026-11-27; a person in a hi-vis vest with a fishbowl helmet and a cardboard box backpack, any Quaternius modular outfit via `CharacterLook`): `Resources/Actors/Astronaut.prefab`, root object `Astronaut` outside `Generated World` (placed by `AstronautSetup` from waypoints.csv, facing the mission start). Tab takes control. Suit camera on `/astronaut/camera/image_raw`, hotbar with the command device and an ArUco sign, boot prints in soft soil. Lidar sees its CharacterController capsule. See `claude/actors.md`. |
 | "Follow me" destination | (-500, 505), about 54 m from the astronaut | 1.e.vi | Orange flag. The csv notes that the figure doesn't walk there. |
 | Rock pick hammer | (-514, 554) | 1.e.viii | The `RockPick_KEILEOHO` prop (since 2026-11-30): the linked KEILEOHO 32 oz rock pick, 300 mm, 0.885 kg from its shape, lying on its side, with `/sim/hammer/pose` and `/sim/hammer/lifted` (Fetch's "lifted off the ground"). See `claude/props.md`. Swap it in place after changing the prefab: `UrcSiteBuilder.UpdateHammerFromCommandLine` (no world rebuild). |
 | C2 station + 3 m mast | (-608, 588) | 2.c.iv, 1.e.xvi | Canopy, tables, laptops. The mast is what the T2 line-of-sight check uses. |
 | Start gate, drone pad, mission start | see csv | 1.e.xii, xiv | Posts, pad, blue flag |
-| Equipment servicing props (staged) | (-601.7, 590.9), 7 m in front-left of the C2 | 1.d.ii, 1.e.viii | Since 2026-12-01, for pictures and a start on the real task: the keyboard panel (K552, 2 cm tags 1-4, e-paper display, `/sim/keyboard/*`) on a stand at the lander's height (the lander itself is still a placeholder, Warehouse only), a second rock pick hammer **without** ROS, an AR post with **id 3**. The panel faces away from the C2, so the C2 is behind it seen from the front. `UrcSiteBuilder.BuildServicingProps`; rebuild in place with `UpdateServicingFromCommandLine [-screenshots dir]`. Disable the group for autonomy runs if an extra tag near the start gets in the way. |
+| Equipment servicing props (staged) | (-601.7, 590.9), 7 m in front-left of the C2 (Unity (-1.7, 0.9)) | 1.d, 1.e.viii | Since 2026-12-01, for pictures and a start on the real task: the **mock lander** (the Warehouse's PLACEHOLDER: keyboard panel with tags and e-paper display, tubular locks and key, valve, buttons, switches, knobs; `/sim/keyboard/*`, `/sim/lander/*`) on a steel plinth, a second rock pick hammer **without** ROS, an AR post with **id 3**. The lander faces away from the C2, so the C2 is behind it seen from the front. `UrcSiteBuilder.BuildServicingProps`; rebuild in place with `UpdateServicingFromCommandLine [-screenshots dir]`. Photo setup: `--servicing-photo` (`claude/props.md`). Disable the group for autonomy runs if an extra tag near the start gets in the way. |
 | T1 / T2 AR posts | (-259, 300) / (-191, 234) | 1.e.xv-xvi | `ArucoMarker_75cm` prefab, ids 1 and 2. The builder checks that T2 has no line of sight to the mast. |
 | Square-mile corners | ±785, ±777 | 1.e.xiii | Orange posts |
 

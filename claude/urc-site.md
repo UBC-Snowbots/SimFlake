@@ -97,7 +97,7 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
     collider as before. Kicked stones sit within 1 mm of the visible surface (`PlayShots` logs `stones: ... lowest point vs soil
     surface`, for stones not in the tyre model).
   - *Measured* (chassis_24, 1 m/s for 20 s, `PlayShots`, flats = default start `--play-shots-heading 135`, ridge =
-    `--play-shots-at -301,258 --play-shots-heading 45`; vertical acceleration RMS / peak in m/s2, body rocking RMS in deg/s).
+    `--play-shots-at 299,-332 --play-shots-heading 45`, site (-301, 258); vertical acceleration RMS / peak in m/s2, body rocking RMS in deg/s).
     Peaks scatter between runs (same build, same flags): compare several runs, not one. The ridge run ends heading either
     ~30 or ~52 deg (stalls on the talus toe; both happen in every configuration): compare like with like. `PlayShots` logs
     where the biggest jolt was and what each wheel touched (`biggest jolt at ...`), and the soil model's cost per step.
@@ -111,7 +111,7 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
     | **now** (+ rock grip 0.8, every collider by rays) | 1.51 / 16.0 (`--tyre-collider-grip 0.65`: 1.26 / 14.0) | 1.64 / 7.4, 0.84 m/s |
     | stamped, loose stones still on the terrain collider (intermediate) | 1.56 / 28.6, 12.4 | 1.66 / 15.0, 17.1 |
     | no loose stones, stamped (`--stone-loose-scale 0`) | 1.23 / 6.8 | |
-    Wash sand, 3x stones (`--play-shots-at -622,588 --play-shots-heading 180 --stone-abundance 3`, 2 runs each, peaks are one
+    Wash sand, 3x stones (`--play-shots-at -22,-2 --play-shots-heading 180 --stone-abundance 3`, 2 runs each, peaks are one
     10 cm loose stone near the start): now 2.46-3.70 / 33 (one run stuck in a grass clump); `--no-stone-sinking` 3.05-3.17 / 32-34;
     `--no-rock-rays` 2.65-2.70 / 24-28. ~10-14 stones pressed in per run (10-13 mm each), 6-11 loose ones pushed out.
     Soil model cost 0.50 ms per physics step for 6 wheels at High (rays included; ~0.03 ms more than without the rock lookup).
@@ -138,11 +138,19 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
     Rills and vehicle ruts are not modelled as channels
     (they'd need a direction field in the relief shader): clay slopes only get high roughness. Shrubs and boulders stand on
     the plain terrain, so they can sit a few cm off the displaced surface. Shrubs (and grass clumps with colliders) are still PhysX.
+- **Shifted scene (since 2026-12-01):** the saved scene puts the C2 area at the Unity origin: Unity = site - (-600, 0, 590)
+  (`UrcSiteBuilder.SiteShift`). "Site" coordinates (the builder's, these notes', `waypoints.csv` site_x / site_z) are metres from
+  the centre of the square mile; `waypoints.csv` unity_x / unity_z and `--play-shots-at` are the scene's. **Why:** 850 m out,
+  floats resolve ~0.06 mm: sub-mm-apart faces z-fought (the chassis_2026 fans and the top panel's seam flickered from frame to
+  frame), keyboard keys jumped under a slow push (`claude/props.md`). Measured after: steady fans in 12-frame bursts, the J sweep
+  clicks at 57.5 gf (was 36.9). The builder works in site coordinates with every root object moved back while it runs
+  (`ToSiteFrame` / `ToUnityFrame`; also the in-place updaters); the StoneField's clear zones are the only stored world positions.
+  GNSS is unchanged (relative to the rover start). Old scenes: `UrcSiteBuilder.ShiftSceneFromCommandLine` (in place, done once).
 - **Made up:** the task layout (URC publishes targets at the competition), following the rules (which rule each item is for:
   `claude/urc-rules.md`): C2 + start gate on the real URC staging area (vehicle tracks in the photo), mission start on flat
   ground, static astronaut figure, rock pick hammer (the KEILEOHO prop, `claude/props.md`), drone pad, T1 on a clay ridge 420 m away (+16 m; 26-30 deg from most sides, 22 deg straight in from the
   south-west, 17 deg by the easiest winding route), T2 behind it without radio line of sight to the C2 mast. Equipment
-  servicing props staged next to the C2 (keyboard panel on a stand, a second hammer, AR post id 3; `claude/urc-rules.md`
+  servicing props staged next to the C2 (the mock lander, a second hammer, AR post id 3; `claude/urc-rules.md`
   table; in-place update `UrcSiteBuilder.UpdateServicingFromCommandLine`, which also turns the C2 sign round on older scenes:
   it read mirrored from the front before 2026-12-01). Also rocks
   under ~1 m (see above). Change the constants at the top of the builder and rebuild.

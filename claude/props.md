@@ -387,9 +387,12 @@ Positions are the constants at the top.
 ## Not done / next
 
 - **Hammer:**
-  - **The arm has never picked it up.** `arm.md` measured the fingers closing to ~57 mm (EE at +122°). The shank is 17-19 mm wide and
-    the head 23 mm, so if that's the gripper's limit it can't pinch the hammer. The URDF's finger joints have 93.5 mm of travel each:
-    check how far they really close (`tools/arm_test.sh`) before designing the Fetch grasp. Otherwise scoop or hook it.
+  - **The arm can't pick it up** (the user found it "very hard", 2026-12-01). `arm.md` measured the fingers closing to ~57 mm (EE at
+    +122°); the hammer is 34 mm at its thickest (grip flare), the shank 17 mm, the head 23-26 mm, so nothing on it can be pinched.
+    The only grasp that fits is across the head's 170 mm length (the fingers open to ~183 mm). The URDF's finger joints have 93.5 mm
+    of travel each: check how far they really close. **Wanted: a deep dive into end effector / prop contact physics** (finger geometry
+    and closing range vs. the URC props, pad friction, contact margins on small parts, kinematic vs. dynamic holds). Note the arm
+    tests run at (4000, 0, 4000), where floats resolve ~0.5 mm: move them near the origin first. Photos clamp it (`--servicing-photo`).
   - The astronaut can pick it up with E (`Actors/HammerItem.cs`; what it does and its test, `--hammer-item-shots`, are in the code).
   - The URC site hammer only sits on PhysX terrain: it doesn't sink into the soil model or leave a print.
   - The sound is uncalibrated (see above).
@@ -424,13 +427,18 @@ Positions are the constants at the top.
 
 ## In the URC site (staged, 2026-12-01)
 
-The keyboard panel (`LanderBuilder.KeyboardPanel`, public: the same panel as on the lander), a hammer copy and an AR post stand 7 m in
-front of the C2 (`claude/urc-rules.md` table). **Float precision there:** the site is ~850 m from the world origin, where a float
-resolves ~0.06 mm. A slow push on a key can't creep through the switch: at 0.8-30 mm/s the step's motion is rounded away, the key's
-velocity builds up, and it jumps 2 mm at once. `--keyboard-test --world UrcAutonomySite` types "Hello URCx" fine and the display passes,
-but the quasi-static J sweep clicks at 36.9 gf instead of 57 (FAIL; the Warehouse, near the origin, still gives 57.4). Hammer and
-locks are coarse enough. For the real Equipment Servicing task (precise gripper presses), put the lander near the origin or
-shift the world origin (floating origin) first.
+The whole mock lander (`LanderBuilder.Build`, same as the Warehouse), a hammer copy and an AR post stand 7 m in front of the C2
+(`claude/urc-rules.md` table). `LanderBuilder.KeyboardPanel` is public too (the panel alone).
+- **Float precision:** before the URC scene was shifted (`claude/urc-site.md`) this was ~850 m from the origin, where a float resolves
+  ~0.06 mm. A slow push on a key couldn't creep through the switch (the step's motion was rounded away, the velocity built up, then
+  it jumped 2 mm): the J sweep clicked at 36.9 gf instead of 57. Sub-mm-apart faces z-fought (the chassis_2026 fans). After the
+  shift: 57.5 gf, keyboard / lander / hammer tests PASS on the site. Keep fine-mechanism props within ~100 m of the origin.
+- **Photo setup** (`Tools/ServicingPhoto.cs`): `run_simflake --world UrcAutonomySite --rover chassis2026 --rover-config arm --servicing-photo`
+  parks the rover in front of the lander (any world with one: the Warehouse too), raises the arm (`--servicing-photo-pose
+  0,10,10,0,-60,0`, deg per axis), clamps the hammer in the gripper, and stands the astronaut beside it holding the command device. Then
+  frame the shot yourself. `--servicing-photo-shots <dir>` takes pictures plus 30-frame bursts with a drifting camera (flicker
+  check) and quits. **The hammer is clamped, not gripped:** kinematic, parented to the gripper, colliders off, head across the
+  fingertips (see "Not done").
 
 ## Questions for the team (Discord)
 

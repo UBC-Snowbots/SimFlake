@@ -3,6 +3,13 @@
 Things the team wants next, with what is already there to build on. Pick one up and move it to its note in `claude/` (as how it
 works) once it is done. Smaller "not done" items live in the notes (actors.md, soil.md, arm.md, urc-site.md).
 
+## End effector vs. props (deep dive)
+
+Flagged 2026-12-01: the arm can't pick up the rock pick hammer (fingers close to ~57 mm, the hammer is ≤ 34 mm thick). Look at the
+gripper's real closing range and finger geometry against every URC prop (hammer, key, knobs, valve lever, switches, keys), pad friction
+and contact margins on small parts, and how a held prop rides (dynamic grip vs. kinematic). Move ArmTestRunner's test area from
+(4000, 0, 4000) to near the origin first (float precision). Details: `claude/props.md` "Not done / next".
+
 ## Character creator (the rest)
 
 The creator is done (`actors.md`: Esc > CHARACTER, saved to `character.json`). Still wanted:

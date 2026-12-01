@@ -61,6 +61,15 @@ namespace SimFlake.EditorTools
         static Vector2 Astronaut = new Vector2(-535, 545), FollowTo = new Vector2(-500, 505), Hammer = new Vector2(-512, 552);
         const float MastHeight = 3f;
 
+        /// <summary>
+        /// The saved scene is shifted so the task area by the C2 is at the Unity origin: Unity = site - SiteShift. "Site" coordinates
+        /// (this builder's, the notes', waypoints.csv's site_x / site_z) are metres from the centre of the square mile, and the C2 is
+        /// 850 m from there. PhysX and the renderer work in floats: 850 m from the origin a position resolves to ~0.06 mm, so keys
+        /// jumped instead of travelling under a slow push and sub-mm-apart faces z-fought (the chassis_2026 fans, the e-paper film).
+        /// The builder works in site coordinates with everything moved back while it runs (<see cref="ToSiteFrame"/>).
+        /// </summary>
+        public static readonly Vector3 SiteShift = new Vector3(-600, 0, 590);
+
         struct Target { public string name; public Vector2 p; public int aruco; public bool snap; public string note; }
         static Target[] Targets =
         {
@@ -138,6 +147,8 @@ namespace SimFlake.EditorTools
             var scene = File.Exists(ScenePath)
                 ? EditorSceneManager.OpenScene(ScenePath)
                 : EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            // everything that stays (rovers, camera, astronaut, what you added) back into the site frame for the build
+            ToSiteFrame(scene);
             foreach (var old in scene.GetRootGameObjects().Where(g => g.name == RootName)) Object.DestroyImmediate(old);
             if (AssetDatabase.IsValidFolder(Gen)) AssetDatabase.DeleteAsset(Gen);
             foreach (var d in new[] { Gen, Gen + "/Materials", Gen + "/Prefabs", Gen + "/Meshes" }) Directory.CreateDirectory(d);
@@ -167,12 +178,13 @@ namespace SimFlake.EditorTools
             Lightmapping.lightingSettings = ls;
             EnsureRovers();
             EnsureCamera();
+            WriteWaypointFile();
+            Verify();
 
+            ToUnityFrame(scene);
             AssetDatabase.SaveAssets();
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, ScenePath);
-            WriteWaypointFile();
-            Verify();
             Debug.Log($"[UrcSite] Done in {(System.DateTime.Now - t0).TotalSeconds:F0} s\n{report}");
         }
 
@@ -257,6 +269,34 @@ namespace SimFlake.EditorTools
         }
         static float Ground(Vector2 p) => Ground(p.x, p.y);
         static Vector3 OnGround(Vector2 p, float up = 0) => new Vector3(p.x, Ground(p) + up, p.y);
+
+        /// <summary>How far the scene is shifted now (the generated root sits at -shift; an unshifted scene from before 2026-12-01: zero).</summary>
+        static Vector3 CurrentShift(UnityEngine.SceneManagement.Scene scene)
+        {
+            var r = scene.GetRootGameObjects().FirstOrDefault(g => g.name == RootName);
+            return r != null ? -r.transform.position : Vector3.zero;
+        }
+
+        /// <summary>Moves every root object so the scene is in site coordinates (the generated root at the origin).</summary>
+        static void ToSiteFrame(UnityEngine.SceneManagement.Scene scene)
+        {
+            var shift = CurrentShift(scene);
+            if (shift == Vector3.zero) return;
+            foreach (var g in scene.GetRootGameObjects()) g.transform.position += shift;
+        }
+
+        /// <summary>Moves every root object by -SiteShift (the scene must be in site coordinates), and the StoneField's clear zones,
+        /// the only world positions stored in a component.</summary>
+        static void ToUnityFrame(UnityEngine.SceneManagement.Scene scene)
+        {
+            foreach (var g in scene.GetRootGameObjects()) g.transform.position -= SiteShift;
+            foreach (var sf in scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<StoneField>(true)))
+            {
+                if (sf.clearZones != null)
+                    for (int i = 0; i < sf.clearZones.Length; i++) sf.clearZones[i] -= new Vector3(SiteShift.x, SiteShift.z, 0);
+                EditorUtility.SetDirty(sf);
+            }
+        }
 
         static float SlopeDeg(float x, float z)
         {
@@ -845,6 +885,8 @@ namespace SimFlake.EditorTools
             var scene = EditorSceneManager.OpenScene(ScenePath);
             var rootGo = scene.GetRootGameObjects().FirstOrDefault(g => g.name == RootName);
             if (rootGo == null) throw new System.Exception($"{ScenePath} has no '{RootName}': build the site first");
+            bool shifted = CurrentShift(scene) != Vector3.zero;
+            ToSiteFrame(scene);
             var old = rootGo.GetComponentsInChildren<Transform>(true).Where(t => t.name == HammerName).ToArray();
             Transform parent = old.Length > 0 ? old[0].parent : rootGo.transform.Find("Site (C2, start gate, astronaut)") ?? rootGo.transform;
             Vector2 at = old.Length > 0 ? new Vector2(old[0].position.x, old[0].position.z) : Hammer;
@@ -858,9 +900,34 @@ namespace SimFlake.EditorTools
             }
             if (float.IsNaN(groundY)) throw new System.Exception($"no terrain under the hammer at {at}");
             PlaceHammer(parent, at, groundY);
+            if (shifted) ToUnityFrame(scene);
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             Debug.Log($"[UrcSite] hammer replaced ({old.Length} old) at ({at.x}, {groundY:F3}, {at.y})");
+        }
+
+        /// <summary>Shifts a scene built before SiteShift existed (without rebuilding the world), and rewrites waypoints.csv.
+        /// Does nothing to the scene if it's already shifted.
+        /// Headless: -executeMethod SimFlake.EditorTools.UrcSiteBuilder.ShiftSceneFromCommandLine</summary>
+        public static void ShiftSceneFromCommandLine()
+        {
+            try
+            {
+                var scene = EditorSceneManager.OpenScene(ScenePath);
+                var before = CurrentShift(scene);
+                if (before != SiteShift)
+                {
+                    ToSiteFrame(scene);
+                    ToUnityFrame(scene);
+                    EditorSceneManager.MarkSceneDirty(scene);
+                    EditorSceneManager.SaveScene(scene);
+                }
+                LoadData(); keepClear.Clear(); SnapLayout();
+                WriteWaypointFile();
+                Debug.Log($"[UrcSite] scene shift {before} -> {CurrentShift(scene)}; waypoints.csv rewritten");
+                EditorApplication.Exit(0);
+            }
+            catch (System.Exception e) { Debug.LogException(e); EditorApplication.Exit(1); }
         }
 
         // ------------------------------------------------------------------ equipment servicing props (staged, not the task yet)
@@ -868,7 +935,7 @@ namespace SimFlake.EditorTools
         // a TextMesh reads from its -z side: turned round, the sign reads from in front of the canopy (it used to be mirrored there)
         static readonly Quaternion C2LabelRotation = Quaternion.Euler(0, 180, 0);
 
-        public const string ServicingName = "Equipment servicing props (keyboard panel, hammer, AR post)";
+        public const string ServicingName = "Equipment servicing props (mock lander, hammer, AR post)";
         // Where the group stands in the C2's frame (x = right, z = out of the canopy toward the mission start), metres: front-left
         // of the canopy, inside the C2's clear 9 m (no shrubs or rocks), off the gate lane and away from the drone pad.
         static readonly Vector2 ServicingInC2 = new Vector2(-2.5f, 6.5f);
@@ -876,10 +943,10 @@ namespace SimFlake.EditorTools
 
         /// <summary>
         /// The props built so far for the Equipment Servicing mission (1.d) and the Fetch task, staged together next to the C2 (for
-        /// pictures, and a start on the real task): the keyboard panel (LanderBuilder.KeyboardPanel: K552, 2 cm tags 1-4, e-paper launch-key
-        /// display, /sim/keyboard/*) on a stand in place of the lander (the lander is still a placeholder), a rock pick hammer lying in
-        /// front of it (a copy without ROS: the fetch hammer keeps /sim/hammer/*), and an AR post. The panel faces away from the C2,
-        /// so the C2 is behind it seen from the front.
+        /// pictures, and a start on the real task): the mock lander (LanderBuilder, the Warehouse's PLACEHOLDER layout: keyboard panel
+        /// with tags and e-paper display, tubular locks and key, valve, buttons, switches, knobs; /sim/keyboard/*, /sim/lander/*), a rock
+        /// pick hammer lying in front of it (a copy without ROS: the fetch hammer keeps /sim/hammer/*), and an AR post. The lander faces
+        /// away from the C2, so the C2 is behind it seen from the front.
         /// </summary>
         static void BuildServicingProps(Transform parent, Vector3 c2Pos, float c2Yaw)
         {
@@ -893,33 +960,25 @@ namespace SimFlake.EditorTools
             g.SetParent(parent, false);
             g.SetPositionAndRotation(OnGround(at), rot);
 
-            // the stand: a steel base plate (sunk into the ground so the uneven surface doesn't show a gap) and two 40 mm
-            // aluminium extrusions holding the panel at the lander's height (keyboard centre 0.8 m)
-            const float baseW = 0.7f, baseD = 0.45f, baseZ = 0.05f;
-            float top = Enumerable.Range(0, 9).Max(k => Ground(W((k % 3 - 1) * baseW / 2, baseZ + (k / 3 - 1) * baseD / 2)));
-            var stand = Group(g, "Keyboard panel stand (stands in for the lander)", new Vector3(at3.x, top, at3.z), yaw);
-            var steel = M("StandSteel", new Color(0.2f, 0.22f, 0.24f), 0.4f, 0.5f);
-            var alu = M("StandAluminium", new Color(0.72f, 0.74f, 0.76f), 0.45f, 0.7f);
-            float panelTop = LanderBuilder.KeyboardCentreY + LanderBuilder.PanelAbove;
-            Prim(PrimitiveType.Cube, stand, "base plate", new Vector3(0, -0.04f, baseZ), new Vector3(baseW, 0.12f, baseD), steel);
-            foreach (float x in new[] { -0.27f, 0.27f })
-            {
-                Prim(PrimitiveType.Cube, stand, "upright (40 mm extrusion)", new Vector3(x, (panelTop + 0.01f) / 2, 0.03f), new Vector3(0.04f, panelTop + 0.01f, 0.04f), alu);
-                foreach (float y in new[] { LanderBuilder.KeyboardCentreY - 0.05f, LanderBuilder.KeyboardCentreY + 0.14f })
-                    Prim(PrimitiveType.Cube, stand, "bracket", new Vector3(x * 0.93f, y, 0.015f), new Vector3(0.05f, 0.05f, 0.03f), alu, default, false);
-            }
-            LanderBuilder.KeyboardPanel(stand, M("Panel_Black", new Color(0.03f, 0.03f, 0.03f), 0.35f, 0.1f));
+            // the mock lander (LanderBuilder: the Warehouse one, a PLACEHOLDER layout) with the keyboard panel, the locks and key, the
+            // valve, buttons, switches and knobs, on a steel plinth sunk into the ground (the ground isn't flat under its 1.2 x 0.6 m)
+            float pw = LanderBuilder.Width + 0.1f, pd = LanderBuilder.Depth + 0.1f, pz = LanderBuilder.Depth / 2;
+            float top = Enumerable.Range(0, 9).Max(k => Ground(W((k % 3 - 1) * pw / 2, pz + (k / 3 - 1) * pd / 2)));
+            var plinth = Group(g, "Plinth", new Vector3(at3.x, top, at3.z), yaw);
+            Prim(PrimitiveType.Cube, plinth, "plinth (steel, sunk into the ground)", new Vector3(0, -0.06f, pz), new Vector3(pw, 0.14f, pd), M("StandSteel", new Color(0.2f, 0.22f, 0.24f), 0.4f, 0.5f));
+            LanderBuilder.Build(g, g, g.InverseTransformPoint(new Vector3(at3.x, top + 0.01f, at3.z)), 0,
+                (n, c, metallic, smooth) => M(n, c, smooth, metallic));
 
-            // the rock pick hammer, lying on the ground in front of the panel, a little to the right
-            var hp = W(0.45f, -0.9f);
+            // the rock pick hammer, lying on the ground in front of the lander, a little to the left
+            var hp = W(-0.35f, -0.8f);
             var h = (GameObject)PrefabUtility.InstantiatePrefab(PropsSetup.EnsureHammer(), g);
             h.name = "Rock pick hammer (staged copy, no ROS: the fetch hammer has /sim/hammer/*)";
             h.transform.SetPositionAndRotation(new Vector3(hp.x, Ground(hp) + RockPickHammer.LyingHeight + 0.01f, hp.y), RockPickHammer.Lying(yaw + 65f));
 
-            // an AR post (the target kind, 1.e.xv) to the left of the panel, one face toward the panel's front
+            // an AR post (the target kind, 1.e.xv) to the left of the lander, one face toward its front
             var markerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(ArucoPrefabPath);
             if (markerPrefab == null) Debug.LogWarning($"[UrcSite] {ArucoPrefabPath} not found, no AR post by the keyboard panel");
-            else PlaceArPost(markerPrefab, g, ServicingPostId, OnGround(W(-1.3f, -0.3f)), yaw + ArPostFaceYaw).name = $"AR post (ArUco {ServicingPostId})";
+            else PlaceArPost(markerPrefab, g, ServicingPostId, OnGround(W(-1.6f, -0.3f)), yaw + ArPostFaceYaw).name = $"AR post (ArUco {ServicingPostId})";
         }
         const float ArPostFaceYaw = 0f;
 
@@ -949,15 +1008,18 @@ namespace SimFlake.EditorTools
             var scene = EditorSceneManager.OpenScene(ScenePath);
             var rootGo = scene.GetRootGameObjects().FirstOrDefault(g => g.name == RootName);
             if (rootGo == null) throw new System.Exception($"{ScenePath} has no '{RootName}': build the site first");
+            bool shifted = CurrentShift(scene) != Vector3.zero;
+            ToSiteFrame(scene);
             var c2 = rootGo.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "C2 station");
             if (c2 == null) throw new System.Exception("no 'C2 station' in the scene: rebuild the site");
-            var old = rootGo.GetComponentsInChildren<Transform>(true).Where(t => t.name == ServicingName).ToArray();
+            var old = rootGo.GetComponentsInChildren<Transform>(true).Where(t => t.name == ServicingName || t.name == "Equipment servicing props (keyboard panel, hammer, AR post)").ToArray();
             foreach (var t in old) Object.DestroyImmediate(t.gameObject);
             var label = c2.Find("Label: C2");
             if (label != null) label.localRotation = C2LabelRotation;   // scenes built before the fix had it mirrored from the front
             mats.Clear();
             LoadData();
             BuildServicingProps(c2.parent, c2.position, c2.eulerAngles.y);
+            if (shifted) ToUnityFrame(scene);
             AssetDatabase.SaveAssets();
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
@@ -1107,18 +1169,19 @@ namespace SimFlake.EditorTools
             var start = RoverStart;
             LatLon(start.x, start.y, out double lat0, out double lon0);
             var sb = new StringBuilder();
-            sb.AppendLine("# URC autonomy site: task points (generated by UrcSiteBuilder, don't edit). x = east, z = north, metres from the");
-            sb.AppendLine("# centre of the URC 2027 square mile (38.418, -110.777; UTM 12N 519467 E 4252218 N). The targets are our own choice:");
+            sb.AppendLine("# URC autonomy site: task points (generated by UrcSiteBuilder, don't edit). x = east, z = north. site_x / site_z = metres from the");
+            sb.AppendLine("# centre of the URC 2027 square mile (38.418, -110.777; UTM 12N 519467 E 4252218 N); unity_x / unity_z = the scene's coordinates");
+            sb.AppendLine($"# (the scene is shifted to put the C2 area at the origin: unity = site - ({SiteShift.x:F0}, {SiteShift.z:F0})). The targets are our own choice:");
             sb.AppendLine("# URC publishes the real ones at the competition. sim_lat/sim_lon = what /gps/fix reports there (flat-earth from the");
             sb.AppendLine("# rover start); true_lat/true_lon = the real place (they differ by < 1.5 m inside the task area).");
-            sb.AppendLine("name, unity_x, unity_z, sim_lat, sim_lon, true_lat, true_lon, elevation_m, soil, max_slope_within_2m_deg, note");
+            sb.AppendLine("name, unity_x, unity_z, sim_lat, sim_lon, true_lat, true_lon, elevation_m, soil, max_slope_within_2m_deg, site_x, site_z, note");
             void Row(string name, Vector2 p, string note)
             {
                 double e = p.x - start.x, n = p.y - start.y;
                 double slat = lat0 + n / R * 180 / System.Math.PI, slon = lon0 + e / (R * System.Math.Cos(lat0 * System.Math.PI / 180)) * 180 / System.Math.PI;
                 LatLon(p.x, p.y, out double tlat, out double tlon);
-                sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "{0}, {1:F1}, {2:F1}, {3:F7}, {4:F7}, {5:F7}, {6:F7}, {7:F1}, {8}, {9:F0}, {10}",
-                    name, p.x, p.y, slat, slon, tlat, tlon, Ground(p) + Y0, SoilAt(p.x, p.y), MaxSlope(p, 2), note));
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "{0}, {1:F1}, {2:F1}, {3:F7}, {4:F7}, {5:F7}, {6:F7}, {7:F1}, {8}, {9:F0}, {10:F1}, {11:F1}, {12}",
+                    name, p.x - SiteShift.x, p.y - SiteShift.z, slat, slon, tlat, tlon, Ground(p) + Y0, SoilAt(p.x, p.y), MaxSlope(p, 2), p.x, p.y, note));
             }
             Row("ROVER START", start, "Behind the start gate. GNSS origin of the rovers.");
             Row("C2", C2, $"Command and control station, antenna mast {MastHeight:F0} m. On the real URC staging area.");
@@ -1268,8 +1331,9 @@ namespace SimFlake.EditorTools
             cam.orthographic = true; cam.aspect = 1;
             cam.transform.rotation = Quaternion.Euler(90, 0, 0);
             QualitySettings.shadowDistance = 3000;
-            cam.orthographicSize = Core / 2; cam.transform.position = new Vector3(0, 600, 0); Shot("map_whole", 1400, 1400);
-            cam.orthographicSize = 260; cam.transform.position = new Vector3(-400, 600, 440); Shot("map_task_area", 1400, 1400);
+            var sh = CurrentShift(UnityEngine.SceneManagement.SceneManager.GetActiveScene());   // views below are in site coordinates
+            cam.orthographicSize = Core / 2; cam.transform.position = new Vector3(0, 600, 0) - sh; Shot("map_whole", 1400, 1400);
+            cam.orthographicSize = 260; cam.transform.position = new Vector3(-400, 600, 440) - sh; Shot("map_task_area", 1400, 1400);
             QualitySettings.shadowDistance = 250;
             cam.orthographic = false; cam.fieldOfView = 55; cam.ResetAspect();
             var hill = Targets[0].p; var hid = Targets[1].p;
@@ -1299,7 +1363,7 @@ namespace SimFlake.EditorTools
             };
             foreach (var (name, pos, look) in views)
             {
-                cam.transform.position = pos; cam.transform.LookAt(look);
+                cam.transform.position = pos - sh; cam.transform.LookAt(look - sh);
                 Shot(name, 1600, 900);
             }
             QualitySettings.shadowDistance = shadow;

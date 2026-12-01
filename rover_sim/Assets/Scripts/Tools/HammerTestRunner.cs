@@ -290,11 +290,15 @@ public class HammerTestRunner : MonoBehaviour
     {
         // a clear patch of the warehouse floor (or wherever the scene's hammer lies, if there is no floor there)
         var p = new Vector3(-8f, 5f, -6f);
-        if (Physics.Raycast(p, Vector3.down, out var hit, 20f, ~0, QueryTriggerInteraction.Ignore)) { floorY = hit.point.y; floorMat = hit.collider.sharedMaterial; return new Vector3(p.x, floorY, p.z); }
-        var src = FindObjectOfType<RockPickHammer>().transform.position;
+        // (a floor, not terrain: the URC site is shifted so its C2 area is at the origin, and (-8, -6) lands beside the C2)
+        if (Physics.Raycast(p, Vector3.down, out var hit, 20f, ~0, QueryTriggerInteraction.Ignore) && !(hit.collider is TerrainCollider))
+        { floorY = hit.point.y; floorMat = hit.collider.sharedMaterial; return new Vector3(p.x, floorY, p.z); }
+        // the fetch hammer (the one with ground truth), not a staged copy
+        var all = FindObjectsOfType<RockPickHammer>();
+        var src = (all.FirstOrDefault(x => x.GetComponent<HammerRos>() != null) ?? all.First()).transform.position;
         Physics.Raycast(src + Vector3.up * 2f + Vector3.right * 2f, Vector3.down, out hit, 20f, ~0, QueryTriggerInteraction.Ignore);
         floorY = hit.point.y; floorMat = hit.collider != null ? hit.collider.sharedMaterial : null;
-        Debug.Log($"[HammerTest] no floor at (-8, -6): testing 2 m east of the scene's hammer, on {(hit.collider != null ? hit.collider.name : "nothing")}");
+        Debug.Log($"[HammerTest] no floor at (-8, -6): testing 2 m east of the scene's fetch hammer, on {(hit.collider != null ? hit.collider.name : "nothing")}");
         return new Vector3(src.x + 2f, floorY, src.z);
     }
 

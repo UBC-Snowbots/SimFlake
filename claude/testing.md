@@ -24,6 +24,10 @@ tools/drive_bench.sh                         # drivetrain test bench (no ROS), s
 For automated tests, use an isolated ROS graph so you don't publish onto the team's domain:
 `ROS_DOMAIN_ID=199 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, start rosbridge yourself on a spare port, and pass `--rosbridge-url`.
 
+Staged photo of the servicing props (rover + arm holding the hammer, astronaut with the command device; `claude/props.md`):
+`<player> --world UrcAutonomySite --rover chassis2026 --rover-config arm --servicing-photo` (interactive) or `-batchmode ... --servicing-photo-shots <dir>`
+(pictures + 30-frame bursts to spot flicker; montage them with ImageMagick).
+
 Props: `<player> -batchmode --world Warehouse --rosbridge-url ws://192.0.2.1:9 --keyboard-test <dir>` (keyboard physics, typing, force
 curve, sound, pictures; PASS/FAIL, see `claude/props.md`). Hammer: same with `--hammer-test <dir>` (mass, hulls, drops, friction,
 Lifted, pinch-lift, sound; `--world UrcAutonomySite` tests it on the site's terrain). Mock lander: same with `--lander-test <dir>`
