@@ -46,7 +46,7 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   (`[CharacterShots]` lines, exit 1 if not).
 - **`AstronautController`:** CharacterController (walk 1.4, run 3.2, crouch 0.7 m/s, jump 0.4 m), PlayableGraph blend of Idle / Walk / Run /
   Run_Back / Run_Left / Run_Right on one shared phase (cycle rate from each clip's own ground speed, measured from the planted foot by the
-  setup: walk 1.34, run 3.08 m/s). No jump or crouch clips: done after the Animator by IK (hips lowered, two-bone leg IK onto the feet, which
+  setup: walk 1.34, run 3.08 m/s). No jump or crouch clips: done after the Animator by IK (hips lowered 0.46 m crouched, two-bone leg IK onto the feet, which
   also follow slopes; legs tucked in the air). Raised items pull both arms up with arm IK. Head/neck follow the look pitch.
   First person: the body draws only as a shadow for the view camera (per camera, `Camera.onPreCull`), every other camera sees all of it.
   Third person (V): over-shoulder camera, `thirdPersonOrbit` for other angles.
@@ -69,7 +69,8 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   Arms are short on these models (upper 0.18 + forearm 0.24 m) and the eye is 0.19 m in front of the root: hold things within ~0.3 m
   of the shoulder or the arm looks straight (`logArms` logs the right arm in the body frame).
 - **Pickups** (`ItemPickup`): an item lying in the world (box collider + Rigidbody round a model, `ItemPickup.Drop`); within 2.2 m the HUD
-  shows "[E] PICK UP ...", E adds it to the hotbar's next free slot and selects it.
+  shows "[E] PICK UP ...", E adds it to the hotbar's next free slot and selects it. `hidden` drops the prompt, `needsAim` also wants the
+  crosshair on it (the eye's ray hits it first, or a 5 cm cast finds it no further than what the ray hits); the rock pick hammer uses both (an easter egg).
 - **Empty slots and poses:** hotbar slots after the items are empty (empty hands). **Hold T** = pose wheel (`SimMenuActors.UpdatePoseWheel`:
   8 places, the mouse flicks instead of turning, release to do it; tap T = stop). Poses are `ActorPose`s (`Scripts/Actors/ActorPose.cs`,
   list `ActorPose.All`), which fill the same hand targets as items (with an elbow `pole`), so the rover sees them; legs keep walking.

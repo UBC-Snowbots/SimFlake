@@ -60,7 +60,7 @@ public class HammerItem : ActorItem
 
     // ------------------------------------------------------------------ picking up / letting go
 
-    /// <summary>Makes a hammer in the world pickable with E (called by the hammer when it starts).</summary>
+    /// <summary>Makes a hammer in the world pickable with E, crosshair on it, no HUD prompt (called by the hammer when it starts).</summary>
     public static void MakePickable(RockPickHammer h)
     {
         if (h == null) return;
@@ -68,6 +68,8 @@ public class HammerItem : ActorItem
         if (k == null) k = h.gameObject.AddComponent<ItemPickup>();
         k.label = Label;
         k.reach = 2.0f;
+        k.hidden = true;     // an easter egg: no "[E] PICK UP" prompt
+        k.needsAim = true;   // and only with the crosshair on it
         k.make = items => Give(items, h);
         k.taken = _ => k.enabled = false;
         k.enabled = true;

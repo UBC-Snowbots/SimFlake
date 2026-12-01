@@ -39,10 +39,10 @@ public partial class AstronautController : Actor
 
     [Header("Body")]
     public float standHeight = 1.8f;
-    public float crouchHeight = 1.2f;
+    public float crouchHeight = 1.1f;
     public float eyeHeight = 1.64f;
-    public float crouchEyeHeight = 1.15f;
-    public float crouchHipDrop = 0.36f;
+    public float crouchEyeHeight = 1.05f;
+    public float crouchHipDrop = 0.46f;
 
     [Header("View")]
     public ViewMode view = ViewMode.FirstPerson;

@@ -63,8 +63,19 @@ public partial class SimMenu
         }
         a.SetView(AstronautController.ViewMode.FirstPerson);
         yield return GoTo(h.Body.worldCenterOfMass, 1.0f);
+        // in reach but looking away: not offered (the crosshair has to be on it)
+        float yawOn = a.Yaw, pitchOn = a.scriptPitch;
+        a.Teleport(a.transform.position, yawOn + 70f); a.scriptPitch = -10f;
+        yield return Wait(0.4f);
+        var away = ItemPickup.Nearest(a);
+        Check(away == null || away.label != HammerItem.Label, $"in reach, crosshair off it: E would pick up {(away != null ? away.label : "nothing")} (want not the hammer)");
+        a.Teleport(a.transform.position, yawOn); a.scriptPitch = pitchOn;
+        yield return Wait(0.4f);
+        AimAt(a, h.Body.worldCenterOfMass);   // again: the eye moved with the head
+        yield return Wait(0.4f);
         var k = ItemPickup.Nearest(a);
-        Check(k != null && k.label == HammerItem.Label, $"standing 1 m from the hammer, E would pick up {(k != null ? k.label : "nothing")}");
+        Check(k != null && k.label == HammerItem.Label, $"standing 1 m from the hammer, crosshair on it, E would pick up {(k != null ? k.label : "nothing")}");
+        Check(k == null || k.hidden, "no [E] PICK UP prompt (easter egg)");
         yield return Grab(dir, "0_fp_hammer_in_reach");
 
         // 1. E

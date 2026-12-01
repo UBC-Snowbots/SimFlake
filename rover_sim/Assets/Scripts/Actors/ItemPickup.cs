@@ -5,7 +5,8 @@ using UnityEngine;
 /// <summary>
 /// An item lying in the world. An actor within <see cref="reach"/> picks it up with E (<see cref="ActorHotbar"/>): the item is
 /// added to the actor's hotbar (next free slot) and selected, and the object in the world goes away. The HUD shows
-/// "[E] PICK UP ..." while one is in reach. Made with <see cref="Drop"/>: a model, a box collider round it and a Rigidbody,
+/// "[E] PICK UP ..." while one is in reach (unless <see cref="hidden"/>). With <see cref="needsAim"/> the crosshair (the eye's
+/// ray) must also be on it. Made with <see cref="Drop"/>: a model, a box collider round it and a Rigidbody,
 /// so it falls and lands like a thing.
 /// </summary>
 public class ItemPickup : MonoBehaviour
@@ -14,6 +15,10 @@ public class ItemPickup : MonoBehaviour
 
     public string label = "ITEM";
     public float reach = 2.2f;
+    /// <summary>No "[E] PICK UP" prompt on the HUD (an easter egg: you have to know).</summary>
+    public bool hidden;
+    /// <summary>Only when the crosshair is on it (the eye's ray hits one of its colliders first), not just in reach.</summary>
+    public bool needsAim;
     /// <summary>Adds the item under the actor's Items object and returns it.</summary>
     public Func<Transform, ActorItem> make;
     /// <summary>If set, called after the item was given instead of destroying this object (a real thing that is carried,
@@ -33,7 +38,34 @@ public class ItemPickup : MonoBehaviour
         {
             if (k == null || k.make == null) continue;
             float d = Vector3.Distance(p, k.transform.position);
-            if (d <= k.reach && d < bd) { bd = d; best = k; }
+            if (d <= k.reach && d < bd && (!k.needsAim || Aimed(a) == k)) { bd = d; best = k; }
+        }
+        return best;
+    }
+
+    static readonly RaycastHit[] aimBuf = new RaycastHit[16];
+    const float AimRange = 3f, AimSlack = 0.05f;
+    /// <summary>The pickup under the crosshair, or null. The eye's ray (the actor's own colliders skipped): its first hit if
+    /// that is a pickup; else a 5 cm cast finds pickups just beside the ray (a hammer lying flat is 3 cm tall) as long as
+    /// they aren't behind what the ray hits (a wall in between).</summary>
+    static ItemPickup Aimed(AstronautController a)
+    {
+        if (a.Look == null) return null;
+        var ray = new Ray(a.Look.position, a.Look.forward);
+        int n = Physics.RaycastNonAlloc(ray, aimBuf, AimRange, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        Collider first = null; float wall = AimRange;
+        for (int i = 0; i < n; i++)
+            if (!aimBuf[i].collider.transform.IsChildOf(a.transform) && aimBuf[i].distance < wall) { wall = aimBuf[i].distance; first = aimBuf[i].collider; }
+        var direct = first != null ? first.GetComponentInParent<ItemPickup>() : null;
+        if (direct != null) return direct;
+        n = Physics.SphereCastNonAlloc(ray, AimSlack, aimBuf, AimRange, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        ItemPickup best = null; float bd = float.PositiveInfinity;
+        for (int i = 0; i < n; i++)
+        {
+            var h = aimBuf[i];
+            if (h.distance <= 0f || h.distance > wall + AimSlack || h.distance >= bd || h.collider.transform.IsChildOf(a.transform)) continue;
+            var k = h.collider.GetComponentInParent<ItemPickup>();
+            if (k != null) { bd = h.distance; best = k; }
         }
         return best;
     }

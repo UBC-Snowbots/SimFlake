@@ -418,10 +418,10 @@ MonoBehaviour:
   mass: 100
   mouseSensitivity: 2
   standHeight: 1.8
-  crouchHeight: 1.2
+  crouchHeight: 1.1
   eyeHeight: 1.64
-  crouchEyeHeight: 1.15
-  crouchHipDrop: 0.36
+  crouchEyeHeight: 1.05
+  crouchHipDrop: 0.46
   view: 0
   thirdPersonDistance: 2.6
   thirdPersonOrbit: 0

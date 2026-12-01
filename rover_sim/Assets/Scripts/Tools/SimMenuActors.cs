@@ -177,7 +177,7 @@ public partial class SimMenu
 
         // an item in reach
         var pickup = ItemPickup.Nearest(a);
-        if (pickup != null && !wheelOpen)
+        if (pickup != null && !pickup.hidden && !wheelOpen)
         {
             var pr = new Rect(viewW / 2 - 160, viewH / 2 + 34, 320, 26);
             Fill(pr, new Color(0.02f, 0.07f, 0.10f, 0.6f));
