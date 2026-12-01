@@ -68,6 +68,8 @@ public class KeyboardProp : MonoBehaviour
     public event Action<KeyboardProp, KeyDef, bool> KeyEvent;
     /// <summary>(keyboard, typed text) after each character / backspace.</summary>
     public event Action<KeyboardProp, string> TypedChanged;
+    /// <summary>The text was reset by <see cref="ClearTyped"/> (not by backspacing): a display does a full refresh.</summary>
+    public event Action<KeyboardProp> Cleared;
     /// <summary>(key, event, mechanical energy J) for this keyboard's switches.</summary>
     public event Action<KeyboardKey, KeyboardKey.SwitchEvent, float> SwitchEvents;
 
@@ -87,7 +89,8 @@ public class KeyboardProp : MonoBehaviour
     static Mesh housingUnit, stabUnit;
 
     public KeyboardKey Key(string id) => byId.TryGetValue(id, out var k) ? k : null;
-    public void ClearTyped() { typed.Clear(); TypedChanged?.Invoke(this, ""); }
+    /// <summary>Empties the typed text, like the judges resetting the display: fires <see cref="Cleared"/>, then <see cref="TypedChanged"/>.</summary>
+    public void ClearTyped() { typed.Clear(); Cleared?.Invoke(this); TypedChanged?.Invoke(this, ""); }
 
     void Awake() => Build();
 

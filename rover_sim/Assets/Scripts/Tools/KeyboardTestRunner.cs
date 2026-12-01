@@ -14,6 +14,9 @@ using UnityEngine;
 ///   2. a gripper-like slow push on the spacebar (heavier pusher, stabiliser);
 ///   3. a quasi-static force sweep on J: force vs travel (force_curve_&lt;n&gt;.csv), checks the tactile peak, actuation and
 ///      bottom-out against the switch spec (RTINGS' Outemu Blue: 57 gf peak, actuation at 1.9 mm, bottom-out 3.7 mm).
+/// A keyboard with an <see cref="EPaperDisplay"/> also checks the display after step 1: the typed text reaches the panel, the judges'
+/// reset (ClearTyped) is a full refresh that flashes, takes the spec's time and leaves no ghost, and a thrown ball counts as a touch
+/// (pictures: epaper_*.jpg).
 /// Sound is rendered offline to a microphone 0.5 m from the keyboard (keyboard_&lt;n&gt;.wav, events.csv) with the level of each
 /// kind of event logged. Log lines start with [KeyboardTest]; exit code 1 if a check fails.
 /// </summary>
@@ -82,6 +85,8 @@ public class KeyboardTestRunner : MonoBehaviour
             float moved = (kb.transform.position - startPos).magnitude;
             Check(moved < 0.002f, $"{kb.name}: board moved {moved * 1000:F2} mm while typing (want < 2 mm)");
             LogPeaks(kb.name + " typing");
+            var display = FindObjectsOfType<EPaperDisplay>().FirstOrDefault(d => d.keyboard == kb);
+            if (display != null) yield return DisplayCheck(kb, display);
 
             // 2. gripper-like push on the spacebar: slow, firm, heavier pusher (a contact patch of a gripper pad)
             eventPeaks.Clear();
@@ -99,6 +104,112 @@ public class KeyboardTestRunner : MonoBehaviour
         foreach (var f in failures) Debug.LogError("[KeyboardTest] FAIL " + f);
         Debug.Log($"[KeyboardTest] done: {(failures.Count == 0 ? "PASS" : failures.Count + " FAILED")} ({dir})");
         Application.Quit(failures.Count == 0 ? 0 : 1);
+    }
+
+    // ---- the e-paper display linked to a keyboard ------------------------------------------------------------------
+    IEnumerator DisplayCheck(KeyboardProp kb, EPaperDisplay d)
+    {
+        var wait = new WaitForFixedUpdate();
+        var spec = d.spec;
+        var log = new List<string>();
+        void OnDone(EPaperDisplay _, EPaperDisplay.RefreshMode m, string text, float sec) => log.Add($"{m} {F(sec)} s \"{Esc(text)}\"");
+        d.RefreshDone += OnDone;
+        Debug.Log($"[KeyboardTest] display {d.name}: {spec.displayName}, {spec.resolution.x}x{spec.resolution.y}, pixel {F(spec.PixelPitch.x)} mm, typing refresh {d.typingRefresh}");
+
+        // 1. the typed text reaches the panel (the controller was busy while typing: the latest text wins)
+        float t0 = Time.time;
+        while ((d.Busy || d.ShownText != kb.Typed) && Time.time - t0 < 3f * spec.fullRefresh) yield return wait;
+        Check(d.ShownText == kb.Typed && !d.Busy, $"{d.name}: shows \"{Esc(d.ShownText)}\" = typed \"{Esc(kb.Typed)}\" ({d.Refreshes} refreshes: {string.Join(", ", log)})");
+        Check(d.DarkPixels > 200, $"{d.name}: {d.DarkPixels} dark pixels for the text");
+        yield return DisplayShots(d, "typed");
+
+        // 2. the judges' reset: a full refresh to blank, flashing, in the spec's time, no ghost left
+        log.Clear();
+        kb.ClearTyped();
+        float start = Time.time, minMean = 1f, maxMean = 0f;
+        bool shotMid = false;
+        yield return null;
+        while (d.Busy && Time.time - start < 3f * spec.fullRefresh)
+        {
+            float m = d.MeanState();
+            minMean = Mathf.Min(minMean, m); maxMean = Mathf.Max(maxMean, m);
+            if (!shotMid && m < 0.15f) { shotMid = true; yield return DisplayShots(d, "full_refresh_flash", true); }
+            yield return null;
+        }
+        float took = Time.time - start;
+        Check(!d.Busy && d.ShownText == "", $"{d.name}: reset to blank ({string.Join(", ", log)})");
+        Check(Mathf.Abs(took - spec.fullRefresh) < 0.15f * spec.fullRefresh + 0.1f, $"{d.name}: full refresh took {F(took)} s (spec {F(spec.fullRefresh)} s)");
+        Check(minMean < 0.1f && maxMean > 0.95f, $"{d.name}: full refresh flashes (panel mean state {F(minMean)}..{F(maxMean)})");
+        Check(d.DarkPixels == 0 && d.MeanState() > 0.999f, $"{d.name}: blank and ghost-free after the full refresh (mean {F(d.MeanState())})");
+
+        // 3. partial update speed and ghosting: one letter
+        log.Clear();
+        start = Time.time;
+        d.Show("A");
+        yield return null;
+        while (d.Busy || d.ShownText != "A") { if (Time.time - start > 3f * spec.fullRefresh) break; yield return null; }
+        took = Time.time - start;
+        if (d.typingRefresh == EPaperDisplay.RefreshMode.Partial)
+            Check(Mathf.Abs(took - spec.partialRefresh) < 0.1f + 0.5f * spec.partialRefresh, $"{d.name}: partial refresh took {F(took)} s (spec {F(spec.partialRefresh)} s)");
+        d.Show("");
+        start = Time.time;
+        yield return null;
+        while (d.Busy || d.ShownText != "") { if (Time.time - start > 3f * spec.fullRefresh) break; yield return null; }
+        float ghostMean = d.MeanState();
+        Debug.Log($"[KeyboardTest] {d.name}: after a partial 'A' and back to blank the panel mean is {ghostMean:F5} (ghost {spec.ghost:F2} of the range on the changed pixels)");
+        if (spec.ghost > 0 && d.typingRefresh == EPaperDisplay.RefreshMode.Partial) Check(ghostMean < 0.9999f, $"{d.name}: a partial refresh leaves a ghost");
+        d.ResetDisplay();
+        while (!d.Busy) yield return null;
+        while (d.Busy) yield return null;
+
+        // 4. "don't touch the screen": a 50 g ball thrown at it counts as a touch
+        int before = d.Touches;
+        var ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        ball.name = "Test ball";
+        ball.transform.localScale = Vector3.one * 0.03f;
+        Vector3 face = d.transform.position + d.transform.up * 0.01f;
+        ball.transform.position = face + d.transform.up * 0.12f;
+        var rb = ball.AddComponent<Rigidbody>();
+        rb.mass = 0.05f; rb.useGravity = false; rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        rb.velocity = -d.transform.up * 1.5f;
+        for (int i = 0; i < 40 && d.Touches == before; i++) yield return wait;
+        Check(d.Touches > before, $"{d.name}: a ball thrown at it counts as a touch ({d.Touches - before}, by {d.LastToucher})");
+        Destroy(ball);
+        d.RefreshDone -= OnDone;
+        for (int i = 0; i < 5; i++) yield return wait;
+        // put the typing text back for the pictures at the end
+        kb.ClearTyped();
+    }
+
+    IEnumerator DisplayShots(EPaperDisplay d, string tag, bool onlyClose = false)
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) yield break;
+        yield return new WaitForEndOfFrame();
+        var cam = new GameObject("Display test camera").AddComponent<Camera>();
+        cam.nearClipPlane = 0.01f; cam.farClipPlane = 100;
+        var main = Camera.main;
+        if (main != null) { cam.clearFlags = main.clearFlags; cam.backgroundColor = main.backgroundColor; }
+        Vector3 c = d.transform.position + d.transform.up * 0.008f, n = d.transform.up;
+        void Shot(string name, Vector3 from, float fov, int w, int h)
+        {
+            var rt = new RenderTexture(w, h, 24) { antiAliasing = 4 };
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            cam.fieldOfView = fov;
+            cam.transform.position = from; cam.transform.LookAt(c, Vector3.up);
+            cam.targetTexture = rt; cam.Render();
+            RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0); tex.Apply(); RenderTexture.active = null;
+            File.WriteAllBytes(Path.Combine(dir, $"epaper_{tag}_{name}.jpg"), tex.EncodeToJPG(92));
+            cam.targetTexture = null; rt.Release(); Destroy(tex);
+        }
+        Shot("close", c + n * 0.18f, 40, 1600, 1200);
+        if (!onlyClose)
+        {
+            Shot("oblique", c + n * 0.2f + d.transform.right * 0.18f + Vector3.up * 0.05f, 40, 1600, 1200);
+            // what a 640x480 camera with a 69 x 42° view (like a RealSense D435 colour stream) sees at 0.5 m and from where the rover parks
+            Shot("cam_0.5m", c + n * 0.5f, 42, 640, 480);
+            Shot("cam_3.4m", c + n * 3.4f + Vector3.up * 0.2f, 42, 640, 480);
+        }
+        Destroy(cam.gameObject);
     }
 
     static string Esc(string s) => s.Replace("\n", "\\n").Replace("\b", "\\b");

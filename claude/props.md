@@ -1,8 +1,8 @@
-# Props: interactable course objects (keyboard, rock pick hammer) and the Warehouse world
+# Props: interactable course objects (keyboard, e-paper display, rock pick hammer) and the Warehouse world
 
 The URC course objects being recreated (list: `claude/urc-interactables.md`). Each prop builds its meshes and textures in code at run
 time; the prefab only holds settings. Physics is real: keys and (later) buttons are rigid bodies a gripper pushes, and their sound comes
-from the same events. Written 2026-11-30, when the keyboard was built; the rock pick hammer was added the same day.
+from the same events. Written 2026-11-30, when the keyboard was built; the rock pick hammer and the e-paper display were added the same day.
 
 ## Files
 
@@ -14,19 +14,21 @@ from the same events. Written 2026-11-30, when the keyboard was built; the rock 
 | `Scripts/Props/Keyboard/KeyboardKey.cs` | One key: Rigidbody + ConfigurableJoint + the switch's force curve; switch events |
 | `Scripts/Props/Keyboard/KeySwitchSpec.cs` | ScriptableObject: force curve, travel points, masses, acoustics. Defaults = Outemu Blue |
 | `Scripts/Props/Keyboard/KeyboardLayout.cs` | K552 layout (87-key ANSI TKL): positions, legends, Fn legends, typed characters |
-| `Scripts/Props/Keyboard/KeyLegends.cs` | Blocky stroke font + legend atlas rasteriser (albedo + backlight emission maps) |
+| `Scripts/Props/Keyboard/KeyLegends.cs` | Blocky stroke font (lowercase too, for displays) + legend atlas rasteriser (albedo + backlight emission maps); `RasterText` for pixel buffers |
 | `Scripts/Props/Keyboard/KeyboardMeshes.cs` | Procedural meshes: OEM keycap, switch housing, stabiliser, case, box, tube |
 | `Scripts/Props/Keyboard/KeyboardRos.cs` | Optional sim-only topics (below) |
 | `Scripts/Audio/KeyboardSound.cs` | The keyboard's sound (part PROPS) |
 | `Scripts/Tools/PropPoke.cs` | LMB presses keys (mouse / astronaut hand) |
-| `Scripts/Tools/KeyboardTestRunner.cs` | `--keyboard-test` |
+| `Scripts/Tools/KeyboardTestRunner.cs` | `--keyboard-test` (also checks a display linked to a keyboard) |
+| `Scripts/Props/EPaper/EPaperSpec.cs` | ScriptableObject: one display module's panel geometry, optics, refresh timings. Defaults = Waveshare 4.2" |
+| `Scripts/Props/EPaper/EPaperDisplay.cs` | The display: builds board, glass, film, pixels, IC, flex cable; shows a keyboard's typed text; refresh phases, ghosting; touches |
 | `Scripts/Props/PropGeometry.cs` | Shared: lofted superellipse solids (`Loft`), exact mass / centre of mass / inertia of closed meshes (`MassProps`, `Apply` to a Rigidbody) |
 | `Scripts/Props/Hammer/RockPickHammer.cs` | The rock pick hammer: shape tables, meshes, hulls, mass from the shape, contacts (impacts, scraping, `Lifted`), modes |
 | `Scripts/Props/Hammer/HammerRos.cs` | Optional sim-only topics `/sim/hammer/pose`, `/sim/hammer/lifted` |
 | `Scripts/Audio/HammerSound.cs` | The hammer's sound (part PROPS) |
 | `Scripts/Tools/HammerTestRunner.cs` | `--hammer-test` |
 | `tools/props/hammer_modes.py` | Mass check and vibration modes (beam FE) of the hammer's shape; prints the `DefaultModes` table |
-| `Scripts/Editor/PropsSetup.cs` | Spec asset (created once, never overwritten), material templates, `Prefabs/Props/Keyboard/Keyboard_K552.prefab`, `Prefabs/Props/Hammer/RockPick_KEILEOHO.prefab` |
+| `Scripts/Editor/PropsSetup.cs` | Spec assets (created once, never overwritten), material templates, `Prefabs/Props/Keyboard/Keyboard_K552.prefab`, `Prefabs/Props/EPaper/EPaper_Waveshare42.prefab` (+ `.asset` spec), `Prefabs/Props/Hammer/RockPick_KEILEOHO.prefab` |
 | `Scripts/Editor/WarehouseBuilder.cs` | `Scenes/Warehouse.unity` + `Worlds/Warehouse/` |
 
 ## The keyboard (Redragon K552 KUMARA, rule 1.d.ii)
@@ -117,6 +119,49 @@ from the same events. Written 2026-11-30, when the keyboard was built; the rock 
   - bench keyboard: 52.7 gf (the cap's and finger's weight help: right);
   - 3.70 mm at full force.
 - **ArUco check:** OpenCV detects all four panel tags (ids 1-4) in the straight-on picture, 33-36 px tags at 0.5 m. None at 1.3 m.
+
+## The launch-key e-paper display (Waveshare 4.2", rule 1.d.ii)
+
+**Which display, and how sure we are** (details and sources: `urc-interactables.md` E7):
+- The rules link Amazon ASIN B074NR1SW2 with no name. Every Amazon marketplace listing for it in search results is the **Waveshare 4.2inch
+  e-Paper Module** (400x300, black/white, SPI). amazon.com itself returned 503 to us.
+- **Not settled:** the Q&A says "the same 4.3\" e-paper display (linked in rules)". The user is asking on the team Discord (2026-11-30).
+  Another display = a new `EPaperSpec` asset (and maybe a board layout), not new code.
+- **Numbers from the Waveshare 4.2" specification PDF** (rev. 2020; mechanical table, drawing p.5, optics §9) and the product page / wiki:
+  - glass 91.0 x 77.0 x 1.18 mm; active area 84.8 x 63.6 (0.212 mm pixels), 3.1 mm from three edges, 10.3 mm from the driver-IC edge
+    where the flex cable leaves; e-ink film 86.8 x 69.0; driver board 103.0 x 78.5;
+  - white reflectance 35 % typ. (30 min), contrast ratio ≥ 8 (we use 10: **estimate**), antiglare hard-coated front;
+  - full refresh 5 s, fast 1.5 s (V2 boards only; off), partial 0.4 s (footnote: ~0.3 s). Waveshare and Good Display both say to do a full
+    refresh after several partial ones (ghosting).
+- **Estimates:** board thickness 1.6 mm and colour (dark), glass centred on the board, mounting holes 3 mm in from the corners, 5 mm standoffs,
+  IC / RTV / flex sizes, the number of flashes in a full refresh (2 black/white pairs), ghosting (5 % of the range per partial change),
+  smoothness 0.3.
+- **Unknown, so guessed:** what the judges' software draws (font, size, layout), how it refreshes, where the display is mounted. The sim draws
+  the typed text 1-bit in our stroke font, cap height 36 px (7.6 mm), from the top-left, wrapping and scrolling; all fields on the component.
+
+**How it works** (`EPaperDisplay`):
+- **Pixels:** a 400x300 state buffer (0 = dark, 1 = white) shown through a texture. Reflectance maps to sRGB albedo, so it looks grey like real
+  e-paper next to white paper.
+- **What it shows:** `keyboard`'s `Typed` (event `TypedChanged`). `KeyboardProp.ClearTyped()` (and `/sim/keyboard/clear`, the judges' reset)
+  fires the new `Cleared` event: a **full refresh** to blank. Typing uses `typingRefresh` (Partial). `Show(text)` / `ResetDisplay()` drive it
+  without a keyboard.
+- **The controller is busy while it refreshes** (`Busy`): newer text waits and the latest wins (fast typing skips frames). `fullEvery` = force
+  a full refresh after n partial ones (0 = never; what the judges do is unknown).
+- **Refresh phases:** full = inverted old image, (black, white) x 2, new image; fast = inverted old, new; partial = only the changed pixels, to
+  the new image less the ghost. Pixels approach each phase's target exponentially (98 % by its end), so a camera catches the flash.
+  `RefreshDone` (mode, text, seconds), `ShownText`, `Refreshes`, `DarkPixels`, `MeanState()`.
+- **Touches** ("Please don't touch the screen: It is delicate and rovers are not!", Q&A Equip Q2): one box collider over the module; any
+  rigid body or articulation touching it counts (`Touches`, `LastToucher`, `Touched` event, a warning in the log). The impulse is often 0
+  (CCD contacts report a step early). Nothing breaks.
+
+**Test** (part of `--keyboard-test`, for a keyboard with a linked display). Results 2026-11-30, PASS:
+- typed "Hello URCx" reaches the panel (a 5.0 s full refresh from the test's reset, then one 0.41 s partial: the controller was busy for the
+  rest), 3139 dark pixels;
+- reset: full refresh 5.19 s measured (spec 5), flashes (panel mean 0..1), blank and ghost-free after;
+- partial 'A': 0.42 s; back to blank leaves a ghost (mean 0.99981);
+- a 50 g ball thrown at it: 1 touch.
+- Pictures `epaper_*.jpg`: close, oblique, mid-flash, and 640x480 / 42° vertical views from 0.5 m (legible) and 3.4 m (the rover's parking
+  spot: not legible).
 
 ## The rock pick hammer (KEILEOHO 32 oz, rules 1.e.viii Fetch / 1.e.x Give)
 
@@ -212,6 +257,8 @@ on terrain it tests 2 m east of the site's hammer. Add `-nographics` to skip the
   - **Tag size:** in the figure the tags are white squares as big as ~2 cm at the keyboard's scale, with the same 1-cell border as the AR
     posts, so 2 cm = the whole printed square.
   - **Placement:** the panel itself is our guess at a lander mounting.
+- **Launch-key display:** the Waveshare 4.2" e-paper (landscape) 2 cm above the top tags, linked to the panel keyboard. The panel is now
+  0.32 m tall (0.115 below the keyboard's centre, 0.205 above). The layout is our guess.
 - **Rover:** chassis_2026 parked 3.4 m in front of the panel, inside a yellow ROVER TEST AREA. Mount the arm with ROVER AND WORLD >
   CONFIGURATION > ARM.
 - **Rock pick hammer** lying on the floor of the rover test area at (1.4, 4.8), handle at 35°, with a floor label and `/sim/hammer/*`
@@ -234,7 +281,11 @@ Positions are the constants at the top.
   - The sound is uncalibrated (see above).
   - The grip colour isn't confirmed.
 
-- The **e-paper display** (4.3", 800x600, linked with the keyboard; judges reset it). Typed text is already in `KeyboardProp.Typed`.
+- **E-paper display:**
+  - Model to confirm (4.2" link vs "4.3"" in the Q&A; the user is asking the team). Its layout, font and refresh policy are guesses.
+  - No glass breakage, no temperature effect on refresh times (the panel is rated 0-50 °C; Utah sun could exceed that).
+  - **Existing Warehouse bug seen in its pictures:** the builder's TextMesh labels (rack placards) draw through solid geometry (the built-in font
+    material), so they show up over the panel in camera images. Worth fixing before using Warehouse images for vision work.
 - No lander yet: the panel is a stand-in.
 - Keys are pressed by contact or `Press`. Nobody has tried the arm on them yet: whether the gripper can press one 19 mm key without its
   neighbours is untested (a pointer tool on the end effector may be needed).

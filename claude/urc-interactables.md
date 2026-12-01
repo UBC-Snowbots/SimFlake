@@ -2,7 +2,7 @@
 
 To-do list for recreating the URC 2027 course objects in the sim. Every object, sign, marker or fixture the rover (or drone) has
 to interact with is listed by mission. For each one: what the rules and the Q&A actually say, how much detail that is, and
-what the sim has today. Nothing here has been built yet; this is the list to review first.
+what the sim has today. Built so far: the keyboard (E6), the e-paper display (E7) and the rock pick hammer (A3).
 
 How the rules themselves are summarised (scoring, astronaut tasks, what UrcAutonomySite models): `claude/urc-rules.md`.
 
@@ -15,7 +15,7 @@ How the rules themselves are summarised (scoring, astronaut tasks, what UrcAuton
 - **URC 2027 Q&A**: <https://urc.marssociety.org/home/requirements-guidelines/qa>. The PDF preamble says it counts as rules.
   The last update logged on the page is 2026-11-12 (Autonomy Q33). Below, "Q&A Equip Q2" means the Equipment section, question 2.
   The Q&A entries are paraphrased here; read the page for the exact wording.
-- **Product links in the PDF** (keyboard, display, hammer, hose): Amazon returned 503 and Lowe's returned 403 to automated
+- **Product links in the PDF** (keyboard, display, hammer, hose; the display was later identified by its ASIN too, see E7): Amazon returned 503 and Lowe's returned 403 to automated
   fetches, so their specs are **not confirmed** (the hammer was later identified by its ASIN in search results, see A3). Someone needs to open them in a browser. Where the product is identified below,
   that comes from the model number or from the Q&A.
 
@@ -44,7 +44,7 @@ high. The mission lasts 30 minutes and the tasks can be done in any order (1.d.i
 | E4 | **Drawer** on the lander | 1.d.ii | Open it, put the cache into a **tight-fitting** space, close it. | Vague (no size, slide direction or handle) | Nothing |
 | E5 | **Latched hinged panel** | 1.d.ii | Undo the latch and open the panel. The latch type isn't given. | Vague | Nothing |
 | E6 | **Keyboard** (autonomous typing) | 1.d.ii, Q&A Equip Q2, Q3, Q6 | **Redragon K552** (87-key tenkeyless, linked in the PDF), **mounted vertically**. **2 x 2 cm ArUco 4x4_50** tags by the corners. From the figure: **id 1 top-left, 2 bottom-left, 3 bottom-right, 4 top-right**. The launch key is 3-6 letters, given before the mission. Backspace may be used for corrections. Keys don't auto-repeat when held, but do repeat if released and pressed again. Score = the best attempt, with no penalty for aborting. Same keyboard as in earlier years. | **Exact** (product and tags) | **Built** (2026-11-30): `KeyboardProp`, physical keys with the Outemu Blue curve and sound; the panel with tags 1-4 in the Warehouse (`claude/props.md`) |
-| E7 | **Launch-key display** | 1.d.ii, Q&A Equip Q2, Q3 | A **4.3" e-paper** display (Q&A). The PDF links Amazon ASIN B074NR1SW2, most likely the Waveshare 4.3" e-Paper UART module (800x600, black and white, about 1.5 s full refresh); **not confirmed**. Judges reset it between attempts. It must not be touched. | Exact-ish (size and type, model unconfirmed) | Nothing |
+| E7 | **Launch-key display** | 1.d.ii, Q&A Equip Q2, Q3 | The PDF links Amazon ASIN **B074NR1SW2** (bare link, no name). Every Amazon marketplace listing for that ASIN in search results (2026-11-30; amazon.com itself returned 503) names it the **Waveshare 4.2" e-Paper Module**: 400x300, black/white (4 grey), SPI, no backlight. Waveshare product page: outline 103.0 x 78.5 mm, active area 84.8 x 63.6 mm, full refresh 5 s, fast refresh 1.5 s (V2 only), partial ~0.3-0.4 s, >170° viewing angle. **Conflict:** the Q&A (Equip Q3, and the 2025/2026 Q&A) says "the same 4.3\" e-paper display (linked in rules)"; Waveshare's 4.3" is a different, UART 800x600 module, so 4.3 is probably a slip for 4.2. Not given anywhere: what it shows (font, size, layout), its orientation or mounting, the board revision. Judges reset it between attempts. It must not be touched ("It is delicate and rovers are not!"). The rules' figure shows only the keyboard, not the display. | Exact-ish (product from the ASIN; content and mounting unknown) | **Built** (2026-11-30): `EPaperDisplay` with the Waveshare 4.2" spec, above the panel keyboard in the Warehouse, showing what's typed (`claude/props.md`). Model still to confirm with the team |
 | E8 | **Tubular pin tumbler locks (2) + key** | 1.d.ii | Take the key out of one panel-mounted lock, insert it into the other, turn it. **1 x 1 cm ArUco** tags on the key and by the corners of the keyhole, "similar to" the figure. In the figure, the keyhole corners use **ids 1-4** in the same layout as the keyboard, and the two keys shown carry **ids 5 and 6**. | Partial (tags given, the lock and panel geometry not) | Nothing |
 | E9 | **Fuel hose with cam-lock fitting** | 1.d.ii | Connect a hose from a **fuel tank** to the lander. **1.5" cam-lock** fitting, push-on, with the internal gasket cut to half thickness. "A hose" links to a DEWALT polyester hose at Lowe's (blocked; length and diameter unknown). The cam-lock type (A/B/C/D…), the tank and where the hose starts aren't given. | Partial | Nothing |
 | E10 | **¼-turn lever valve** | 1.d.ii | "Turn a ¼-turn lever valve handle." There's no size, orientation or torque. | Vague (mechanism only) | Nothing |

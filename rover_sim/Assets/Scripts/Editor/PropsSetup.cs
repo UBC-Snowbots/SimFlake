@@ -18,9 +18,12 @@ namespace SimFlake.EditorTools
         public const string MatDir = Dir + "/Materials";
         public const string HammerDir = "Assets/Prefabs/Props/Hammer";
         public const string HammerPrefab = HammerDir + "/RockPick_KEILEOHO.prefab";
+        public const string EPaperDir = "Assets/Prefabs/Props/EPaper";
+        public const string EPaperPrefab = EPaperDir + "/EPaper_Waveshare42.prefab";
+        public const string EPaperSpecPath = EPaperDir + "/EPaper_Waveshare42.asset";
 
-        [MenuItem("SimFlake/Props/Set Up Props (keyboard, hammer)", priority = 330)]
-        public static void SetUp() { EnsureKeyboard(); EnsureHammer(); }
+        [MenuItem("SimFlake/Props/Set Up Props (keyboard, display, hammer)", priority = 330)]
+        public static void SetUp() { EnsureKeyboard(); EnsureEPaper(); EnsureHammer(); }
 
         public static void SetUpFromCommandLine()
         {
@@ -85,6 +88,32 @@ namespace SimFlake.EditorTools
             Object.DestroyImmediate(go);
             AssetDatabase.SaveAssets();
             Debug.Log("[Props] saved " + HammerPrefab);
+            return prefab;
+        }
+
+        /// <summary>The launch-key e-paper display (URC 2027 1.d.ii: Waveshare 4.2"). Spec asset created once (never overwritten);
+        /// prefab and materials rewritten. It builds itself on Awake.</summary>
+        public static GameObject EnsureEPaper()
+        {
+            Directory.CreateDirectory(EPaperDir);
+            var spec = AssetDatabase.LoadAssetAtPath<EPaperSpec>(EPaperSpecPath);
+            if (spec == null)
+            {
+                spec = ScriptableObject.CreateInstance<EPaperSpec>();
+                AssetDatabase.CreateAsset(spec, EPaperSpecPath);
+                Debug.Log("[Props] created " + EPaperSpecPath);
+            }
+            var go = new GameObject("EPaper_Waveshare42");
+            var d = go.AddComponent<EPaperDisplay>();
+            d.spec = spec;
+            string mats = EPaperDir + "/Materials";
+            d.screenMaterial = Template("EPaper_Screen", Color.white, 0, spec.smoothness, false, mats);
+            d.boardMaterial = Template("EPaper_Board", spec.boardColor, 0, 0.55f, false, mats);
+            d.glassMaterial = Template("EPaper_Glass", new Color(0.32f, 0.33f, 0.34f), 0.2f, 0.85f, false, mats);
+            var prefab = PrefabUtility.SaveAsPrefabAsset(go, EPaperPrefab);
+            Object.DestroyImmediate(go);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Props] saved " + EPaperPrefab);
             return prefab;
         }
 

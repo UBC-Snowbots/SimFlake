@@ -41,6 +41,18 @@ public static class KeyLegends
         ['\\'] = "0,6 4,0", ['|'] = "2,6 2,0", [';'] = "2,4 2,3.6|2,1.2 1.4,0", [':'] = "2,4 2,3.6|2,1.2 2,0.8", ['\''] = "2,6 2,4.5",
         ['"'] = "1,6 1,4.5|3,6 3,4.5", [','] = "2,0.8 1.3,-0.6", ['<'] = "4,6 0,3 4,0", ['.'] = "2,0.4 2,0", ['>'] = "0,6 4,3 0,0",
         ['/'] = "0,0 4,6", ['?'] = "0,5 1,6 3,6 4,5 4,4 2,3 2,2|2,0.4 2,0",
+        // lowercase (x-height 4, descenders to -2): only used case-sensitively (displays); keycap legends are upper case
+        ['a'] = "4,4 4,0|4,3 3,4 1,4 0,3 0,1 1,0 3,0 4,1", ['b'] = "0,6 0,0|0,3 1,4 3,4 4,3 4,1 3,0 1,0 0,1",
+        ['c'] = "4,4 1,4 0,3 0,1 1,0 4,0", ['d'] = "4,6 4,0|4,3 3,4 1,4 0,3 0,1 1,0 3,0 4,1",
+        ['e'] = "0,2 4,2 4,3 3,4 1,4 0,3 0,1 1,0 4,0", ['f'] = "4,6 2,6 1,5 1,0|0,4 3,4",
+        ['g'] = "4,4 4,-1 3,-2 0,-2|4,3 3,4 1,4 0,3 0,1 1,0 3,0 4,1", ['h'] = "0,6 0,0|0,3 1,4 3,4 4,3 4,0",
+        ['i'] = "2,4 2,0|2,6 2,5.5", ['j'] = "3,4 3,-1 2,-2 0,-2|3,6 3,5.5", ['k'] = "0,6 0,0|4,4 1,2 0,2|1,2 4,0",
+        ['l'] = "1,6 2,6 2,1 3,0", ['m'] = "0,4 0,0|0,3 1,4 2,3 2,0|2,3 3,4 4,3 4,0", ['n'] = "0,4 0,0|0,3 1,4 3,4 4,3 4,0",
+        ['o'] = "1,0 0,1 0,3 1,4 3,4 4,3 4,1 3,0 1,0", ['p'] = "0,4 0,-2|0,3 1,4 3,4 4,3 4,1 3,0 1,0 0,1",
+        ['q'] = "4,4 4,-2|4,3 3,4 1,4 0,3 0,1 1,0 3,0 4,1", ['r'] = "0,4 0,0|0,2 2,4 4,4",
+        ['s'] = "4,4 1,4 0,3 1,2 3,2 4,1 3,0 0,0", ['t'] = "1,6 1,1 2,0 4,0|0,4 3,4", ['u'] = "0,4 0,1 1,0 3,0 4,1|4,4 4,0",
+        ['v'] = "0,4 2,0 4,4", ['w'] = "0,4 1,0 2,2 3,0 4,4", ['x'] = "0,4 4,0|0,0 4,4", ['y'] = "0,4 2,0|4,4 1,-2",
+        ['z'] = "0,4 4,4 0,0 4,0",
         [KeyboardLayout.Left] = "4,3 0,3|1.5,4.5 0,3 1.5,1.5", [KeyboardLayout.Right] = "0,3 4,3|2.5,4.5 4,3 2.5,1.5",
         [KeyboardLayout.Up] = "2,0 2,6|0.5,4.5 2,6 3.5,4.5", [KeyboardLayout.Down] = "2,6 2,0|0.5,1.5 2,0 3.5,1.5",
         [KeyboardLayout.IcoWin] = "0,0 1.7,0 1.7,2.7 0,2.7 0,0|2.3,0 4,0 4,2.7 2.3,2.7 2.3,0|0,3.3 1.7,3.3 1.7,6 0,6 0,3.3|2.3,3.3 4,3.3 4,6 2.3,6 2.3,3.3",
@@ -83,20 +95,8 @@ public static class KeyLegends
             for (int i = 0; i < s.Length; i++)
             {
                 if (!Glyphs.TryGetValue(char.ToUpperInvariant(s[i]), out var g)) continue;
-                foreach (var poly in g.Split('|'))
-                {
-                    var pts = poly.Split(' ');
-                    Vector2 prev = default;
-                    for (int j = 0; j < pts.Length; j++)
-                    {
-                        var xy = pts[j].Split(',');
-                        var p = new Vector2(x0 + (i * adv + float.Parse(xy[0], System.Globalization.CultureInfo.InvariantCulture)) * unit,
-                                            y0 + float.Parse(xy[1], System.Globalization.CultureInfo.InvariantCulture) * unit);
-                        if (j > 0) Line(prev, p, sw, lit);
-                        else if (pts.Length == 1) Line(p, p, sw, lit);
-                        prev = p;
-                    }
-                }
+                var o = new Vector2(x0 + i * adv * unit, y0);
+                foreach (var (a, b) in Segments(g)) Line(o + a * unit, o + b * unit, sw, lit);
             }
         }
 
@@ -107,6 +107,45 @@ public static class KeyLegends
             Line(c + new Vector2(h.x, -h.y), c + new Vector2(h.x, h.y), w, lit);
             Line(c + new Vector2(h.x, h.y), c + new Vector2(-h.x, h.y), w, lit);
             Line(c + new Vector2(-h.x, h.y), c + new Vector2(-h.x, -h.y), w, lit);
+        }
+    }
+
+    /// <summary>A glyph's strokes in font units (4 x 6 grid, y up); a single point is a zero-length segment (a dot).</summary>
+    static IEnumerable<(Vector2 a, Vector2 b)> Segments(string glyph)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        foreach (var poly in glyph.Split('|'))
+        {
+            var pts = poly.Split(' ');
+            Vector2 prev = default;
+            for (int j = 0; j < pts.Length; j++)
+            {
+                var xy = pts[j].Split(',');
+                var p = new Vector2(float.Parse(xy[0], inv), float.Parse(xy[1], inv));
+                if (j > 0) yield return (prev, p);
+                else if (pts.Length == 1) yield return (p, p);
+                prev = p;
+            }
+        }
+    }
+
+    /// <summary>Advance of one character in cap heights (the font is monospaced).</summary>
+    public const float AdvancePerCap = 5.5f / 6f;
+
+    /// <summary>
+    /// Rasterises text in this stroke font into a coverage buffer (w x h, row 0 = bottom), case-sensitive (lowercase has
+    /// its own glyphs; anything without a glyph is a blank of one advance). For displays. <paramref name="capPx"/> = height of
+    /// a capital, <paramref name="strokePx"/> = line width.
+    /// </summary>
+    public static void RasterText(float[] cov, int w, int h, string s, Vector2 leftBaselinePx, float capPx, float strokePx)
+    {
+        float unit = capPx / 6f, adv = 5.5f;
+        var clip = new RectInt(0, 0, w, h);
+        for (int i = 0; i < s.Length; i++)
+        {
+            if (!Glyphs.TryGetValue(s[i], out var g) && !Glyphs.TryGetValue(char.ToUpperInvariant(s[i]), out g)) continue;
+            var o = leftBaselinePx + new Vector2(i * adv * unit, 0);
+            foreach (var (a, b) in Segments(g)) RasterPx(cov, w, clip, o + a * unit, o + b * unit, strokePx * 0.5f);
         }
     }
 
@@ -160,12 +199,14 @@ public static class KeyLegends
         return (albedo, emission, plain);
     }
 
-    static void Raster(float[] buf, int stride, RectInt cell, Vector2 origin, Stroke s)
+    static void Raster(float[] buf, int stride, RectInt cell, Vector2 origin, Stroke s) =>
+        RasterPx(buf, stride, cell, origin + s.a * PxPerMm, origin + s.b * PxPerMm, s.w * 0.5f * PxPerMm);
+
+    /// <summary>Anti-aliased capsule from a to b (pixels, half width hw) into buf, max-blended, clipped to <paramref name="clip"/>.</summary>
+    static void RasterPx(float[] buf, int stride, RectInt clip, Vector2 a, Vector2 b, float hw)
     {
-        Vector2 a = origin + s.a * PxPerMm, b = origin + s.b * PxPerMm;
-        float hw = s.w * 0.5f * PxPerMm;
-        int x0 = Mathf.Max(cell.xMin, Mathf.FloorToInt(Mathf.Min(a.x, b.x) - hw - 1)), x1 = Mathf.Min(cell.xMax - 1, Mathf.CeilToInt(Mathf.Max(a.x, b.x) + hw + 1));
-        int y0 = Mathf.Max(cell.yMin, Mathf.FloorToInt(Mathf.Min(a.y, b.y) - hw - 1)), y1 = Mathf.Min(cell.yMax - 1, Mathf.CeilToInt(Mathf.Max(a.y, b.y) + hw + 1));
+        int x0 = Mathf.Max(clip.xMin, Mathf.FloorToInt(Mathf.Min(a.x, b.x) - hw - 1)), x1 = Mathf.Min(clip.xMax - 1, Mathf.CeilToInt(Mathf.Max(a.x, b.x) + hw + 1));
+        int y0 = Mathf.Max(clip.yMin, Mathf.FloorToInt(Mathf.Min(a.y, b.y) - hw - 1)), y1 = Mathf.Min(clip.yMax - 1, Mathf.CeilToInt(Mathf.Max(a.y, b.y) + hw + 1));
         Vector2 ab = b - a;
         float len2 = Mathf.Max(ab.sqrMagnitude, 1e-6f);
         for (int py = y0; py <= y1; py++)
