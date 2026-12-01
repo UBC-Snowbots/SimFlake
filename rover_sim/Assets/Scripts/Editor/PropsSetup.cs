@@ -21,9 +21,12 @@ namespace SimFlake.EditorTools
         public const string EPaperDir = "Assets/Prefabs/Props/EPaper";
         public const string EPaperPrefab = EPaperDir + "/EPaper_Waveshare42.prefab";
         public const string EPaperSpecPath = EPaperDir + "/EPaper_Waveshare42.asset";
+        public const string LockDir = "Assets/Prefabs/Props/Lock";
+        public const string LockPrefab = LockDir + "/Lock_Tubular7Pin.prefab";
+        public const string KeyPrefab = LockDir + "/Key_Tubular7Pin.prefab";
 
-        [MenuItem("SimFlake/Props/Set Up Props (keyboard, display, hammer)", priority = 330)]
-        public static void SetUp() { EnsureKeyboard(); EnsureEPaper(); EnsureHammer(); }
+        [MenuItem("SimFlake/Props/Set Up Props (keyboard, display, hammer, locks)", priority = 330)]
+        public static void SetUp() { EnsureKeyboard(); EnsureEPaper(); EnsureHammer(); EnsureLock(); }
 
         public static void SetUpFromCommandLine()
         {
@@ -115,6 +118,33 @@ namespace SimFlake.EditorTools
             AssetDatabase.SaveAssets();
             Debug.Log("[Props] saved " + EPaperPrefab);
             return prefab;
+        }
+
+        /// <summary>The lander's tubular cam lock and its key (URC 2027 1.d.ii). Settings only, they build themselves on Awake.
+        /// Rewritten every time.</summary>
+        public static (GameObject lockPrefab, GameObject keyPrefab) EnsureLock()
+        {
+            Directory.CreateDirectory(LockDir);
+            string mats = LockDir + "/Materials";
+            Template("Aruco_Paper", Color.white, 0, 0.12f);
+            var go = new GameObject("Lock_Tubular7Pin");
+            var l = go.AddComponent<TubularLock>();
+            l.bezelMaterial = Template("Lock_Bronze", new Color(0.42f, 0.3f, 0.2f), 0.8f, 0.5f, false, mats);
+            l.faceMaterial = Template("Lock_Chrome", new Color(0.66f, 0.7f, 0.76f), 0.8f, 0.45f, false, mats);
+            l.darkMaterial = Template("Lock_Dark", new Color(0.03f, 0.03f, 0.03f), 0.2f, 0.3f, false, mats);
+            l.steelMaterial = Template("Lock_Steel", new Color(0.6f, 0.6f, 0.6f), 0.85f, 0.5f, false, mats);
+            l.paperMaterial = ArucoPaper;
+            var lockPrefab = PrefabUtility.SaveAsPrefabAsset(go, LockPrefab);
+            Object.DestroyImmediate(go);
+            go = new GameObject("Key_Tubular7Pin");
+            var k = go.AddComponent<TubularKey>();
+            k.metalMaterial = Template("Key_Nickel", k.metalColor, 0.85f, 0.68f, false, mats);
+            k.paperMaterial = ArucoPaper;
+            var keyPrefab = PrefabUtility.SaveAsPrefabAsset(go, KeyPrefab);
+            Object.DestroyImmediate(go);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Props] saved " + LockPrefab + ", " + KeyPrefab);
+            return (lockPrefab, keyPrefab);
         }
 
         public static Material ArucoPaper => AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/Aruco_Paper.mat");

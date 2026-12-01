@@ -40,5 +40,18 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
   `UNITY_DECLARE_TEX2D` and lets the normal maps and the ground-colour map borrow their samplers. Don't add `sampler2D`s there.
 - The scenes' `CompressedCameraCapture` components are disabled (team choice); enable them for a JPEG feed.
 - The project is in **Gamma** colour space: `Material.SetColor` takes the colour as is. Don't pass `Color.linear` (emission came out dark).
-- ConfigurableJoint linear limits are symmetric about the anchor (put the anchor at mid-travel), and a small `contactDistance` lets a fast
-  light body run ~0.3 mm through the limit in one 5 ms step: use a large one (keys use half the travel).
+- ConfigurableJoint linear limits are symmetric about the anchor (put the anchor at mid-travel). PhysX only enforces a limit that is
+  within `contactDistance` of the body at the start of a step, so a light part pushed hard crosses its whole range in one 5 ms step and
+  runs through the far stop (a button cap under 8 N went 16.7 mm on a 4 mm stroke). Use a `contactDistance` larger than the whole range
+  (`PropJoints.Always`): both stops are always in the solver. The keyboard's keys use half the travel and only get away with it
+  because a finger's force ramps up.
+- **PhysX's twist is the opposite sense to Unity's rotation** about a ConfigurableJoint's x axis (`PropJoints.TwistSign = -1`). With the
+  wrong sign every one-sided angular range is mirrored. Unity also clamps angular X limits to ±177°. So build a turning part at the
+  middle of its range with symmetric limits, then turn it to its start (`RotaryControl`); that doesn't depend on the sign at all.
+- After creating a joint, set a start pose on the **Rigidbody** too (`body.rotation`), not just the transform: an interpolated body
+  kept its own pose, and knobs started at mid-range.
+- An implicit spring (`PropJoints.ImplicitSpring`) needs the other forces acting this step (`fExt`). Without them a spring holding a
+  static load reads 1 + k dt²/m too soft (~3x on an 8 g button cap).
+- TextMesh labels must not use `font.material`: its GUI/Text Shader doesn't depth-test, so labels drew through walls and props in
+  camera images. Builders use `WorldText.Material(font)` (Resources/WorldText.mat, shader SimFlake/WorldText). Scenes built
+  before that are fixed when they load (`WorldText.FixLabels`, logs `[WorldText] n labels moved`).

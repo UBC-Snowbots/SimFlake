@@ -141,7 +141,7 @@ public static class PickupTruck
             var tm = go.AddComponent<TextMesh>();
             tm.font = font; tm.text = text; tm.fontSize = 96; tm.characterSize = size; tm.color = c;
             tm.anchor = TextAnchor.MiddleCenter; tm.alignment = TextAlignment.Center;
-            go.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+            go.GetComponent<MeshRenderer>().sharedMaterial = WorldText.Material(font);
         }
         var blue = new Color(0.08f, 0.22f, 0.55f);
         Text("BRITISH COLUMBIA", 0.055f, 0.0016f, blue);

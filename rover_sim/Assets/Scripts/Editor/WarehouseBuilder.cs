@@ -11,8 +11,10 @@ namespace SimFlake.EditorTools
     /// Warehouse (Assets/Scenes/Warehouse.unity): an indoor steel-frame warehouse (40 x 28 m, 9 m to the eaves) where the URC
     /// course objects being recreated (claude/urc-interactables.md) are kept, to walk around and look at them (Tab = astronaut,
     /// LMB presses keys) and to develop arm autonomy against them with the rover parked in front.
-    /// Now: the Redragon K552 loose on a workbench, and the keyboard panel from the rules' figure (1.d.ii: keyboard mounted
-    /// vertically, 2 cm ArUco 4x4_50 tags ids 1-4 at its corners, the Waveshare 4.2-inch e-paper launch-key display above it); the rock pick hammer (1.e.viii) on the floor of the rover test
+    /// Now: the Redragon K552 loose on a workbench; the mock lander (LanderBuilder, a placeholder layout) carrying the keyboard panel
+    /// from the rules' figure (1.d.ii: keyboard mounted vertically, 2 cm ArUco 4x4_50 tags ids 1-4 at its corners, the Waveshare
+    /// 4.2-inch e-paper launch-key display above it), the two tubular locks and their key, the 1/4-turn valve, buttons, switches
+    /// and knobs (with /sim/lander/*); the rock pick hammer (1.e.viii) on the floor of the rover test
     /// area (with /sim/hammer/*) and one on its rack bay; empty racks waiting for the next props.
     ///   menu SimFlake > World Generation > Build Warehouse, or
     ///   Unity -batchmode -projectPath rover_sim -executeMethod SimFlake.EditorTools.WarehouseBuilder.BuildFromCommandLine
@@ -105,7 +107,7 @@ namespace SimFlake.EditorTools
             t.transform.localRotation = Quaternion.Euler(0, yaw, 0);
             t.text = text; t.font = font; t.fontSize = 64; t.characterSize = size; t.anchor = TextAnchor.MiddleCenter;
             t.alignment = TextAlignment.Center; t.color = col ?? new Color(0.08f, 0.08f, 0.08f);
-            t.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+            t.GetComponent<MeshRenderer>().sharedMaterial = WorldText.Material(font);
         }
 
         /// <summary>A white sign board with black text, facing -z of its yaw.</summary>
@@ -137,7 +139,9 @@ namespace SimFlake.EditorTools
             BuildFurniture(root);
             var props = Group("Props", root);
             BuildKeyboardBench(props, kbPrefab);
-            BuildKeyboardPanel(props, kbPrefab, PropsSetup.EnsureEPaper());
+            // the mock lander (placeholder layout) with the keyboard panel, the locks and key, the valve, buttons, switches, knobs;
+            // its front faces the rover (-z), the keyboard's face where the old stand-alone panel's was
+            LanderBuilder.Build(props, props, new Vector3(Panel.x, 0, Panel.y + 0.006f), 0, (n, c, m, sm) => Mat(n, c, m, sm));
             BuildHammers(props, hammerPrefab);
 
             // rover parked facing the keyboard panel (arm work: ROVER AND WORLD > CONFIGURATION > ARM)
@@ -320,8 +324,8 @@ namespace SimFlake.EditorTools
             var wood = Mat("Pallet_Wood", new Color(0.66f, 0.55f, 0.38f), 0, 0.15f);
             var cardboard = Mat("Cardboard", new Color(0.62f, 0.47f, 0.3f), 0, 0.12f);
             // pallet racking along the north wall: bays for the next props
-            string[] bays = { "LANDER PARTS (TODO)\nvalve, buttons, switches, knobs", "SAMPLE CACHE + TUBE (TODO)\nURC 1.d.ii", "TOOLBOXES (TODO)\nURC 1.c.iii",
-                              "DELIVERY OBJECTS (TODO)\n<= 5 kg, 40 cm, 7.5 cm grip", "LOCKS + KEY, CAM-LOCK HOSE (TODO)", "ROCK PICK HAMMER\nURC 1.e.viii (fetch one: test area)" };
+            string[] bays = { "LANDER DRAWER + HATCH (TODO)\ncontrols, locks: on the mock lander", "SAMPLE CACHE + TUBE (TODO)\nURC 1.d.ii", "TOOLBOXES (TODO)\nURC 1.c.iii",
+                              "DELIVERY OBJECTS (TODO)\n<= 5 kg, 40 cm, 7.5 cm grip", "CAM-LOCK HOSE + TANK (TODO)\nURC 1.d.ii", "ROCK PICK HAMMER\nURC 1.e.viii (fetch one: test area)" };
             float bayW = 2.7f, x0 = -bayW * bays.Length * 0.5f;
             var rack = Group("Pallet racking", f);
             rack.localPosition = new Vector3(0, 0, HalfZ - 1.3f);
@@ -381,57 +385,6 @@ namespace SimFlake.EditorTools
             kb.transform.localPosition = new Vector3(0.05f, h + 0.0025f, -0.05f);
             kb.transform.localRotation = Quaternion.Euler(0, -6f, 0);
             Placard(g, "REDRAGON K552 KUMARA\n87 keys, Outemu Blue (clicky)\nURC 2027 rule 1.d.ii keyboard\nLMB: press a key", new Vector3(0.62f, h + 0.08f, -0.25f), -10, new Vector2(0.36f, 0.16f));
-        }
-
-        static void BuildKeyboardPanel(Transform props, GameObject kbPrefab, GameObject displayPrefab)
-        {
-            var g = Group("Keyboard panel (rules 1.d.ii figure)", props);
-            g.localPosition = new Vector3(Panel.x, 0, Panel.y);
-            var steel = Mat("Bench_Steel", Color.white);
-            var black = Mat("Panel_Black", new Color(0.03f, 0.03f, 0.03f), 0.1f, 0.35f);
-            // the panel faces -z (south); the keyboard is centred at PanelCentreY, the launch-key display above it (our guess at
-            // the lander's layout: the rules give neither)
-            const float pw = 0.46f, pt = 0.012f, below = 0.115f, above = 0.205f;
-            float top = PanelCentreY + above;
-            // stand: base, two uprights
-            Box(g, "base", new Vector3(0, 0.01f, 0.05f), new Vector3(0.7f, 0.02f, 0.45f), steel);
-            foreach (float x in new[] { -0.27f, 0.27f }) Box(g, "upright", new Vector3(x, (top + 0.01f) * 0.5f, 0.03f), new Vector3(0.04f, top + 0.01f, 0.04f), steel);
-            Box(g, "panel (black)", new Vector3(0, PanelCentreY + (above - below) * 0.5f, 0.0f), new Vector3(pw, above + below, pt), black);
-            foreach (float y in new[] { PanelCentreY, PanelCentreY + 0.14f })
-                foreach (float x in new[] { -0.25f, 0.25f }) Box(g, "bracket", new Vector3(x, y, 0.02f), new Vector3(0.05f, 0.05f, 0.03f), steel, false);
-            Vector3 face = new Vector3(0, PanelCentreY, -pt * 0.5f);
-            var kb = (GameObject)PrefabUtility.InstantiatePrefab(kbPrefab, g);
-            kb.name = "Keyboard K552 (panel, mounted)";
-            kb.transform.localPosition = face + new Vector3(0, 0, -0.0005f);
-            kb.transform.localRotation = Quaternion.Euler(-90, 0, 0);   // keys face -z, the keyboard's back edge up
-            var kp = kb.GetComponent<KeyboardProp>();
-            kp.mounted = true;
-            kp.cableLength = 0;
-            PrefabUtility.RecordPrefabInstancePropertyModifications(kp);
-            var ros = kb.AddComponent<KeyboardRos>();
-            ros.topicName = "keyboard";
-            // ArUco 4x4_50 tags (2 cm printed squares incl. a 1-cell white border) diagonally off the keyboard's corners, as in
-            // the rules' figure: id 1 top-left, 2 bottom-left, 3 bottom-right, 4 top-right (seen from the front)
-            float hx = kp.width * 0.0005f + 0.0115f, hy = kp.depth * 0.0005f + 0.0115f;
-            var tags = new[] { (1, -hx, hy), (2, -hx, -hy), (3, hx, -hy), (4, hx, hy) };
-            foreach (var (id, x, y) in tags)
-            {
-                var t = new GameObject($"ArUco {id}").AddComponent<ArucoTag>();
-                t.transform.SetParent(g, false);
-                t.transform.localPosition = face + new Vector3(x, y, -0.0002f);
-                t.transform.localRotation = Quaternion.Euler(-90, 0, 0);
-                t.id = id; t.size = 0.02f; t.template = PropsSetup.ArucoPaper;
-            }
-            // the launch-key e-paper display (Waveshare 4.2"), landscape, 2 cm above the top tags, showing what's typed
-            var d = (GameObject)PrefabUtility.InstantiatePrefab(displayPrefab, g);
-            d.name = "E-paper display Waveshare 4.2 (launch key)";
-            var ep = d.GetComponent<EPaperDisplay>();
-            float dh = (ep.spec != null ? ep.spec.board.y : 78.5f) * 0.001f;
-            d.transform.localPosition = face + new Vector3(0, hy + 0.01f + 0.02f + dh * 0.5f, 0);
-            d.transform.localRotation = Quaternion.Euler(-90, 0, 0);   // faces -z, image top up
-            ep.keyboard = kp;
-            PrefabUtility.RecordPrefabInstancePropertyModifications(ep);
-            Placard(g, "KEYBOARD PANEL (URC 2027 1.d.ii)\nmounted vertically, ArUco 4x4_50 2 cm, ids 1-4\nWaveshare 4.2in e-paper: launch key\n/sim/keyboard/typed, /sim/keyboard/clear", new Vector3(0, top + 0.11f, 0.0f), 0, new Vector2(0.44f, 0.17f));
         }
 
         static void BuildHammers(Transform props, GameObject prefab)

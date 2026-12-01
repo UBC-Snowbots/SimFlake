@@ -1,8 +1,12 @@
-# Props: interactable course objects (keyboard, e-paper display, rock pick hammer) and the Warehouse world
+# Props: interactable course objects (keyboard, e-paper display, rock pick hammer, locks and key, the placeholder lander) and the Warehouse world
 
 The URC course objects being recreated (list: `claude/urc-interactables.md`). Each prop builds its meshes and textures in code at run
 time; the prefab only holds settings. Physics is real: keys and (later) buttons are rigid bodies a gripper pushes, and their sound comes
 from the same events. Written 2026-11-30, when the keyboard was built; the rock pick hammer and the e-paper display were added the same day.
+The tubular locks and key, and the placeholder mock lander with its valve, buttons, switches and knobs, were added the same day too.
+**Props are modelled to the rules and real hardware, not to what our arm can do**: the arm is designed to meet the props (the user,
+2026-11-30). Where the rules say nothing, build a clearly marked placeholder and list the questions (end of this note) for the team
+to ask on Discord.
 
 ## Files
 
@@ -28,7 +32,17 @@ from the same events. Written 2026-11-30, when the keyboard was built; the rock 
 | `Scripts/Audio/HammerSound.cs` | The hammer's sound (part PROPS) |
 | `Scripts/Tools/HammerTestRunner.cs` | `--hammer-test` |
 | `tools/props/hammer_modes.py` | Mass check and vibration modes (beam FE) of the hammer's shape; prints the `DefaultModes` table |
-| `Scripts/Editor/PropsSetup.cs` | Spec assets (created once, never overwritten), material templates, `Prefabs/Props/Keyboard/Keyboard_K552.prefab`, `Prefabs/Props/EPaper/EPaper_Waveshare42.prefab` (+ `.asset` spec), `Prefabs/Props/Hammer/RockPick_KEILEOHO.prefab` |
+| `Scripts/Props/ITurnable.cs` | Interface for anything a hand turns (`Turn(torque)` every step, `ReleaseTurn()`, `HandTorque`): knobs, the valve, the key |
+| `Scripts/Props/IPropControl.cs` | A lander control's state for ground truth and tests (`ControlName`, `ControlPosition`, `ControlState`, `StateChanged`) |
+| `Scripts/Props/PropJoints.cs` | Shared: slider / hinge ConfigurableJoints, implicit springs, Coulomb friction, `TwistSign`, `IgnoreMount`, small mesh/collider helpers |
+| `Scripts/Props/Lock/TubularLock.cs` | A panel-mounted 7-pin tubular cam lock: builds itself and its 1 cm tags; captures the key, pins, plug turn |
+| `Scripts/Props/Lock/TubularKey.cs` | The tubular key: barrel, nib, bow, tags 5 / 6; mass from the shape; LMB push, Shift+LMB pull, wheel turn |
+| `Scripts/Props/Lander/PushButton.cs`, `ToggleSwitch.cs`, `RotaryControl.cs` | PLACEHOLDER lander controls (buttons; toggles; knobs, selector and the ¼-turn valve lever) |
+| `Scripts/Props/Lander/LanderRos.cs` | Sim-only `/sim/lander/joint_states`, `/sim/lander/events`, `/sim/lander/key_pose` |
+| `Scripts/Editor/LanderBuilder.cs` | The placeholder mock lander (frame, keyboard panel, locks + key, valve, controls), built into the Warehouse |
+| `Scripts/Tools/LanderTestRunner.cs` | `--lander-test` |
+| `Scripts/Tools/WorldText.cs`, `Shaders/WorldText.shader` | Depth-tested, lit material for TextMesh labels (the built-in one drew through walls) |
+| `Scripts/Editor/PropsSetup.cs` | Spec assets (created once, never overwritten), material templates, `Prefabs/Props/Keyboard/Keyboard_K552.prefab`, `Prefabs/Props/EPaper/EPaper_Waveshare42.prefab` (+ `.asset` spec), `Prefabs/Props/Hammer/RockPick_KEILEOHO.prefab`, `Prefabs/Props/Lock/Lock_Tubular7Pin.prefab` + `Key_Tubular7Pin.prefab` |
 | `Scripts/Editor/WarehouseBuilder.cs` | `Scenes/Warehouse.unity` + `Worlds/Warehouse/` |
 
 ## The keyboard (Redragon K552 KUMARA, rule 1.d.ii)
@@ -239,6 +253,104 @@ on terrain it tests 2 m east of the site's hammer. Add `-nographics` to skip the
 - **Grasp finding:** pads over the neck's flare (just above the centre of mass) wedge on it and the hammer pivots ~30° about the pinch.
   On the straight shank below the centre of mass it holds level.
 
+## The tubular locks and key (rule 1.d.ii)
+
+**The rule:** "Remove a key from a panel mounted tubular pin tumbler lock and insert into a different lock and turn the key. ArUco
+fiducial markers 1 x 1 cm will be placed on the key and by the corners of the keyhole, similar to the following". The figures, decoded
+with OpenCV (`DICT_4X4_50`, `python3 -s` for the system OpenCV):
+- **The lock:** a tubular cam lock face (dark bronze ring, satin chrome face, nib notch at 12 o'clock) with tags **1 top-left,
+  2 bottom-left, 3 bottom-right, 4 top-right**, the same layout as the keyboard's.
+- **The key:** a flat bow with the tag on it and a tubular barrel with its nib. The second image is the first one mirrored, nib on top in
+  both, carrying **5** and **6**. We read that as one key seen from both sides: **5 on one face, 6 on the other**, image top toward the
+  nib. To confirm.
+
+**What it is, and where each number came from:**
+- **Key:** a standard 7-pin tubular key: barrel **0.375 in (9.53 mm) OD / 0.312 in (7.93 mm) ID** (the "standard" size, locksmith Q&A and
+  forum; 7- and 8-pin keys share it). **Estimates** from the figure's proportions: barrel 13 mm, collar 11.5 x 3 mm, neck 5 mm, bow
+  20 x 20 x 2 mm, nib 1.5 x 1.2 mm near the tip, 41 mm overall (tubular keys run ~34-36 mm). Nickel-plated brass.
+  Mass from the shape (`PropGeometry.MassProps`): **12.6 g**, centre of mass 22.4 mm behind the tip.
+- **Lock:** a common 7-pin tubular cam lock: **7/8 in cylinder, 3/4 in mounting hole, 90° turn** (listings). **Estimates:** face
+  22.2 mm across, standing 2.5 mm proud of the panel, keyway 9.9 mm, centre post 7.6 mm, notch 2.4 mm, cam 1-1/4 in.
+- **Tags:** 1 cm printed squares including a 1-cell white border, the keyboard's convention (`ArucoTag`). Lock tags are centred
+  ±16.6 mm from the keyhole (the figure's spacing at the tags' scale). Both locks carry ids 1-4, as the figure shows: to confirm.
+- **Mechanism (estimates):**
+  - full depth 12 mm;
+  - pins act over the last 2.5 mm with 0.35 N (where they meet the key) to 0.7 N (home): 7 light springs;
+  - pins line up within 0.25 mm of full depth;
+  - bore friction 0.25 N, plug friction 0.05 N m;
+  - capture: 0.6 mm off the axis (0.5 mm chamfer + clearance), 2.5° tilt, 6° nib off the notch.
+
+**How it works** (`TubularLock`; local +z = into the panel, +y = the notch):
+- **Capture:** the key's tip has to reach the face within the capture tolerances. The lock then lines it up exactly (moves it by at
+  most those tolerances, as the chamfer would) and holds it on a ConfigurableJoint: along the axis, and about it when allowed. The
+  key's colliders stop colliding with the lock and its mount (the lander). Otherwise the tip just hits the face (a 16-point hull).
+- **Pins:** at home the springs push the key out over the last 2.5 mm. **It turns only when pushed fully home**, so a robot must
+  hold it in (> 0.7 N) while it turns.
+- **Turn:** 90° clockwise seen from the front, against plug friction, with stops at both ends. Once off home the nib is behind the
+  face and the key can't come out: the joint holds its depth. Back home it comes out with a light pull.
+- **State:** `Turned` (within 3° of the end) is the task's success. `ControlState` is empty / key in / key home / turning / turned.
+- **Moving the key by hand** (`PropPoke`): LMB pushes it in, Shift+LMB pulls, the mouse wheel turns it (0.2 N m); hold LMB while
+  turning, the pins have to be set.
+- The key starts in lock 1 at home, resting on the pins (9.5 mm deep).
+
+**Test results** (`--lander-test`, 2026-11-30, PASS):
+- starts in lock 1 resting at 9.5 mm; won't turn unless pushed; 3 N push -> 12.0 mm, then 0.2 N m turns it 90° in 25 ms, the nib to the right;
+- turned, a 3 N pull doesn't move it; turned back and let go, the pins throw it out and it coasts to 5.5 mm, still in;
+- 1.5 N pull at home: out;
+- a hand (stiff joint) brings it to lock 2: nib 30° off or 2 mm off the axis is refused (the tip stops on the face); 0.36 mm off with
+  the nib 3° and 1° tilt is captured; pushed and turned, lock 2 reads Turned.
+- **Not measured on a real lock:** how far a released key pops out, the turning torque, the pin forces.
+
+**ArUco check** (OpenCV on the test pictures):
+- **1 cm tags are small for a rover camera.** 640x480 with a 42° vertical FOV, straight on: at 0.3 m all four tags read (14-16 px
+  tags); at 0.5 m only one of four does.
+- Close views read all four lock tags and the key's tag 5; straight on, the key's faces read 5 and 6 at 0.12 m.
+- Mind the key's orientation: with the nib at 12 o'clock its bow stands vertical, so tags 5 / 6 face sideways. Seen from straight in
+  front, the key's tags are edge-on until it is turned (then 5 faces down or up).
+
+## The mock lander (PLACEHOLDER) and its controls (rule 1.d)
+
+**The rules give no layout, sizes or photos** (1.d.i: everything between the ground and 1.5 m; Q&A: doable with one gloved hand, the
+frame round the keyboard may be touched). So the lander and its controls are placeholders with sensible sizes, marked as such on a placard
+and in the code. `LanderBuilder` builds it into a world (the Warehouse now). Local frame: origin on the floor under the front sheet's
+centre, the sheet facing -z (the rover).
+- **Frame:** 40 mm aluminium extrusion, 1.2 x 0.6 x 1.5 m, a 3 mm front sheet (painted light grey) and a top sheet.
+- **Centre:** the keyboard panel from the rules' figure. Same layout as the old stand-alone panel: K552 centre at 0.8 m, display above,
+  the keyboard's face where it was before, 3.4 m from the parked rover.
+- **Left:** lock 1 and lock 2 at 1.0 m, 13 cm apart; below them the **¼-turn ball valve** (a 3/4 in pipe along the sheet). Lever up = across the
+  pipe = closed; a quarter turn counter-clockwise = along the pipe = open. Breakaway 2.5 N m, running 1.5 N m (estimates for a 3/4 in
+  brass ball valve), 130 mm lever.
+- **Right, on a black plate:**
+  - three 22 mm industrial push buttons (green, red, yellow): 4 mm stroke, 2.5 -> 5 N spring, contact at 2.5 mm, release at 1.8 mm;
+  - three toggle switches: 25 mm bat, ±12° throw, 0.04 N m over-centre spring, up = on;
+  - a 3-position selector: ±45°, detents 0.08 N m;
+  - a smooth 300° knob: 0.02 N m friction.
+  All the numbers are estimates.
+- **Not built yet:** the drawer (E4), the latched hinged panel (E5), the cam-lock hose inlet (E9), the cache and sample tube (E2, E3).
+
+**How the controls work:** each moving part is a Rigidbody on a ConfigurableJoint to the world (`PropJoints`):
+- **Buttons:** slide. **Knobs, selector, valve:** hinge. **Toggles:** hinge about the switch's x.
+- **Forces:**
+  - detent and button springs are implicit (small parts have ~1e-6 kg m² of inertia: explicit springs blow up at 5 ms);
+  - the toggle's over-centre spring is a constant torque toward its side;
+  - friction is Coulomb with breakaway.
+- **Stops:** the joint's limits, always active.
+- **Collisions:** each part ignores its own mount (a plunger goes into its hole).
+- **Hands:**
+  - LMB presses a button or pushes a toggle's tip to the other side (the side is fixed when the push starts);
+  - the wheel turns knobs and the valve with their `handTorque` (valve 4 N m, selector 0.3, knob 0.15).
+- **Ground truth (sim only):** `LanderRos` on the lander publishes:
+  - `/sim/lander/joint_states` (10 Hz, rad or m from start / home, one entry per lock, button, switch, knob and the valve);
+  - `/sim/lander/events` ("lock_2 turned", "valve open", "button_green pressed", ...);
+  - `/sim/lander/key_pose` (the key's tip, frame `sim_world`, x = insertion axis, y = nib side).
+
+**Test results** (`--lander-test`, 2026-11-30, PASS):
+- buttons: 8 N -> 4.0 mm (the stop holds), released 0; contact closes at 4.25 N on a slow push (spring 4.06 + friction 0.15);
+- toggles: a 3 N push flips each, it rests at 12°, a second push flips it back;
+- selector: half the detent torque moves it 0.8°; turned and let go it settles exactly on a detent;
+- knob: starts at 0, stops at 0 and 300;
+- valve: 1.5 N m doesn't move it; 4 N m opens it in 25 ms, lever along the pipe; closes again.
+
 ## Warehouse world (`Scenes/Warehouse.unity`)
 
 **Layout:** steel portal-frame warehouse, 40 x 28 m, 9 m to the eaves:
@@ -252,11 +364,13 @@ on terrain it tests 2 m east of the site's hammer. Add `-nographics` to skip the
 
 **Props:**
 - **Workbench:** a loose K552.
-- **Keyboard panel** from the rules' figure: K552 mounted vertically, centre 0.8 m, facing south, with 2 cm 4x4_50 tags ids 1 (top-left),
+- **Mock lander (placeholder)** in the rover test area, its front facing south toward the rover: the keyboard panel, the locks and key,
+  the valve and the controls (section above).
+- **Keyboard panel** from the rules' figure, on the lander's front: K552 mounted vertically, centre 0.8 m, facing south, with 2 cm 4x4_50 tags ids 1 (top-left),
   2 (bottom-left), 3 (bottom-right), 4 (top-right) diagonally off its corners.
   - **Tag size:** in the figure the tags are white squares as big as ~2 cm at the keyboard's scale, with the same 1-cell border as the AR
     posts, so 2 cm = the whole printed square.
-  - **Placement:** the panel itself is our guess at a lander mounting.
+  - **Placement:** the panel on the placeholder lander is our guess.
 - **Launch-key display:** the Waveshare 4.2" e-paper (landscape) 2 cm above the top tags, linked to the panel keyboard. The panel is now
   0.32 m tall (0.115 below the keyboard's centre, 0.205 above). The layout is our guess.
 - **Rover:** chassis_2026 parked 3.4 m in front of the panel, inside a yellow ROVER TEST AREA. Mount the arm with ROVER AND WORLD >
@@ -284,11 +398,9 @@ Positions are the constants at the top.
 - **E-paper display:**
   - Model to confirm (4.2" link vs "4.3"" in the Q&A; the user is asking the team). Its layout, font and refresh policy are guesses.
   - No glass breakage, no temperature effect on refresh times (the panel is rated 0-50 °C; Utah sun could exceed that).
-  - **Existing Warehouse bug seen in its pictures:** the builder's TextMesh labels (rack placards) draw through solid geometry (the built-in font
-    material), so they show up over the panel in camera images. Worth fixing before using Warehouse images for vision work.
-- No lander yet: the panel is a stand-in.
-- Keys are pressed by contact or `Press`. Nobody has tried the arm on them yet: whether the gripper can press one 19 mm key without its
-  neighbours is untested (a pointer tool on the end effector may be needed).
+  - Fixed 2026-11-30: TextMesh labels drew through solid geometry (the built-in font material). All builders now use `WorldText`; older
+    scenes are fixed when they load.
+- Keys are pressed by contact or `Press`. The team is adding a linear actuator to the arm for pressing keys (2026-11-30).
 - Keycaps can't be pulled off. There are no switch LEDs glowing on the plate, and no per-key RGB.
 - Each keyboard has ~87 awake rigid bodies (sleeping doesn't happen while the springs push). Fine for two keyboards; watch F7 if there are many.
 - Sound efficiencies are uncalibrated; spring ping and stabiliser rattle are guesses.
@@ -302,3 +414,30 @@ Positions are the constants at the top.
     - clicks unchanged (73-74 dB);
     - typing centroid 2.5 -> 2.05 kHz; share of energy at 1-2 kHz 24 -> 37 %.
   - Now the clacks are as loud as the clicks.
+
+- **Locks and key:**
+  - No sound yet (pin clicks, the cam's stop).
+  - Real-lock numbers to measure: pin forces, turning torque, how far a released key pops out, the face size.
+  - The key can't be picked up by the astronaut (no `ItemPickup`).
+- **Lander:** placeholder throughout. No drawer, hatch, hose inlet, cache or sample tube yet. The controls make no sound and don't
+  light up.
+
+## Questions for the team (Discord)
+
+Answers change specs or placement, not code:
+1. **Locks:**
+   - Which tubular lock is it (a link or photo)? Face size, turn angle (90 or 180°) and direction.
+   - Does the key come out only at home?
+   - Which lock holds the key at the start, and in which position?
+   - The locks' spacing, height and orientation (the notch at 12 o'clock?).
+2. **Tags:**
+   - Do both locks carry ids 1-4, the same ids as the keyboard's tags?
+   - Is the key one key with 5 on one face and 6 on the other?
+   - Is "1 x 1 cm" the whole printed square or the black marker?
+3. **Lander:**
+   - Photos or sizes of the mock lander from earlier years.
+   - Where are the drawer, the hatch, the hose inlet and the valve?
+   - What kind of buttons, switches and knobs are there?
+   - What counts as done for "push buttons, flip switches, turn knobs" (any, or set to given states)?
+4. **Valve:** its size, orientation, which way it opens, and how stiff it is.
+5. **Display:** 4.2" (the link) or 4.3" (the Q&A)? (Already asked.)

@@ -3,8 +3,10 @@ using UnityEngine;
 /// <summary>
 /// Press props with a virtual fingertip: left-click a key (or anything <see cref="IPressable"/>) under the mouse in the free /
 /// follow camera, or, as the astronaut with empty hands, what's in the middle of the view within arm's reach. Holding the button
-/// holds the key down. The finger is physical: its force ramps up like a keystroke (<see cref="FingerForce"/>) and its mass rides
-/// on the key, so the key moves, clicks and bottoms out through the same physics a gripper would use.
+/// holds the key down. Shift+LMB pulls instead (the lock key out of its lock). The mouse wheel turns an <see cref="ITurnable"/>
+/// (knobs, the valve, the key in a lock) with its <see cref="ITurnable.HandTorque"/>, for 0.25 s per notch. The finger is physical:
+/// its force ramps up like a keystroke (<see cref="FingerForce"/>) and its mass rides on the key, so the key moves, clicks and
+/// bottoms out through the same physics a gripper would use.
 /// Creates itself in every scene; costs one raycast per frame. Not in -batchmode.
 /// </summary>
 [DefaultExecutionOrder(-20)]
@@ -22,8 +24,13 @@ public class PropPoke : MonoBehaviour
 
     IPressable target;
     float pressedAt;
-    bool held;
+    bool held, pull;
     string hover;
+    ITurnable turnTarget;
+    float turnUntil, turnSign;
+    const float TurnPerNotch = 0.25f;
+    /// <summary>The mouse wheel is turning a prop this frame (hovering an <see cref="ITurnable"/>): cameras and the hotbar leave it alone.</summary>
+    public static bool WheelCaptured { get; private set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
@@ -37,10 +44,9 @@ public class PropPoke : MonoBehaviour
     /// <summary>Finger force (N) <paramref name="t"/> s into a press: smooth ramp to <paramref name="peak"/>.</summary>
     public static float FingerForce(float t, float peak = PeakForce) => peak * Mathf.SmoothStep(0, 1, Mathf.Clamp01(t / Ramp));
 
-    /// <summary>The pressable under the pointer (or in front of the astronaut), or null.</summary>
-    IPressable Aim(out RaycastHit hit)
+    /// <summary>The collider under the pointer (or in front of the astronaut with empty hands), or null.</summary>
+    Collider Aim()
     {
-        hit = default;
         var cam = Camera.main;
         if (cam == null || SimMenu.IsOpen) return null;
         Ray ray; float max;
@@ -48,7 +54,7 @@ public class PropPoke : MonoBehaviour
         if (actor != null)
         {
             var bar = actor.GetComponent<ActorHotbar>();
-            if (bar != null && bar.Current != null) return null;   // something in hand: LMB is the item's
+            if (bar != null && bar.Current != null) return null;   // something in hand: LMB and the wheel are the item's
             ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f));
             max = Reach;
         }
@@ -58,27 +64,45 @@ public class PropPoke : MonoBehaviour
             ray = cam.ScreenPointToRay(Input.mousePosition);
             max = 60f;
         }
-        if (!Physics.Raycast(ray, out hit, max, ~0, QueryTriggerInteraction.Ignore)) return null;
-        return hit.collider.GetComponentInParent<IPressable>();
+        return Physics.Raycast(ray, out var hit, max, ~0, QueryTriggerInteraction.Ignore) ? hit.collider : null;
     }
 
     void Update()
     {
-        var p = Aim(out _);
-        hover = p != null ? p.PressName : null;
+        var c = Aim();
+        var p = c != null ? c.GetComponentInParent<IPressable>() : null;
+        var tu = c != null ? c.GetComponentInParent<ITurnable>() : null;
+        hover = p != null ? (p is ITurnable ? "LMB: press, Shift+LMB: pull, wheel: turn " : "LMB: press ") + p.PressName
+              : tu != null ? "wheel: turn " + tu.TurnName : null;
         if (Input.GetMouseButtonDown(0) && p != null && !held)
         {
             target = p; pressedAt = Time.time; held = true;
+            pull = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
         }
         if (held && !Input.GetMouseButton(0)) held = false;
+        WheelCaptured = tu != null;
+        float wheel = Input.mouseScrollDelta.y;
+        if (tu != null && Mathf.Abs(wheel) > 0.01f)
+        {
+            if (turnTarget != null && turnTarget != tu && (turnTarget as Object) != null) turnTarget.ReleaseTurn();
+            turnTarget = tu; turnSign = Mathf.Sign(wheel);
+            turnUntil = Mathf.Max(turnUntil, Time.time) + TurnPerNotch * Mathf.Min(Mathf.Abs(wheel), 4);
+        }
     }
 
     void FixedUpdate()
     {
+        if (turnTarget != null)
+        {
+            if ((turnTarget as Object) == null) turnTarget = null;
+            else if (Time.time < turnUntil) turnTarget.Turn(turnSign * turnTarget.HandTorque);
+            else { turnTarget.ReleaseTurn(); turnTarget = null; }
+        }
         if (target == null) return;
         if ((target as Object) == null) { target = null; return; }
         float t = Time.time - pressedAt;
-        if (held || t < MinPress) target.Press(FingerForce(t), FingerMass);
+        // something that also turns (the lock key) gets a firmer hand: 3 N holds the key home against its pins while it turns
+        if (held || t < MinPress) target.Press((pull ? -1 : 1) * FingerForce(t, target is ITurnable ? 3f : PeakForce), FingerMass);
         else { target.ReleasePress(); target = null; }
     }
 
@@ -87,10 +111,10 @@ public class PropPoke : MonoBehaviour
         if (hover == null || SimMenu.IsOpen) return;
         var actor = Actor.Current;
         Vector2 at = actor != null ? new Vector2(Screen.width * 0.5f + 14, Screen.height * 0.5f + 10) : new Vector2(Input.mousePosition.x + 16, Screen.height - Input.mousePosition.y + 8);
-        var r = new Rect(at.x, at.y, 220, 22);
+        var r = new Rect(at.x, at.y, 420, 22);
         GUI.color = new Color(0, 0, 0, 0.6f);
-        GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), "LMB: press " + hover);
+        GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), hover);
         GUI.color = Color.white;
-        GUI.Label(r, "LMB: press " + hover);
+        GUI.Label(r, hover);
     }
 }

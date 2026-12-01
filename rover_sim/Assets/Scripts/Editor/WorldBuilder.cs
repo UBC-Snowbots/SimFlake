@@ -397,7 +397,7 @@ namespace SimFlake.EditorTools
             var tm = go.AddComponent<TextMesh>();
             var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             tm.font = font;
-            go.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+            go.GetComponent<MeshRenderer>().sharedMaterial = WorldText.Material(font);
             tm.text = text;
             tm.fontSize = 64;
             tm.characterSize = 0.04f;

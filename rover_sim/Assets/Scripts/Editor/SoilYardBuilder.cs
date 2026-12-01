@@ -138,7 +138,7 @@ namespace SimFlake.EditorTools
                 var t = new GameObject(Lanes[i].label).AddComponent<TextMesh>();
                 t.transform.SetParent(labels, false);
                 t.text = Lanes[i].label; t.font = font; t.fontSize = 96; t.characterSize = 0.08f; t.anchor = TextAnchor.MiddleCenter; t.color = Color.white;
-                t.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+                t.GetComponent<MeshRenderer>().sharedMaterial = WorldText.Material(font);
                 t.transform.position = new Vector3(LaneX(i), 2.6f, StartZ - 5f);
             }
 

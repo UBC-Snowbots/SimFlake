@@ -30,7 +30,7 @@ public class FreeFlyCamera : MonoBehaviour
             pitch = Mathf.Clamp(pitch - Input.GetAxis("Mouse Y") * lookSensitivity, -89f, 89f);
             transform.rotation = Quaternion.Euler(pitch, yaw, 0);
         }
-        speed = Mathf.Clamp(speed * (1 + Input.mouseScrollDelta.y * 0.1f), 0.5f, 200f);
+        speed = Mathf.Clamp(speed * (1 + (PropPoke.WheelCaptured ? 0 : Input.mouseScrollDelta.y) * 0.1f), 0.5f, 200f);
 
         var move = new Vector3(
             (Input.GetKey(KeyCode.D) ? 1 : 0) - (Input.GetKey(KeyCode.A) ? 1 : 0),

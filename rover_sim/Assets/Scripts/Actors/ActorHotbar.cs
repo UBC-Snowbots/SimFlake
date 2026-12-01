@@ -62,7 +62,7 @@ public class ActorHotbar : MonoBehaviour
         if (input)
         {
             for (int i = 0; i < Slots; i++) if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select(i);
-            float s = Input.mouseScrollDelta.y;
+            float s = PropPoke.WheelCaptured ? 0 : Input.mouseScrollDelta.y;
             if (s != 0) Select((selected + (s < 0 ? 1 : -1) + Slots) % Slots);
         }
         if (input && Input.GetKeyDown(KeyCode.E)) ItemPickup.Nearest(owner)?.PickUp(owner);

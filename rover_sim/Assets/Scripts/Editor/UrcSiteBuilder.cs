@@ -736,7 +736,7 @@ namespace SimFlake.EditorTools
             t.transform.SetParent(parent, false);
             t.transform.localPosition = localPos;
             t.text = text; t.font = font; t.fontSize = 80; t.characterSize = size; t.anchor = TextAnchor.MiddleCenter; t.color = color;
-            t.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+            t.GetComponent<MeshRenderer>().sharedMaterial = WorldText.Material(font);
         }
 
         /// <summary>A thin pole with a small flag, e.g. to mark a point for people looking at the scene.</summary>

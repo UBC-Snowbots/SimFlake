@@ -61,7 +61,7 @@ public class FollowCamera : MonoBehaviour
                 pitch = Mathf.Clamp(pitch - Input.GetAxis("Mouse Y") * lookSensitivity, -15f, 85f);
                 lastInput = Time.unscaledTime;
             }
-            float scroll = Input.mouseScrollDelta.y;
+            float scroll = PropPoke.WheelCaptured ? 0 : Input.mouseScrollDelta.y;
             if (scroll != 0) distance = Mathf.Clamp(distance * (1f - scroll * 0.1f), minDistance, maxDistance);
             if (Input.GetKeyDown(recenterKey)) { snap = true; lastInput = -999f; }
         }
