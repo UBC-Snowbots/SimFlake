@@ -237,7 +237,6 @@ namespace SimFlake.EditorTools
         public static string StoneRun(WheelSpec wheel, GroundSpec ground, float load, float speed, SoilQuality q, float d, float h, string shape, float slip, float dt = 0.005f, float wheelMass = 0.3f, bool rays = false)
         {
             var preset = SoilWorld.Get(q);
-            if (preset.fixedDt > 0) dt = preset.fixedDt;
             var soil = new FlatSoil { spec = ground, height = 0 };
             var go = new GameObject("rig stone");
             Collider col;

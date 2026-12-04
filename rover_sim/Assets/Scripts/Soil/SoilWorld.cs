@@ -25,7 +25,6 @@ public class SoilWorld : MonoBehaviour
         public float tessellation;    // target triangle edge on screen, pixels (0 = no tessellation: ruts are shading only)
         public int relaxPasses;
         public bool sideForces;
-        public float fixedDt;         // physics step, 0 = project setting
     }
 
     public static Preset Get(SoilQuality q)
@@ -34,7 +33,7 @@ public class SoilWorld : MonoBehaviour
         {
             case SoilQuality.Low:    return new Preset { cell = 0.025f, nTheta = 60,  nY = 3,  window = 512,  tessellation = 0,  relaxPasses = 1, sideForces = false };
             case SoilQuality.Medium: return new Preset { cell = 0.015f, nTheta = 90,  nY = 4,  window = 1024, tessellation = 20, relaxPasses = 1, sideForces = true };
-            case SoilQuality.Ultra:  return new Preset { cell = 0.005f, nTheta = 360, nY = 32, window = 2048, tessellation = 6,  relaxPasses = 2, sideForces = true, fixedDt = 0.0025f };
+            case SoilQuality.Ultra:  return new Preset { cell = 0.005f, nTheta = 360, nY = 32, window = 2048, tessellation = 6,  relaxPasses = 2, sideForces = true };
             default:                 return new Preset { cell = 0.01f,  nTheta = 120, nY = 8,  window = 2048, tessellation = 10, relaxPasses = 2, sideForces = true };
         }
     }
@@ -75,12 +74,10 @@ public class SoilWorld : MonoBehaviour
 
     readonly List<ISoilBase> bases = new List<ISoilBase>();
     ISoilBase lastBase;
-    float defaultFixedDt;
 
     void Awake()
     {
         Instance = this;
-        defaultFixedDt = Time.fixedDeltaTime;
         var args = Environment.GetCommandLineArgs();
         int i = Array.IndexOf(args, "--soil-quality");
         if (i >= 0 && i + 1 < args.Length && Enum.TryParse(args[i + 1], true, out SoilQuality q)) quality = q;
@@ -115,7 +112,6 @@ public class SoilWorld : MonoBehaviour
         SoilNoise.Scale = relief;
         Current = Get(quality);
         Field = quality == SoilQuality.Off ? null : new SoilField(Current.cell, FindBase) { rocks = rocks };
-        if (Application.isPlaying) Time.fixedDeltaTime = Current.fixedDt > 0 ? Mathf.Min(Current.fixedDt, defaultFixedDt) : defaultFixedDt;
         Version++;
         Rebuilt?.Invoke();
     }

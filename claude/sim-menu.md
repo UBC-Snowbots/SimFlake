@@ -4,7 +4,7 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
 
 `Scripts/Tools/SimMenu.cs`: **Esc** in Play / a player opens a menu with seven tabs plus ADVANCED (the last, CHARACTER, is the character creator: see Actors). Tab switches to the astronaut (see Actors). CONTROLS lists every hotkey except the menu's own
 (Esc, Q/E) and greys out the ones the scene lacks; add new hotkeys to `SimMenu.Hotkeys()`. CAMERA has free/follow camera, Unity quality level, AA,
-shadows, terrain detail, frame cap and the rover cameras' ROS resolution/rate/JPEG. SOIL has quality, ruts and soil ms/step. ROVER AND WORLD swaps the rover (ROVER > MODEL), shows the arm, has an ENVIRONMENT section
+shadows, terrain detail, frame cap and the rover cameras' ROS resolution/rate/JPEG. SOIL has quality, PHYSICS RATE (50-500 Hz for all physics, `Tools/PhysicsRate.cs`, see `claude/soil.md`), ruts and soil ms/step. ROVER AND WORLD swaps the rover (ROVER > MODEL), shows the arm, has an ENVIRONMENT section
 (the scene's `SkyEnvironment` time of day and weather, no hotkeys on purpose) and loads another scene of the build. ROS (`Tools/SimMenuRos.cs`)
 has DRIVE INPUT (RoverFlake2 wheel speeds vs /cmd_vel direct, see Topics), the RoverFlake2 workspace path, START/STOP for preset nodes
 (`RosNodeRunner.Presets`: wheel_speed_node, joy_linux_node / joy_node (exclusive: `Preset.group`; two drivers on /joy double the rate and mix two axis layouts), drive_control_node, joy_arm_control, rviz2), a field to run any command,

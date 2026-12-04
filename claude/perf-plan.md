@@ -61,7 +61,10 @@ Fixes: (1) idle props sleep (`PropJoints.Rest`, `claude/props.md`): 97 -> 5 awak
 (ProjectSettings/TimeManager): at most 10 catch-up steps per frame at 200 Hz (20 at 400 Hz); under overload the sim runs slower than real time
 instead of freezing (ROS stamps are wall clock). Drive/arm test runners set their own 1 s.
 **Ultra can't keep real time on this laptop with the arm**: a 2.5 ms step costs ~2.8 ms (soil ~1.6 + other scripts ~0.3 + PhysX ~0.9).
-Needs a cheaper soil step (Burst / IL2CPP, below) or 200 Hz for Ultra. Biggest remaining main-thread item at High: Camera.Render ~7-9 ms.
+Needs a cheaper soil step (Burst / IL2CPP, below) or 200 Hz for Ultra.
+**Done (same day): the rate is its own setting** (PHYSICS RATE, `--physics-hz`; Ultra now defaults to 200 Hz). Bench configs
+`rate_50` ... `rate_500`. 1440p, arm, fps (sim/real time): High 50 Hz 118, 100 Hz 111, 200 Hz 78, 300 Hz 51, 400 Hz 32 (all real time),
+500 Hz 18 (0.9x, capped); Ultra 118 / 96 / 47 (real time, p95 38 ms) / 21 (0.96x) / 16 (0.8x) / 13 (0.75x). Biggest remaining main-thread item at High: Camera.Render ~7-9 ms.
 
 ## Left to do (rough order; let measurements reorder it)
 - **FIRST: sustained drops to ~2 fps average at native 2560x1440** (not reproduced on AC or battery; battery = GPU power-policy stalls amplified by physics catch-up, see above) (user report 2026-11-29; possibly on battery / a low-power charger:

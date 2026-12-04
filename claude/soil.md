@@ -39,7 +39,11 @@ Scenes with soil: `Scenes/SoilYard` and BadlandsTraversal's centre terrain.
   | Low | 2.5 cm | 60x3 | 200 Hz | shading only (no tessellation, for iGPUs) | 0.15-0.18 | ~10-12x |
   | Medium | 1.5 cm | 90x4 | 200 Hz | tessellated, coarse | 0.18-0.25 | ~9-11x |
   | High (default) | 1 cm | 120x8 | 200 Hz | tessellated | 0.23-0.28 | ~9-10x |
-  | Ultra | 0.5 cm | 180x16 (lugs resolved, lug prints in the ruts) | 400 Hz | tessellated, fine | 0.45-0.6 | ~3x |
+  | Ultra | 0.5 cm | 360x32 (lugs resolved, lug prints in the ruts) | 400 Hz (measured then) | tessellated, fine | 0.45-0.6 | ~3x |
+  **Physics rate is separate since 2026-12-03** (`Tools/PhysicsRate.cs`; Esc > SOIL > PHYSICS RATE 50-500 Hz, `--physics-hz`, default 200
+  for every quality; Ultra used to force 400). Drive bench, chassis_2026 on LooseSand / Hardpack at High: 100, 200 and 400 Hz agree
+  (cruise 0.89 / 0.98 m/s, slope 20 climbed, stop 0.55 / 0.60 m, step 80 climbed on hardpack); **50 Hz is off** (cruise 0.79 / 0.83,
+  slope 20 stalls, spin 0.20 vs 0.58 rad/s on sand, step 80 times out). Real-time factor headless: 20x / 11-13x / 6-7x / 3.2-3.5x.
   Results agree across presets within ~10 % (sand cruise 0.23-0.25 m/s, hardpack identical). Low/Medium shake more
   (vertical accel 0.5-1.3 m/s² RMS on sand vs 0.2-0.3) because coarse ruts are bumpy for the following wheels.
   Frame rate with graphics has not been measured; the demo screenshots were rendered on the Radeon iGPU.

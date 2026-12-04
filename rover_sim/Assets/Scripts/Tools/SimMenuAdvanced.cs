@@ -570,7 +570,7 @@ public partial class SimMenu
         Section("TIME");
         Custom("time:scale", "Simulation speed", "1 = real time. Slow motion to watch a wheel, faster to get somewhere. ROS timestamps stay wall-clock (no /clock).",
                () => Time.timeScale, v => Time.timeScale = v, true, 0.05f, 4f, slider: true);
-        Custom("time:dt", "Physics step (ms)", "Fixed timestep. 5 ms is what the drivetrain and soil were tuned at; soil ULTRA uses 2.5 ms. Bigger = faster but less stable.",
+        Custom("time:dt", "Physics step (ms)", "Fixed timestep. 5 ms (200 Hz) is what the drivetrain and soil were tuned at. Presets: SOIL > PHYSICS RATE. Bigger = faster but less stable.",
                () => Time.fixedDeltaTime * 1000f, v => Time.fixedDeltaTime = v / 1000f, true, 0.5f, 40f);
         Readout($"Running at {fps:0} FPS, {1f / Mathf.Max(Time.fixedDeltaTime, 1e-4f):0} physics steps per simulated second.");
 

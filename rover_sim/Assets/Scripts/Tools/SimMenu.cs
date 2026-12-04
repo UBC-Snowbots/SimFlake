@@ -171,7 +171,6 @@ public partial class SimMenu : MonoBehaviour
     RGBCameraCapture[] rawCams = new RGBCameraCapture[0];
     CompressedCameraCapture[] jpegCams = new CompressedCameraCapture[0];
 
-    float baseFixedDt;
     long soilTicks0, soilSteps0; float soilSampleT; float soilMsPerStep = -1;
     float fps;
 
@@ -181,7 +180,6 @@ public partial class SimMenu : MonoBehaviour
         Instance = this;
         FixDownscaledFullscreen();
         SceneManager.sceneLoaded += OnSceneLoaded;
-        CaptureBaseFixedDt();
         RoverSwap.Snapshot();
         ArmBreakage.Broke += OnArmBroke;
         ChassisBreakage.Broke += OnChassisBroke;
@@ -211,7 +209,6 @@ public partial class SimMenu : MonoBehaviour
     {
         following = false; followCam = null; rovers.Clear(); terrainOriginals.Clear(); terrainDetail = -1; pendingSwap = -1;
         ForgetSceneKnobs();
-        CaptureBaseFixedDt();
         RoverSwap.Snapshot();
         if (followAfterLoad) StartCoroutine(FollowSoon());
         followAfterLoad = false;
@@ -259,9 +256,8 @@ public partial class SimMenu : MonoBehaviour
 
     void LoadWorld(int buildIndex)
     {
-        // Leave the physics step as the project has it (soil Ultra halves it), drop the old scene's ROS
-        // subscriptions and camera sockets (rosbridge keeps running), then load.
-        Time.fixedDeltaTime = baseFixedDt;
+        // Drop the old scene's ROS subscriptions and camera sockets (rosbridge keeps running), then load. The physics rate
+        // (PhysicsRate) carries over.
         SimFlake.Ros.RosConnection.ResetForSceneChange();
         followAfterLoad = following;
         SetOpen(false);
@@ -383,12 +379,6 @@ public partial class SimMenu : MonoBehaviour
             case "TitleScreen": return "Back to the title screen (pick a world and a rover).";
             default: return "";
         }
-    }
-
-    void CaptureBaseFixedDt()
-    {
-        var soil = SoilWorld.Instance;
-        baseFixedDt = soil != null && soil.Current.fixedDt > 0 ? 0.005f : Time.fixedDeltaTime;
     }
 
     void Update()
@@ -1136,6 +1126,7 @@ public partial class SimMenu : MonoBehaviour
         {
             Hint("This scene has no deformable soil (no SoilWorld): wheels use plain PhysX contacts. " +
                  "Soil scenes: SoilYard, BadlandsTraversal (centre tile), UrcAutonomySite.");
+            PhysicsRateRow();
             return;
         }
         Row("QUALITY");
@@ -1144,6 +1135,7 @@ public partial class SimMenu : MonoBehaviour
         EndRow();
         GUILayout.Label(SoilDescription(soil.quality), sLabel);
         Hint("Changing quality clears the ruts. Results agree across Low-Ultra within ~10 %; Low/Medium shake more on sand.");
+        PhysicsRateRow();
 
         GUILayout.Space(6);
         Row("RUTS");
@@ -1191,14 +1183,30 @@ public partial class SimMenu : MonoBehaviour
         Hint("Per-wheel sinkage, contact patch and grip: F8 drivetrain HUD.");
     }
 
+    static readonly string[] RateNames = Array.ConvertAll(PhysicsRate.Options, h => h + " HZ");
+
+    void PhysicsRateRow()
+    {
+        GUILayout.Space(6);
+        Row("PHYSICS RATE");
+        int ri = Array.IndexOf(PhysicsRate.Options, PhysicsRate.Hz);
+        int nri = Seg(ri, RateNames);
+        if (nri != ri && nri >= 0) PhysicsRate.Set(PhysicsRate.Options[nri]);
+        EndRow();
+        Hint($"Physics steps per simulated second, for everything (rover, arm, props, soil), whatever the quality. 200 Hz is what the " +
+             $"drivetrain, soil and arm were tuned and tested at. Higher: finer contacts, more CPU per second; lower: cheaper, stiff " +
+             $"contacts may jitter (drive bench, 2026-12-03: 100-400 Hz agree; 50 Hz is off: 20° slopes stall, spins at 1/3 the rate). " +
+             $"If a frame can't fit the steps the sim runs slower than real time. Now {PhysicsRate.Hz} Hz " +
+             $"({Time.fixedDeltaTime * 1000f:0.##} ms steps). Doesn't clear the ruts.");
+    }
+
     string SoilDescription(SoilQuality q)
     {
         if (q == SoilQuality.Off) return "Plain PhysX contacts: no sinkage, no ruts, no tread. Fastest.";
         var p = SoilWorld.Get(q);
-        float hz = 1f / (p.fixedDt > 0 ? Mathf.Min(p.fixedDt, baseFixedDt) : baseFixedDt);
         string draw = p.tessellation <= 0 ? "ruts drawn as shading only (light, good for iGPUs)" : $"ruts drawn with tessellation (~{p.tessellation:0} px triangles)";
-        string speed = q == SoilQuality.Low ? "~10-12x" : q == SoilQuality.Medium ? "~9-11x" : q == SoilQuality.High ? "~9-10x" : "~3x";
-        return $"{p.cell * 100:0.#} cm soil cells  ·  {p.nTheta}x{p.nY} tyre elements  ·  physics {hz:0} Hz  ·  {draw}  ·  " +
+        string speed = q == SoilQuality.Low ? "~10-12x" : q == SoilQuality.Medium ? "~9-11x" : q == SoilQuality.High ? "~9-10x" : "~3x at 400 Hz";
+        return $"{p.cell * 100:0.#} cm soil cells  ·  {p.nTheta}x{p.nY} tyre elements  ·  {draw}  ·  " +
                $"<color=#5ddcf2>{speed} faster than real time</color> (mini rover, headless)";
     }
 

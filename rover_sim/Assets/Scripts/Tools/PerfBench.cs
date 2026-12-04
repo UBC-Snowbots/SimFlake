@@ -240,6 +240,14 @@ public class PerfBench : MonoBehaviour
                 }
             });
 
+        // physics rates (PhysicsRate.Options): rate_50 ... rate_500, at the scene's soil quality
+        foreach (var hz in PhysicsRate.Options)
+            list.Add(new Config
+            {
+                name = "rate_" + hz,
+                apply = () => { int was = PhysicsRate.Hz; PhysicsRate.Set(hz); return () => PhysicsRate.Set(was); }
+            });
+
         foreach (var cull in new[] { 0f, 0.004f })
             list.Add(new Config
             {
