@@ -82,10 +82,11 @@ public class PushButton : MonoBehaviour, IPressable, IPropControl
 
     public void Press(float forceN, float fingerMassKg) { pressing = true; pressN = Mathf.Max(0, forceN); fingerMass = Mathf.Max(0, fingerMassKg); }
     public void ReleasePress() { pressing = false; pressN = 0; fingerMass = 0; }
+    int stillSteps;
 
     void FixedUpdate()
     {
-        if (Cap == null) return;
+        if (Cap == null || PropJoints.Rest(Cap, ref stillSteps, pressing)) return;
         // the finger's mass rides on the cap while it pushes (as on the keyboard's keys)
         Cap.mass = capMass + (pressing ? fingerMass : 0);
         float dt = Time.fixedDeltaTime, m = Cap.mass;

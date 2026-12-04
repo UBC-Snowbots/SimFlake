@@ -405,7 +405,12 @@ Positions are the constants at the top.
     scenes are fixed when they load.
 - Keys are pressed by contact or `Press`. The team is adding a linear actuator to the arm for pressing keys (2026-11-30).
 - Keycaps can't be pulled off. There are no switch LEDs glowing on the plate, and no per-key RGB.
-- Each keyboard has ~87 awake rigid bodies (sleeping doesn't happen while the springs push). Fine for two keyboards; watch F7 if there are many.
+- **Sleeping parts** (`PropJoints.Rest`, 2026-12-03): keys, buttons, toggles and knobs add their spring forces every step, and an added force
+  wakes a body, so none ever slept (97 bodies awake on the URC site at 200 Hz, 12-16 solver iterations each; with the arm it tipped
+  the sim into catch-up spirals). Now a part that is still for 10 steps and not pressed / turned is put to sleep and skips its step
+  until PhysX wakes it (touch, its panel moves) or it is operated. Only when what it's jointed to is kinematic or asleep: the Warehouse's
+  loose bench keyboard keeps stepping (sleeping keys on an awake board sagged and chattered). `--no-prop-sleep` = the old behaviour
+  (A/B). Known gap: something awake resting on a key or button (not just touching it once) makes it sag for one step about every 50 ms.
 - Sound efficiencies are uncalibrated; spring ping and stabiliser rattle are guesses.
 - Sound round 1 (team, 2026-11-30): "blues would be more clacky".
   - Bottom-out efficiency 6e-6 -> 2e-5, top-out 6e-6 -> 2.5e-5.

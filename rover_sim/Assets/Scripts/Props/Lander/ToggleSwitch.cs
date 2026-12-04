@@ -86,10 +86,11 @@ public class ToggleSwitch : MonoBehaviour, IPressable, IPropControl
         pressing = true; pressN = Mathf.Max(0, forceN);
     }
     public void ReleasePress() { pressing = false; pressN = 0; }
+    int stillSteps;
 
     void FixedUpdate()
     {
-        if (Lever == null) return;
+        if (Lever == null || PropJoints.Rest(Lever, ref stillSteps, pressing)) return;
         Vector3 hinge = transform.right;
         Vector3 dir = Lever.transform.right;                 // lever direction (out of the panel at centre)
         AngleDeg = Vector3.SignedAngle(-transform.forward, Vector3.ProjectOnPlane(dir, hinge), hinge);   // + = toward +y

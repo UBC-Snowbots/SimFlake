@@ -45,6 +45,24 @@ missed one ran 100-135 fps uncapped, so per-config differences on battery are no
 - Sim-side fixes: cap the frame rate on battery (SimMenu's FRAME CAP 60 exists; could be picked automatically when AC0 is offline), and
   limit the catch-up steps so a driver stall doesn't double itself. The P8 drops themselves are the platform's (EC / driver), not ours.
 
+## 2026-12-03: regression on the URC site (user: "Ultra unplayable, High has bad drops" at 2560x1440)
+Same bench (URC site, chassis_2026 + arm, RTX 3060, AC, 1440p fullscreen). The site had become **catch-up-spiral bound**: since 12-01 the
+keyboard panel and the mock lander are staged by the C2, where the rover starts, and none of their 97 jointed parts ever slept.
+Development-build breakdown per 5 ms step: PhysX simulate ~1.7 ms (arm hulls ~1.0 of it), contact reports ~0.7 (keys' OnCollisionStay),
+scripts ~1.2 (soil 0.9), plus ~12 ms main-thread rendering per frame: marginal, so any hitch ran away to 66 steps per frame (134 at Ultra's 400 Hz).
+| soil | before: fps, max frame, frames > 50 ms, max steps | after |
+|---|---|---|
+| high | 13.9, 395 ms, 49, 67 | 69-78, 20-23 ms, 0, 4-5 |
+| medium | 21.3, 395 ms, 24, 67 | 85, 24 ms, 0, 5 |
+| off | 101, 55 ms, 3, 11 | 98, 18 ms, 0, 4 |
+| ultra | 1.2, 870 ms, all, 134 | 15.4, 78 ms, all, 20 (capped): runs at ~0.8x real time |
+Fixes: (1) idle props sleep (`PropJoints.Rest`, `claude/props.md`): 97 -> 5 awake bodies, contact reports 0.7 -> 0.05 ms/step;
+(2) arm hulls 720 -> 132 (`claude/arm.md`): PhysX ~1.7 -> ~1.2 ms/step; (3) **Maximum Allowed Timestep 0.333 -> 0.05 s**
+(ProjectSettings/TimeManager): at most 10 catch-up steps per frame at 200 Hz (20 at 400 Hz); under overload the sim runs slower than real time
+instead of freezing (ROS stamps are wall clock). Drive/arm test runners set their own 1 s.
+**Ultra can't keep real time on this laptop with the arm**: a 2.5 ms step costs ~2.8 ms (soil ~1.6 + other scripts ~0.3 + PhysX ~0.9).
+Needs a cheaper soil step (Burst / IL2CPP, below) or 200 Hz for Ultra. Biggest remaining main-thread item at High: Camera.Render ~7-9 ms.
+
 ## Left to do (rough order; let measurements reorder it)
 - **FIRST: sustained drops to ~2 fps average at native 2560x1440** (not reproduced on AC or battery; battery = GPU power-policy stalls amplified by physics catch-up, see above) (user report 2026-11-29; possibly on battery / a low-power charger:
   recheck on the full-power charger and note the power state, e.g. `cat /sys/class/power_supply/*/online`). The 720p bench missed it: run

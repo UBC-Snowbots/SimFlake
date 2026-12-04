@@ -148,6 +148,7 @@ namespace SimFlake.EditorTools
                     if (b.name == "ee_base_link") SetInertia(b, 0.05f, new Vector3(2e-5f, 2e-5f, 2e-5f));
                     if (b.name == "link_tt") SetInertia(b, 0.005f, new Vector3(1e-6f, 1e-6f, 1e-6f));
                 }
+                CapHulls(root);
                 foreach (var f in new[] { "finger_left", "finger_right" })
                 {
                     var t = Find(root.transform, f);
@@ -169,6 +170,28 @@ namespace SimFlake.EditorTools
                 return true;
             }
             finally { PrefabUtility.UnloadPrefabContents(root); }
+        }
+
+        /// <summary>The URDF import's VHACD gave the arm 720 convex hulls (link_6 alone 466). Mounted, they all join the rover's
+        /// articulation: PhysX took ~1.7 ms per 5 ms step with the arm vs ~0.7 without (URC site, 2026-12-03), enough to tip the
+        /// sim into catch-up spirals. Links above this many hulls are re-decomposed from their visual mesh (as chassis_2026).</summary>
+        const int MaxHullsPerLink = 32;
+        const string HullDir = Root + "/Hulls";
+
+        static void CapHulls(GameObject root)
+        {
+            // Unlike the rover builders this never deletes the folder: the prefab isn't re-imported, so links capped on an
+            // earlier run keep using their hull assets (and are skipped, already under the cap).
+            if (!AssetDatabase.IsValidFolder(HullDir)) AssetDatabase.CreateFolder(Root, "Hulls");
+            int before = 0, after = 0;
+            foreach (var body in root.GetComponentsInChildren<ArticulationBody>(true))
+            {
+                // the wrist camera box has its own BoxCollider: not part of link_6's shape
+                var (b, a) = MiniRoverBuilder.CapBodyHulls("[ArmSetup]", body, MaxHullsPerLink, HullDir,
+                                                           f => f.GetComponentInParent<RGBCameraCapture>() == null);
+                before += b; after += a;
+            }
+            Debug.Log($"[ArmSetup] collision hulls {before} -> {after}");
         }
 
         static bool SetUpChassisMount()

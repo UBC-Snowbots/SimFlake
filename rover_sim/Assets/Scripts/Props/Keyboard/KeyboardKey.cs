@@ -91,6 +91,7 @@ public class KeyboardKey : MonoBehaviour, IPressable
     }
 
     public void ReleasePress() { pressing = false; pressForce = 0; fingerMass = 0; }
+    int stillSteps;
 
     void OnCollisionStay(Collision c)
     {
@@ -107,7 +108,7 @@ public class KeyboardKey : MonoBehaviour, IPressable
 
     void FixedUpdate()
     {
-        if (Board == null || Body == null) return;
+        if (Board == null || Body == null || PropJoints.Rest(Body, ref stillSteps, pressing)) return;
         var spec = Spec;
         Vector3 up = frame.up;
         Vector3 local = frame.InverseTransformPoint(Body.position);

@@ -30,6 +30,40 @@ public static class PropJoints
     public static float Coulomb(float v, float known, float m, float dt, float limit)
         => Mathf.Clamp(-m * v / dt - known, -limit, limit);
 
+    /// <summary>Lets a sprung part sleep while it rests. Its spring and friction are forces added every step, and an added force
+    /// wakes the body, so without this PhysX never puts it to sleep: every key, button, lever and knob was simulated at 200 Hz
+    /// (16 solver iterations each) even with nothing near it (97 bodies awake on the URC site, 2026-12-03). After
+    /// <see cref="RestSteps"/> still steps without being operated the body is put to sleep; the caller skips its step while it
+    /// sleeps (asleep it has no forces, gravity included, so it stays where it is). Only when the body it's jointed to is fixed
+    /// or asleep (see below). PhysX wakes it when something touches it or
+    /// the body it's jointed to moves; operating it (a press / turn from the mouse) wakes it here. Returns true = skip this step.</summary>
+    public static bool Rest(Rigidbody b, ref int stillSteps, bool operated)
+    {
+        if (!SleepWhenIdle) return false;
+        if (operated) { stillSteps = 0; if (b.IsSleeping()) b.WakeUp(); return false; }
+        if (b.IsSleeping()) return true;
+        // still = below 0.5 mm/s and 0.05 rad/s (a part held against its stop by its spring sits at ~0)
+        if (b.velocity.sqrMagnitude < 0.0005f * 0.0005f && b.angularVelocity.sqrMagnitude < 0.05f * 0.05f)
+        {
+            // ...but only if what it's jointed to is fixed or asleep. A part on an awake dynamic body (the Warehouse's loose
+            // bench keyboard) is in that body's island: PhysX wakes it again at once, and it would get a step of gravity with
+            // no spring (keys sagged, chattered and stuck down). Such parts keep stepping until their board sleeps.
+            if (++stillSteps >= RestSteps && AnchorQuiet(b)) { b.Sleep(); return true; }
+        }
+        else stillSteps = 0;
+        return false;
+    }
+    public const int RestSteps = 10;
+
+    static bool AnchorQuiet(Rigidbody b)
+    {
+        var j = b.GetComponent<Joint>();
+        var to = j != null ? j.connectedBody : null;
+        return to == null || to.isKinematic || to.IsSleeping();
+    }
+    /// <summary>Off with <c>--no-prop-sleep</c> (A/B tests: parts then step every physics step, as before 2026-12-03).</summary>
+    public static readonly bool SleepWhenIdle = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "--no-prop-sleep") < 0;
+
     /// <summary>Moment of inertia of a body about a world axis through its centre of mass.</summary>
     public static float AxisInertia(Rigidbody b, Vector3 axisWorld)
     {

@@ -308,42 +308,52 @@ namespace SimFlake.EditorTools
             foreach (var body in robot.GetComponentsInChildren<ArticulationBody>(true))
             {
                 if (WheelLinks.Contains(body.name)) continue;
-                var cols = body.GetComponentsInChildren<MeshCollider>(true).Where(c => c.GetComponentInParent<ArticulationBody>() == body).ToList();
-                before += cols.Count;
-                if (cols.Count <= def.maxHullsPerLink) { after += cols.Count; continue; }
-                var host = cols[0].transform;
                 var sensorsT = body.transform.Find("Sensors");   // sensor blocks and labels are not part of the link
-                var filters = body.GetComponentsInChildren<MeshFilter>(true)
-                                  .Where(f => f.sharedMesh != null && f.GetComponentInParent<ArticulationBody>() == body
-                                              && (sensorsT == null || !f.transform.IsChildOf(sensorsT))).ToArray();
-                var verts = new List<Vector3>(); var tris = new List<int>();
-                foreach (var f in filters)
-                {
-                    int o = verts.Count;
-                    verts.AddRange(f.sharedMesh.vertices.Select(v => host.InverseTransformPoint(f.transform.TransformPoint(v))));
-                    tris.AddRange(f.sharedMesh.triangles.Select(i => i + o));
-                }
-                if (verts.Count == 0) { Debug.LogWarning($"{tag} {body.name}: no visual mesh, keeping {cols.Count} hulls"); after += cols.Count; continue; }
-                var src = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-                src.SetVertices(verts); src.SetTriangles(tris, 0);
-                var tmp = new GameObject("vhacd");
-                var vh = tmp.AddComponent<MeshProcess.VHACD>();
-                vh.m_parameters.m_maxConvexHulls = (uint)def.maxHullsPerLink;
-                var hulls = vh.GenerateConvexMeshes(src);
-                UnityEngine.Object.DestroyImmediate(tmp);
-                if (hulls == null || hulls.Count == 0) { Debug.LogWarning($"{tag} {body.name}: VHACD gave nothing, keeping {cols.Count} hulls"); after += cols.Count; continue; }
-                var mat = cols[0].sharedMaterial;
-                foreach (var c in cols) UnityEngine.Object.DestroyImmediate(c);
-                for (int k = 0; k < hulls.Count; k++)
-                {
-                    AssetDatabase.CreateAsset(hulls[k], $"{dir}/{body.name}_{k}.asset");
-                    var mc = host.gameObject.AddComponent<MeshCollider>();
-                    mc.sharedMesh = hulls[k]; mc.convex = true; mc.sharedMaterial = mat;
-                }
-                Debug.Log($"{tag} {body.name}: {cols.Count} -> {hulls.Count} convex hulls");
-                after += hulls.Count;
+                var (b, a) = CapBodyHulls(tag, body, def.maxHullsPerLink, dir, f => sensorsT == null || !f.transform.IsChildOf(sensorsT));
+                before += b; after += a;
             }
             Debug.Log($"{tag} collision hulls {before} -> {after}");
+        }
+
+        /// <summary>One link: if it has more than <paramref name="maxHulls"/> MeshColliders, re-decompose its visual mesh
+        /// (the MeshFilters that belong to this body and pass <paramref name="useFilter"/>) with VHACD capped at that many
+        /// hulls, saved as <c>dir/&lt;link&gt;_k.asset</c>, and swap them in on the first collider's object (same material).
+        /// Returns the hull counts before and after. Also used by ArmSetup.</summary>
+        public static (int before, int after) CapBodyHulls(string tag, ArticulationBody body, int maxHulls, string dir, Func<MeshFilter, bool> useFilter)
+        {
+            var cols = body.GetComponentsInChildren<MeshCollider>(true).Where(c => c.GetComponentInParent<ArticulationBody>() == body).ToList();
+            if (cols.Count <= maxHulls) return (cols.Count, cols.Count);
+            var host = cols[0].transform;
+            var filters = body.GetComponentsInChildren<MeshFilter>(true)
+                              .Where(f => f.sharedMesh != null && f.GetComponentInParent<ArticulationBody>() == body && useFilter(f)).ToArray();
+            var verts = new List<Vector3>(); var tris = new List<int>();
+            foreach (var f in filters)
+            {
+                int o = verts.Count;
+                verts.AddRange(f.sharedMesh.vertices.Select(v => host.InverseTransformPoint(f.transform.TransformPoint(v))));
+                tris.AddRange(f.sharedMesh.triangles.Select(i => i + o));
+            }
+            if (verts.Count == 0) { Debug.LogWarning($"{tag} {body.name}: no visual mesh, keeping {cols.Count} hulls"); return (cols.Count, cols.Count); }
+            var src = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            src.SetVertices(verts); src.SetTriangles(tris, 0);
+            var tmp = new GameObject("vhacd");
+            var vh = tmp.AddComponent<MeshProcess.VHACD>();
+            vh.m_parameters.m_maxConvexHulls = (uint)maxHulls;
+            var hulls = vh.GenerateConvexMeshes(src);
+            UnityEngine.Object.DestroyImmediate(tmp);
+            if (hulls == null || hulls.Count == 0) { Debug.LogWarning($"{tag} {body.name}: VHACD gave nothing, keeping {cols.Count} hulls"); return (cols.Count, cols.Count); }
+            var mat = cols[0].sharedMaterial;
+            foreach (var c in cols) UnityEngine.Object.DestroyImmediate(c);
+            for (int k = 0; k < hulls.Count; k++)
+            {
+                string path = $"{dir}/{body.name}_{k}.asset";
+                AssetDatabase.DeleteAsset(path);
+                AssetDatabase.CreateAsset(hulls[k], path);
+                var mc = host.gameObject.AddComponent<MeshCollider>();
+                mc.sharedMesh = hulls[k]; mc.convex = true; mc.sharedMaterial = mat;
+            }
+            Debug.Log($"{tag} {body.name}: {cols.Count} -> {hulls.Count} convex hulls");
+            return (cols.Count, hulls.Count);
         }
 
         /// <summary>The importer's own hull assets (<c>&lt;stl&gt;_1.asset</c>, <c>_2</c>, ...) for the re-decomposed links are no

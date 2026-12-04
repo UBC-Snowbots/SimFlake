@@ -28,6 +28,10 @@ Staged photo of the servicing props (rover + arm holding the hammer, astronaut w
 `<player> --world UrcAutonomySite --rover chassis2026 --rover-config arm --servicing-photo` (interactive) or `-batchmode ... --servicing-photo-shots <dir>`
 (pictures + 30-frame bursts to spot flicker; montage them with ImageMagick).
 
+Perf bench breakdown: `--perf-bench-configs baseline,soil_high,soil_ultra` runs only those configs. In a development player
+(`BuildLinux -development`) the bench also logs Unity's profiler markers per config (PhysX simulate, FixedBehaviourUpdate, contact
+reports, Camera.Render, ...) in ms/frame, and in any player the awake rigidbodies grouped by component (`claude/perf-plan.md`).
+
 Props: `<player> -batchmode --world Warehouse --rosbridge-url ws://192.0.2.1:9 --keyboard-test <dir>` (keyboard physics, typing, force
 curve, sound, pictures; PASS/FAIL, see `claude/props.md`). Hammer: same with `--hammer-test <dir>` (mass, hulls, drops, friction,
 Lifted, pinch-lift, sound; `--world UrcAutonomySite` tests it on the site's terrain). Mock lander: same with `--lander-test <dir>`

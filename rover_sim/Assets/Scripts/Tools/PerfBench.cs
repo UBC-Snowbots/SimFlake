@@ -4,12 +4,15 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using Unity.Profiling;
+using Unity.Profiling.LowLevel.Unsafe;
 using UnityEngine;
 
 /// <summary>
 /// Performance A/B bench in a running player (needs graphics, like --play-shots). Starts itself, nothing to add:
 ///   rover_sim.x86_64 [-batchmode] --perf-bench &lt;out.csv&gt; [--world UrcAutonomySite] [--perf-bench-seconds 8]
 ///       [--perf-bench-warmup 2] [--perf-bench-speed 1.0] [--perf-bench-scene-cam] [--perf-bench-fps 60]
+///       [--perf-bench-configs baseline,soil_high,soil_ultra]
 /// Skips the title screen, waits for the world and the rover swap, lets the rover settle 3 s, turns the follow camera on
 /// (unless --perf-bench-scene-cam), then drives straight (direction flips each config so it stays near the start) and runs
 /// each configuration: warm-up, then measures frame time mean / p95, FrameTimingManager main / render / GPU ms, physics
@@ -76,6 +79,13 @@ public class PerfBench : MonoBehaviour
         Debug.Log($"[PerfBench] {"config",-16} {"fps",6} {"mean",6} {"p95",6} {"p99",6} {"max",7} {"hitch",5} {"main",6} {"mainmx",7} {"render",6} {"gpu",6} {"steps",5} {"maxst",5} {"soil",6}");
 
         var configs = Configs();
+        // --perf-bench-configs soil_high,soil_ultra: run only these (comma-separated names, as in the CSV)
+        string only = Arg("--perf-bench-configs");
+        if (!string.IsNullOrEmpty(only))
+        {
+            var keep = new HashSet<string>(only.Split(','));
+            configs.RemoveAll(c => !keep.Contains(c.name));
+        }
         int run = 0;
         var frames = new List<float>(4096);
         var timing = new FrameTiming[1];
@@ -95,6 +105,8 @@ public class PerfBench : MonoBehaviour
             double mainSum = 0, renderSum = 0, gpuSum = 0, mainMax = 0; int mainN = 0, renderN = 0, gpuN = 0, maxSteps = 0, hitches = 0;
             int steps0 = fixedSteps, nFrames = 0, lastSteps = fixedSteps;
             long soilT0 = SoilWorld.SoilTicks, soilS0 = SoilWorld.SoilSteps;
+            var recs = StartRecorders();
+            var recSum = new double[recs.Count];
             float t0 = Time.realtimeSinceStartup;
             yield return null;
             while (Time.realtimeSinceStartup - t0 < seconds)
@@ -104,6 +116,7 @@ public class PerfBench : MonoBehaviour
                 if (dtMs > 50f) hitches++;
                 nFrames++;
                 maxSteps = Math.Max(maxSteps, fixedSteps - lastSteps); lastSteps = fixedSteps;
+                for (int i = 0; i < recs.Count; i++) recSum[i] += recs[i].rec.LastValue;
                 FrameTimingManager.CaptureFrameTimings();
                 if (FrameTimingManager.GetLatestTimings(1, timing) > 0)
                 {
@@ -131,6 +144,9 @@ public class PerfBench : MonoBehaviour
             csv.Flush();
             Debug.Log($"[PerfBench] {c.name,-16} {fps,6:F1} {mean,6:F2} {p95,6:F2} {p99,6:F2} {max,7:F1} {hitches,5} {Col(main)} {Col(mainN > 0 ? mainMax : -1),7} {Col(render)} {Col(gpu)} {spf,5:F2} {maxSteps,5} {Col(soilMs)}");
 
+            LogBreakdown(c.name, recs, recSum, nFrames, steps);
+            LogAwakeBodies(c.name);
+
             try { restore(); }
             catch (Exception e) { Debug.LogWarning($"[PerfBench] {c.name}: restore failed: {e.Message}"); }
         }
@@ -142,6 +158,66 @@ public class PerfBench : MonoBehaviour
         Application.Quit(0);
     }
 
+    // Profiler markers (development players only; release players have none and print nothing): Unity's own phases plus
+    // every script's FixedUpdate / Update / LateUpdate, summed per frame over all threads. Tells PhysX from scripts from rendering.
+    static readonly string[] CoreMarkers = {
+        "FixedUpdate.PhysicsFixedUpdate", "FixedBehaviourUpdate", "Physics.Simulate", "Physics.Processing", "Physics.FetchResults",
+        "Physics.UpdateBodies", "Physics.ProcessReports", "Physics.SyncColliderTransform", "Physics.SyncRigidbodyTransform",
+        "BehaviourUpdate", "LateBehaviourUpdate", "PostLateUpdate.FinishFrameRendering", "Camera.Render", "GC.Collect" };
+
+    static List<(string name, ProfilerRecorder rec)> StartRecorders()
+    {
+        var list = new List<(string, ProfilerRecorder)>();
+        if (!Debug.isDebugBuild) return list;
+        var core = new HashSet<string>(CoreMarkers);
+        var handles = new List<ProfilerRecorderHandle>();
+        ProfilerRecorderHandle.GetAvailable(handles);
+        var seen = new HashSet<string>();
+        foreach (var h in handles)
+        {
+            string n = ProfilerRecorderHandle.GetDescription(h).Name;
+            if (!(core.Contains(n) || n.Contains(".FixedUpdate()") || n.Contains(".Update()") || n.Contains(".LateUpdate()") || n.Contains(".OnCollision"))) continue;
+            if (!seen.Add(n)) continue;
+            var r = new ProfilerRecorder(h, 1, ProfilerRecorderOptions.SumAllSamplesInFrame | ProfilerRecorderOptions.WrapAroundWhenCapacityReached);
+            r.Start();
+            if (r.Valid) list.Add((n, r)); else r.Dispose();
+        }
+        return list;
+    }
+
+    /// <summary>Rigidbodies that are awake right now, grouped by their top-level object: bodies that never sleep cost PhysX
+    /// time (and their scripts' FixedUpdate) every step even when nothing happens to them.</summary>
+    static void LogAwakeBodies(string config)
+    {
+        var bodies = FindObjectsOfType<Rigidbody>();
+        var groups = new Dictionary<string, int>();
+        int awake = 0, dynamic = 0;
+        foreach (var b in bodies)
+        {
+            if (b.isKinematic) continue;
+            dynamic++;
+            if (b.IsSleeping()) continue;
+            awake++;
+            var mb = b.GetComponent<MonoBehaviour>();
+            string root = (mb != null ? mb.GetType().Name : b.name) + " in " + b.transform.root.name;
+            groups[root] = groups.TryGetValue(root, out int k) ? k + 1 : 1;
+        }
+        var sb = new System.Text.StringBuilder($"[PerfBench] {config} awake rigidbodies: {awake} of {dynamic} dynamic ({bodies.Length} total), articulation links {FindObjectsOfType<ArticulationBody>().Length}");
+        foreach (var g in groups.OrderByDescending(g => g.Value).Take(12)) sb.Append($"\n[PerfBench]     {g.Value,5}  {g.Key}");
+        Debug.Log(sb.ToString());
+    }
+
+    static void LogBreakdown(string config, List<(string name, ProfilerRecorder rec)> recs, double[] sum, int frames, int steps)
+    {
+        if (recs.Count == 0 || frames == 0) return;
+        var rows = new List<(string, double)>();
+        for (int i = 0; i < recs.Count; i++) { rows.Add((recs[i].name, sum[i] * 1e-6 / frames)); recs[i].rec.Dispose(); }
+        rows.Sort((a, b) => b.Item2.CompareTo(a.Item2));
+        var sb = new System.Text.StringBuilder($"[PerfBench] {config} ms/frame ({(float)steps / frames:F2} steps/frame):");
+        foreach (var (n, ms) in rows) if (ms >= 0.05) sb.Append($"\n[PerfBench]     {ms,7:F2}  {n}");
+        Debug.Log(sb.ToString());
+    }
+
     static float Pct(List<float> sorted, float q) => sorted.Count > 0 ? sorted[Mathf.Clamp(Mathf.RoundToInt(q * (sorted.Count - 1)), 0, sorted.Count - 1)] : 0;
     static string Csv(double v) => v >= 0 ? v.ToString("F3", IC) : "";
     static string Col(double v) => v >= 0 ? v.ToString("F2", IC).PadLeft(6) : "   n/a";
@@ -150,7 +226,7 @@ public class PerfBench : MonoBehaviour
     {
         var list = new List<Config> { new Config { name = "baseline", apply = () => () => { } } };
 
-        foreach (var q in new[] { SoilQuality.Off, SoilQuality.Low, SoilQuality.High })
+        foreach (var q in new[] { SoilQuality.Off, SoilQuality.Low, SoilQuality.Medium, SoilQuality.High, SoilQuality.Ultra })
             list.Add(new Config
             {
                 name = "soil_" + q.ToString().ToLowerInvariant(),

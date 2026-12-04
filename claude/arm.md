@@ -24,6 +24,11 @@ physics + breakage strengths and the chassis_2024 mount). Tests: `tools/arm_test
 - **Fixed in the prefab** (ArmSetup): the import had gravity off on every link and `Velocity` drives (ignore damping);
   `ee_base_link` / `link_tt` had no inertial (Unity gave 1 kg, 1 kg·m²: the wrist was ~5000x too heavy to turn). Now gravity on,
   Force drives, 0.05 / 0.005 kg.
+- **Collision hulls** (2026-12-03): the import's VHACD gave 720 hulls (link_6 466, link_0 134); mounted they made PhysX ~1.7 ms per
+  step vs ~0.7 without the arm. ArmSetup re-decomposes links above 32 hulls from their visual mesh (`MiniRoverBuilder.CapBodyHulls`,
+  saved in `Robots/Arm/Hulls/`): link_0 -> 5, link_6 -> 7, 132 in all. A cap of 16 also coarsened link_2 / link_4 and the arm then
+  broke over 4 cm bumps on the rover (475 % of a limit), so those keep their import hulls. With 32 every `arm_test.sh` test passes
+  (the three rover tests failed before, bumps peaked at 105 % on the mount); the 40 kg drop now breaks more parts (coarser link_6).
 - **Collisions**: every arm object is on layer 8 `RoverArm`, which doesn't collide with itself (layer matrix in
   DynamicsManager). Don't go back to `Physics.IgnoreCollision` pairs: link_6 has 466 VHACD hulls and each call re-filters the whole
   body (~10 s for the arm). Changing a collider's layer at runtime costs the same, so the layer is set in the prefab. The arm does

@@ -144,6 +144,7 @@ public class RotaryControl : MonoBehaviour, ITurnable, IPropControl
 
     public void Turn(float torqueNm) { turning = true; turnNm = torqueNm; }
     public void ReleaseTurn() { turning = false; turnNm = 0; }
+    int stillSteps;
 
     string StateWord()
     {
@@ -154,7 +155,7 @@ public class RotaryControl : MonoBehaviour, ITurnable, IPropControl
 
     void FixedUpdate()
     {
-        if (Part == null) return;
+        if (Part == null || PropJoints.Rest(Part, ref stillSteps, turning)) return;
         Vector3 ax = transform.forward;
         Vector3 zero = Quaternion.AngleAxis(-zeroDeg, ax) * transform.up;
         float p = dirSign * PropJoints.ClockwiseDeg(zero, Part.transform.up, ax);
