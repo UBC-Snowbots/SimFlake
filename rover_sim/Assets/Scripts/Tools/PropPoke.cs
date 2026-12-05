@@ -69,6 +69,7 @@ public class PropPoke : MonoBehaviour
 
     void Update()
     {
+        if (SimFlake.Net.NetSession.IsClient) { hover = null; held = false; WheelCaptured = false; return; }   // props are the host's (multiplayer phase 3)
         var c = Aim();
         var p = c != null ? c.GetComponentInParent<IPressable>() : null;
         var tu = c != null ? c.GetComponentInParent<ITurnable>() : null;

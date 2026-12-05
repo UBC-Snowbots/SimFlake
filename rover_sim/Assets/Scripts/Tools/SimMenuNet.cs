@@ -30,6 +30,42 @@ public partial class SimMenu
         SceneManager.LoadScene(scene);
     }
 
+    /// <summary>The view with the menu's overlay (name tags) into dir/name.png (net test; works in batchmode).</summary>
+    public System.Collections.IEnumerator NetScreenShot(string dir, string name) => Grab(dir, name);
+
+    /// <summary>Take control of the client's own astronaut (next frame, like Tab).</summary>
+    public void NetControl(Actor a) { pendingControl = a; }
+
+    // ---------------------------------------------------------------- name tags
+
+    GUIStyle sNetTag;
+    bool NetTagsWanted => !OnTitle && NetSession.CurrentRole != NetSession.Role.Off && !shotsHideHud;
+
+    /// <summary>Other players' names over their astronauts (screen overlay: the rover's sensor cameras never see it).</summary>
+    void DrawNameTags()
+    {
+        var s = NetSession.Instance;
+        var cam = following && followCam != null ? followCam : ViewCamera();
+        if (s == null || cam == null) return;
+        if (sNetTag == null) { sNetTag = new GUIStyle(sLabel) { alignment = TextAnchor.MiddleCenter, fontSize = 14, wordWrap = false }; sNetTag.normal.textColor = Color.white; }
+        foreach (var p in s.ShownAstronauts)
+        {
+            if (p.Go == null || string.IsNullOrEmpty(p.Name)) continue;
+            Vector3 at = p.Go.transform.position + Vector3.up * 2.1f;
+            Vector3 sp = cam.WorldToScreenPoint(at);
+            float dist = Vector3.Distance(cam.transform.position, at);
+            if (sp.z < 0.3f || dist > 80f) continue;
+            var c = new GUIContent(p.Name);
+            var size = sNetTag.CalcSize(c);
+            var r = new Rect(sp.x / uiScale - size.x / 2 - 6, (Screen.height - sp.y) / uiScale - size.y / 2, size.x + 12, size.y + 2);
+            float a = Mathf.Clamp01(1.5f - dist / 50f);
+            Fill(r, new Color(0.02f, 0.07f, 0.10f, 0.6f * a));
+            var old = GUI.color; GUI.color = new Color(1, 1, 1, a);
+            GUI.Label(r, c, sNetTag);
+            GUI.color = old;
+        }
+    }
+
     /// <summary>On a client, the tabs that change the world are the host's: true (and a note drawn) when this one is.</summary>
     bool NetHostOnly()
     {
@@ -75,7 +111,7 @@ public partial class SimMenu
         NetSession.PlayerName = GUILayout.TextField(NetSession.PlayerName, 24, sNetField, GUILayout.Width(220), GUILayout.Height(28));
         EndRow();
         if (full) Hint("Everyone runs the same SimFlake build. One person hosts: their sim runs the world and the rover and talks to ROS. " +
-                       "The others join and see the same world (phase 1: watching; astronauts of your own come next). " +
+                       "Everyone who joins gets an astronaut of their own (Tab: astronaut or follow the rover). " +
                        "Same network or switch, or a ZeroTier network (join by address).");
 
         Section("HOST");
@@ -127,8 +163,8 @@ public partial class SimMenu
         if (host)
             Hint($"Others join {string.Join(" or ", NetSession.LocalAddresses())} (port {s.Port}), or pick you from their list. " +
                  (OnTitle ? "START loads a world for everyone." : "Changing world or rover here changes it for everyone."));
-        else Hint($"Host {s.HostName} at {s.HostAddress}, round trip {s.RoundTripMs} ms. Watching: V follows the rover, " +
-                  "RMB + WASD flies. Driving and astronauts of your own come in phase 2.");
+        else Hint($"Host {s.HostName} at {s.HostAddress}, round trip {s.RoundTripMs} ms. You are an astronaut: Tab switches to " +
+                  "following the rover and back. The rover, props and items lying in the world are the host's (driving, pressing and picking up: not yet).");
         Section("PLAYERS");
         foreach (var (name, isHost, rtt) in s.Players)
             GUILayout.Label($"{(isHost ? "★" : "·")}  {name}" + (isHost ? "  <color=#7a9499>(host)</color>" : rtt >= 0 ? $"  <color=#7a9499>{rtt} ms</color>" : ""), sLabel);

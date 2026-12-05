@@ -90,6 +90,20 @@ public class CommandDeviceItem : ActorItem
         Sent?.Invoke(Owner, commands[command]);
     }
 
+    /// <summary>The command on the screen, and bit 8 while the screen flashes after a send.</summary>
+    public override int NetState
+    {
+        get => command | (Flashing ? 0x100 : 0);
+        set
+        {
+            command = Mathf.Clamp(value & 0xFF, 0, commands.Length - 1);
+            bool flash = (value & 0x100) != 0;
+            if (flash && !netFlash) sentAt = pressAt = Time.time;
+            netFlash = flash;
+        }
+    }
+    bool netFlash;
+
     public override void Secondary() { StartLift(); command = (command + 1) % commands.Length; nextAt = Time.time; }
 
     void StartLift() { inspectFrom = Mathf.Clamp01(Inspect); }

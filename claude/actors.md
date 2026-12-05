@@ -8,6 +8,9 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
 - **Tab** (SimMenu) cycles rover -> each `Actor` -> rover; with no actor in the world, one is brought in from `Resources/Actors/Astronaut`
   3 m right of the rover (any scene). The controlled actor owns the view camera and WASD/mouse; the rover keeps running (arrows, ROS).
   V/T are the actor's while it is controlled. New kinds of actor (judge, setup crew): subclass `Actor`.
+- **Multiplayer** (`claude/multiplayer.md`): every joined player gets an astronaut of their own, simulated on their machine and shown
+  elsewhere as a stripped puppet posed from bone snapshots. An item that other players must see in a particular state overrides
+  `ActorItem.NetState` (sign: tag id; command device: command + flash); `ActorItem.WorldModel` is the model in hand.
 - **Model:** Quaternius Ultimate Modular Men (CC0, `ThirdParty/Quaternius/UltimateModularMen`, 11 FBX from poly.pizza, 86 MB because each
   embeds the 24 clips; licence file next to them): Casual, Hoodie, Worker, Farmer, Beach, Punk, Adventurer, Business, Swat, King, SpaceSuit.
   All share one 62-bone skeleton (same bone order). Skeleton, Animator and clips come from `Spacesuit.fbx`; the others give meshes only.

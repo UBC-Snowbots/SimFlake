@@ -39,6 +39,7 @@ namespace SimFlake.Ros
         /// isn't known. Call from the main thread.</summary>
         public static bool HasSubscribers(string topic)
         {
+            if (RosConnection.Offline) return false;          // a network client: nothing is sent, nothing to render for
             if (string.IsNullOrEmpty(topic)) return true;
             if (!topics.TryGetValue(topic, out var st)) topics[topic] = st = new State();
             float now = Time.realtimeSinceStartup;

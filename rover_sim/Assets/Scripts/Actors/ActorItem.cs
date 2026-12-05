@@ -72,6 +72,14 @@ public abstract class ActorItem : MonoBehaviour
     public abstract void PoseWorld(AstronautController body);
 
     protected GameObject worldModel;
+    /// <summary>The suit material items copy when they have no owner (another player's astronaut shown here: multiplayer).</summary>
+    public static Material PuppetTemplate;
+    /// <summary>The model in the hand (null before it is built).</summary>
+    public GameObject WorldModel => worldModel;
+
+    /// <summary>What other players need to draw this item as it is (multiplayer: sent with every pose snapshot while it
+    /// is in hand; setting it on another machine's copy shows that). The model's pose is sent separately. Default: nothing.</summary>
+    public virtual int NetState { get => 0; set { } }
 
     internal void SetSelected(bool s)
     {
@@ -83,7 +91,8 @@ public abstract class ActorItem : MonoBehaviour
 
     protected Material Mat(Color c, float smooth = 0.3f, float metal = 0f)
     {
-        var m = new Material(Owner != null && Owner.suitLight != null ? Owner.suitLight : new Material(Shader.Find("Standard")));
+        var template = Owner != null && Owner.suitLight != null ? Owner.suitLight : PuppetTemplate;
+        var m = new Material(template != null ? template : new Material(Shader.Find("Standard")));
         m.color = c; m.SetFloat("_Glossiness", smooth); m.SetFloat("_Metallic", metal);
         m.mainTexture = null;
         return m;

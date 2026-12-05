@@ -18,7 +18,7 @@ public partial class SimMenu
     {
         if (pendingRelease) { pendingRelease = false; ReleaseToRover(); }
         if (pendingControl != null) { var a = pendingControl; pendingControl = null; ControlActor(a); }
-        if (!open && Input.GetKeyDown(controlKey) && !SimFlake.Net.NetSession.IsClient) CycleControl();   // clients get astronauts in phase 2
+        if (!open && Input.GetKeyDown(controlKey)) CycleControl();
         UpdatePoseWheel();
     }
 

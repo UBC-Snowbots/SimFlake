@@ -2,7 +2,7 @@
 
 Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `claude/` (index: `claude/README.md`) or to a section of `CLAUDE.md`.
 
-`Scripts/Tools/SimMenu.cs`: **Esc** in Play / a player opens a menu with eight tabs plus ADVANCED (CHARACTER is the character creator: see Actors; NETWORK, the last, hosts / joins a multiplayer session: `Tools/SimMenuNet.cs`, see `claude/multiplayer.md`; on a client SOIL, ROVER AND WORLD and ROS are the host's and say so). Tab switches to the astronaut (see Actors). CONTROLS lists every hotkey except the menu's own
+`Scripts/Tools/SimMenu.cs`: **Esc** in Play / a player opens a menu with eight tabs plus ADVANCED (CHARACTER is the character creator: see Actors; NETWORK, the last, hosts / joins a multiplayer session: `Tools/SimMenuNet.cs`, see `claude/multiplayer.md`; on a client SOIL, ROVER AND WORLD and ROS are the host's and say so; in a session other players' names float over their astronauts). Tab switches to the astronaut (see Actors; a multiplayer client starts as its own astronaut and Tab toggles it with following the rover). CONTROLS lists every hotkey except the menu's own
 (Esc, Q/E) and greys out the ones the scene lacks; add new hotkeys to `SimMenu.Hotkeys()`. CAMERA has free/follow camera, Unity quality level, AA,
 shadows, terrain detail, frame cap and the rover cameras' ROS resolution/rate/JPEG. SOIL has quality, PHYSICS RATE (50-500 Hz for all physics, `Tools/PhysicsRate.cs`, see `claude/soil.md`), ruts and soil ms/step. ROVER AND WORLD swaps the rover (ROVER > MODEL), shows the arm, has an ENVIRONMENT section
 (the scene's `SkyEnvironment` time of day and weather, no hotkeys on purpose) and loads another scene of the build. ROS (`Tools/SimMenuRos.cs`)

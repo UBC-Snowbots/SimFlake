@@ -10,7 +10,8 @@ namespace SimFlake.Net
     /// <summary>
     /// Multiplayer session (see <c>claude/multiplayer.md</c>). One host runs the world exactly as single player (rover physics,
     /// soil, props, ROS, sensor cameras); clients run the same build with physics frozen and ROS off, load the host's world and
-    /// show its rover and astronauts as puppets posed from snapshots. Phase 1: clients spectate (free / follow camera).
+    /// show its rover and astronauts as puppets posed from snapshots. Phase 2: each client also plays its own astronaut (simulated
+    /// on the client against the frozen world, sent to the host, shown there to the rover's sensors and relayed to the others).
     ///
     /// Start: <c>--net-host [port]</c>, <c>--net-join host[:port]</c>, <c>--net-name name</c>, or the title page / Esc > NETWORK.
     /// Lives across scene loads; one per process. Everything runs on the main thread (the transport is polled in Update).
@@ -46,7 +47,13 @@ namespace SimFlake.Net
         string pendingLeave;
 
         // ------------------------------------------------------------ host state
-        sealed class Peer { public int Id; public string Name, Address, Build; public bool Ready; public int WorldSeq = -1; }
+        sealed class Peer
+        {
+            public int Id; public string Name, Address, Build; public bool Ready; public int WorldSeq = -1;
+            /// <summary>The client's clock (its astronauts' snapshots carry it) and its astronauts, by the client's own ids.</summary>
+            public readonly NetClock Clock = new NetClock();
+            public readonly Dictionary<int, NetActorPuppet> Own = new Dictionary<int, NetActorPuppet>();
+        }
         readonly Dictionary<int, Peer> peers = new Dictionary<int, Peer>();
         int worldSeq;
         string worldScene = "";
@@ -64,7 +71,21 @@ namespace SimFlake.Net
         public int ClientCount => peers.Count;
         public string WorldScene => worldScene;
         public NetRoverHost RoverHost => roverHost;
-        public int ActorCount => role == Role.Host ? actorsHost.Count : puppets.Count;
+        public int ActorCount => role == Role.Host ? actorsHost.Count : puppets.Count + ownActors.Count;
+        /// <summary>Other people's astronauts shown here (name tags): on a client everyone else's, on the host the clients'.</summary>
+        public IEnumerable<NetActorPuppet> ShownAstronauts
+        {
+            get
+            {
+                if (role == Role.Client) foreach (var p in puppets.Values) yield return p;
+                else if (role == Role.Host) foreach (var peer in peers.Values) foreach (var p in peer.Own.Values) yield return p;
+            }
+        }
+        /// <summary>Host: the astronauts clients play, as shown here (tests).</summary>
+        public IEnumerable<(string player, NetActorPuppet puppet, NetClock clock)> RemoteAstronauts
+        {
+            get { foreach (var peer in peers.Values) foreach (var p in peer.Own.Values) yield return (peer.Name, p, peer.Clock); }
+        }
         /// <summary>Host only: fires each time snapshots go out (host time), for the net test's log.</summary>
         public event Action<double> SnapshotSent;
 
@@ -78,7 +99,12 @@ namespace SimFlake.Net
         readonly NetClock clock = new NetClock();
         readonly NetRoverPuppet rover = new NetRoverPuppet();
         readonly Dictionary<int, NetActorPuppet> puppets = new Dictionary<int, NetActorPuppet>();
-        float nextFreeze;
+        float nextFreeze, nextOwnRefresh, nextOwnSnap;
+        int myPeerId = -1;
+        /// <summary>The astronaut(s) this client plays (sent to the host).</summary>
+        readonly NetActorsHost ownActors = new NetActorsHost();
+        /// <summary>This client's own astronaut in the current world, or null.</summary>
+        public Actor OwnAstronaut { get; private set; }
         public bool ClientReady => clientReady;
         public NetClock Clock => clock;
         public NetRoverPuppet RoverPuppet => rover;
@@ -209,7 +235,7 @@ namespace SimFlake.Net
         {
             worldReady = false;
             worldSeq = (worldSeq + 1) & 0xFFFF;
-            foreach (var p in peers.Values) p.Ready = false;
+            foreach (var p in peers.Values) { p.Ready = false; DropOwn(p); }
             actorsHost.Clear();
             hostSky = null; skyState = -1;
             bool title = FindObjectOfType<TitleScreen>() != null;
@@ -240,12 +266,14 @@ namespace SimFlake.Net
             w.I16(roverHost.Kind); w.U8((byte)roverHost.Config);
             w.U8(sky != null ? (byte)sky.timeOfDay : (byte)255); w.U8(sky != null ? (byte)sky.weather : (byte)255);
             w.Str(PlayerName);
+            w.U16(peer);
             transport.Send(peer, w.Data, w.Length, NetDelivery.Reliable);
         }
 
         void HostUpdate()
         {
             float now = Time.unscaledTime;
+            ApplyRemotes();
             if (worldReady && now >= nextRefresh) { nextRefresh = now + 0.5f; HostRefresh(); }
             if (now >= nextPlayers) { nextPlayers = now + 2f; SendPlayers(); }
             if (quitWhenEmpty && hadClient && peers.Count == 0) { Debug.Log("[Net] last client left (--net-quit-when-empty)"); Application.Quit(0); quitWhenEmpty = false; }
@@ -260,8 +288,7 @@ namespace SimFlake.Net
             }
             gone.Clear(); changed.Clear();
             actorsHost.Refresh(gone, changed);
-            foreach (int id in gone) { NetActorsHost.WriteDespawn(w, worldSeq, id); SendToReady(NetDelivery.Reliable); }
-            foreach (var e in changed) { NetActorsHost.WriteSpawn(w, worldSeq, e); SendToReady(NetDelivery.Reliable); }
+            SendActorChanges();
             if (hostSky == null) hostSky = FindObjectOfType<SkyEnvironment>();
             int s = hostSky != null ? (int)hostSky.timeOfDay * 16 + (int)hostSky.weather : -1;
             if (s != skyState) { skyState = s; if (s >= 0) { WriteSky(); SendToReady(NetDelivery.Reliable); } }
@@ -284,10 +311,36 @@ namespace SimFlake.Net
             if (hostSky != null) { WriteSky(); transport.Send(peer, w.Data, w.Length, NetDelivery.Reliable); }
             gone.Clear(); changed.Clear();
             actorsHost.Refresh(gone, changed);    // the changes also go to the others
-            foreach (int id in gone) { NetActorsHost.WriteDespawn(w, worldSeq, id); SendToReady(NetDelivery.Reliable); }
-            foreach (var e in changed) { NetActorsHost.WriteSpawn(w, worldSeq, e); SendToReady(NetDelivery.Reliable); }
+            SendActorChanges();
             foreach (var e in actorsHost.Entries)
-                if (!changed.Contains(e)) { NetActorsHost.WriteSpawn(w, worldSeq, e); transport.Send(peer, w.Data, w.Length, NetDelivery.Reliable); }
+                if (!changed.Contains(e) && e.Owner != peer) { NetActorsHost.WriteSpawn(w, worldSeq, e); transport.Send(peer, w.Data, w.Length, NetDelivery.Reliable); }
+        }
+
+        /// <summary>Despawns and spawns found by the last actorsHost.Refresh, to every ready client but the astronaut's own player.</summary>
+        void SendActorChanges()
+        {
+            foreach (int id in gone) { NetActorsHost.WriteDespawn(w, worldSeq, id); SendToReady(NetDelivery.Reliable); }
+            foreach (var e in changed) { NetActorsHost.WriteSpawn(w, worldSeq, e); SendToReady(NetDelivery.Reliable, e.Owner); }
+        }
+
+        /// <summary>Pose the clients' astronauts (each client's clock, interpolated like the host's own on a client).</summary>
+        void ApplyRemotes()
+        {
+            foreach (var peer in peers.Values)
+            {
+                if (peer.Own.Count == 0) continue;
+                double rt = peer.Clock.RenderTime;
+                bool late = false;
+                foreach (var p in peer.Own.Values) { p.Apply(rt); late |= p.Buffer.LastState == 1; }
+                peer.Clock.Report(late);
+            }
+        }
+
+        void DropOwn(Peer p)
+        {
+            foreach (var a in p.Own.Values) a.Destroy();     // actorsHost sees them gone at its next Refresh: despawn to the others
+            p.Own.Clear();
+            p.Clock.Reset();
         }
 
         void SendPlayers()
@@ -304,15 +357,16 @@ namespace SimFlake.Net
             foreach (var p in peers.Values) Players.Add((p.Name, false, transport.RoundTripMs(p.Id)));
         }
 
-        void SendToReady(NetDelivery d)
+        void SendToReady(NetDelivery d, int except = -1)
         {
             foreach (var p in peers.Values)
-                if (p.Ready && p.WorldSeq == worldSeq) transport.Send(p.Id, w.Data, w.Length, d);
+                if (p.Ready && p.WorldSeq == worldSeq && p.Id != except) transport.Send(p.Id, w.Data, w.Length, d);
         }
 
         /// <summary>From <see cref="NetCapture"/>, after animation and IK: send the poses (at <see cref="NetProtocol.SnapshotHz"/>).</summary>
         internal void LateCapture()
         {
+            if (role == Role.Client) { ClientCapture(); return; }
             if (role != Role.Host || !worldReady || transport == null) return;
             float now = Time.unscaledTime, step = 1f / NetProtocol.SnapshotHz;
             if (now < nextSnap) return;
@@ -324,10 +378,10 @@ namespace SimFlake.Net
             if (!any) return;
             if (roverHost.WriteSnap(w, worldSeq, t)) SendSnap();
             foreach (var e in actorsHost.Entries)
-                if (NetActorsHost.WriteSnap(w, worldSeq, t, e)) SendSnap();
+                if (NetActorsHost.WriteSnap(w, NetProtocol.ActorSnap, worldSeq, t, e)) SendSnap(e.Owner);
         }
 
-        void SendSnap()
+        void SendSnap(int except = -1)
         {
             if (w.Length > transport.MaxUnreliable)
             {
@@ -335,7 +389,8 @@ namespace SimFlake.Net
                 warnedBig = true;
                 return;
             }
-            SendToReady(NetDelivery.Unreliable);
+            if (role == Role.Host) SendToReady(NetDelivery.Unreliable, except);
+            else transport.Send(hostPeer, w.Data, w.Length, NetDelivery.Unreliable);
         }
 
         // ============================================================ client
@@ -368,6 +423,7 @@ namespace SimFlake.Net
         {
             int seq = r.U16(); string scene = r.Str(); int kind = r.I16(), config = r.U8(), tod = r.U8(), weather = r.U8();
             HostName = r.Str();
+            myPeerId = r.U16();
             if (scene == "")
             {
                 Status = $"connected to {HostName}: waiting for the host to start a world";
@@ -375,7 +431,7 @@ namespace SimFlake.Net
                 if (clientSeq != -1 && seq != clientSeq)
                 {
                     clientSeq = seq; clientReady = false; swapping = false; loadingScene = null;
-                    ClearPuppets(); rover.Buffer.Clear(); clock.Reset();
+                    ClearPuppets(); rover.Buffer.Clear(); clock.Reset(); ownActors.Clear(); OwnAstronaut = null;
                     Physics.simulationMode = SimulationMode.FixedUpdate;
                     if (FindObjectOfType<TitleScreen>() == null && SceneManager.sceneCountInBuildSettings > 0) SceneManager.LoadScene(0);
                 }
@@ -389,6 +445,7 @@ namespace SimFlake.Net
             }
             clientSeq = seq; clientReady = false; swapping = false;
             ClearPuppets();
+            ownActors.Clear(); OwnAstronaut = null;
             rover.Buffer.Clear();
             clock.Reset();
             Physics.simulationMode = SimulationMode.Script;      // nothing simulates here: every pose comes from the host
@@ -414,6 +471,64 @@ namespace SimFlake.Net
             w.Reset(); w.U8(NetProtocol.Ready); w.U16(clientSeq);
             transport.Send(hostPeer, w.Data, w.Length, NetDelivery.Reliable);
             Debug.Log($"[Net] ready in {loadingScene} #{clientSeq}");
+            // our own astronaut: simulated here against the frozen world, sent to the host (OwnSpawn at the next refresh)
+            OwnAstronaut = SpawnOwnAstronaut();
+            nextOwnRefresh = 0;
+            if (OwnAstronaut != null && SimMenu.Instance != null && !Application.isBatchMode) SimMenu.Instance.NetControl(OwnAstronaut);
+        }
+
+        /// <summary>This client's astronaut (its saved look, the player's name), next to the rover's right side; each
+        /// client a little further back so they don't start inside each other.</summary>
+        Actor SpawnOwnAstronaut()
+        {
+            var prefab = Resources.Load<GameObject>("Actors/Astronaut");
+            if (prefab == null) { Debug.LogWarning("[Net] no astronaut prefab: spectating only"); return null; }
+            var rootGo = NetRover.FindRoot();
+            var body = rootGo != null ? RoverSwap.Body(rootGo) : null;
+            Vector3 p, fwd;
+            if (body != null)
+            {
+                fwd = Vector3.ProjectOnPlane(body.forward, Vector3.up).normalized;
+                Vector3 right = Vector3.Cross(Vector3.up, fwd);
+                p = body.position + right * 3.5f - fwd * (1.5f * (Mathf.Max(0, myPeerId) % 8));
+            }
+            else
+            {
+                var cam = Camera.main;
+                fwd = cam != null ? Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized : Vector3.forward;
+                p = (cam != null ? cam.transform.position : Vector3.zero) + fwd * 3f;
+            }
+            if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
+            if (Physics.Raycast(p + Vector3.up * 50f, Vector3.down, out var hit, 200f, ~0, QueryTriggerInteraction.Ignore)) p.y = hit.point.y + 0.05f;
+            var go = Instantiate(prefab, p, Quaternion.LookRotation(fwd));
+            go.name = "Astronaut (you)";
+            var a = go.GetComponent<Actor>();
+            if (a != null) a.displayName = PlayerName;
+            Debug.Log($"[Net] your astronaut '{PlayerName}' at {p:F1}");
+            return a;
+        }
+
+        void ClientCapture()
+        {
+            if (!clientReady || transport == null || hostPeer < 0) return;
+            float now = Time.unscaledTime, step = 1f / NetProtocol.SnapshotHz;
+            if (now < nextOwnSnap) return;
+            nextOwnSnap = Mathf.Max(nextOwnSnap + step, now - step);
+            double t = NetClock.LocalNow;
+            foreach (var e in ownActors.Entries)
+                if (NetActorsHost.WriteSnap(w, NetProtocol.OwnSnap, clientSeq, t, e)) SendSnap();
+        }
+
+        void ClientOwnRefresh()
+        {
+            gone.Clear(); changed.Clear();
+            ownActors.Refresh(gone, changed);
+            foreach (int id in gone) { NetActorsHost.WriteDespawn(w, clientSeq, id, NetProtocol.OwnDespawn); transport.Send(hostPeer, w.Data, w.Length, NetDelivery.Reliable); }
+            foreach (var e in changed)
+            {
+                NetActorsHost.WriteOwnSpawn(w, clientSeq, e); transport.Send(hostPeer, w.Data, w.Length, NetDelivery.Reliable);
+                Debug.Log($"[Net] sent your astronaut '{e.Actor.displayName}' ({e.Bones.Length} bones) to the host");
+            }
         }
 
         IEnumerator ClientSwapRover()
@@ -422,6 +537,7 @@ namespace SimFlake.Net
             // loop: a layout that came in during the swap may want yet another rover
             for (int tries = 0; tries < 3 && rover.NeedsSwap(out var local); tries++)
             {
+                if (NetRoverPuppet.SetArticulations(local, true) > 0) yield return null;
                 if (rover.Kind >= 0 && NetRover.KindOf(local) != rover.Kind)
                 {
                     var n = RoverSwap.Swap(local, rover.Kind);
@@ -447,6 +563,9 @@ namespace SimFlake.Net
             double rt = clock.RenderTime;
             if (!swapping) { rover.Apply(rt); clock.Report(rover.Buffer.LastState == 1); }
             foreach (var p in puppets.Values) p.Apply(rt);
+            // our astronaut walks against the rover where it is shown: move its colliders there before it moves (Update order 50)
+            Physics.SyncTransforms();
+            if (Time.unscaledTime >= nextOwnRefresh) { nextOwnRefresh = Time.unscaledTime + 0.5f; ClientOwnRefresh(); }
             if (Time.unscaledTime > nextFreeze)
             {
                 nextFreeze = Time.unscaledTime + 2f;
@@ -492,6 +611,7 @@ namespace SimFlake.Net
                 {
                     Debug.Log($"[Net] {p.Name} left ({reason})");
                     SimMenu.NetToast($"{p.Name.ToUpperInvariant()} LEFT");
+                    DropOwn(p);
                 }
                 peers.Remove(peer);
                 nextPlayers = 0;
@@ -522,6 +642,40 @@ namespace SimFlake.Net
                 p.Ready = true; p.WorldSeq = seq;
                 SendFullState(peer);
                 Debug.Log($"[Net] {p.Name} is in {worldScene}");
+                return;
+            }
+            if (!p.Ready || p.WorldSeq != worldSeq) return;
+            switch (id)
+            {
+                case NetProtocol.OwnSpawn:
+                {
+                    if (r.U16() != worldSeq) return;
+                    int own = r.U16();
+                    bool isNew = !p.Own.TryGetValue(own, out var a);
+                    if (isNew) p.Own[own] = a = new NetActorPuppet(own, forHost: true);
+                    a.Spawn(r);
+                    actorsHost.AddRemote(a, p.Id);
+                    nextRefresh = 0;                                  // relay the spawn now
+                    Debug.Log($"[Net] {p.Name}'s astronaut '{a.Name}' {(isNew ? "joined" : "changed")}" +
+                              (a.RosPrefix != null ? $", suit camera on {a.RosPrefix}/camera/..." : "") +
+                              (a.MissingBones > 0 ? $", {a.MissingBones} bones not found" : ""));
+                    return;
+                }
+                case NetProtocol.OwnDespawn:
+                {
+                    if (r.U16() != worldSeq) return;
+                    int own = r.U16();
+                    if (p.Own.TryGetValue(own, out var a)) { a.Destroy(); p.Own.Remove(own); }
+                    return;
+                }
+                case NetProtocol.OwnSnap:
+                {
+                    if (r.U16() != worldSeq) return;
+                    int own = r.U16(), layout = r.U8(); double t = r.F64();
+                    p.Clock.Sample(t);
+                    if (p.Own.TryGetValue(own, out var a)) a.ReadSnap(r, layout, t);
+                    return;
+                }
             }
         }
 
@@ -561,7 +715,8 @@ namespace SimFlake.Net
                 case NetProtocol.ActorSpawn:
                 {
                     if (r.U16() != clientSeq) return;
-                    int aid = r.U16();
+                    int aid = r.U16(), owner = r.U16();
+                    if (owner == myPeerId) return;                      // ours (the host doesn't send these)
                     if (!puppets.TryGetValue(aid, out var p)) puppets[aid] = p = new NetActorPuppet(aid);
                     p.Spawn(r);
                     Debug.Log($"[Net] astronaut #{aid} '{p.Name}': {(p.Go != null ? p.Go.name : "not built")}" +
@@ -638,7 +793,9 @@ namespace SimFlake.Net
             var was = role;
             if (transport != null) { transport.Stop(); transport.Dispose(); transport = null; }
             role = Role.Off;
+            foreach (var p in peers.Values) DropOwn(p);
             peers.Clear(); actorsHost.Clear(); worldReady = false; hadClient = false;
+            ownActors.Clear(); OwnAstronaut = null; myPeerId = -1;
             if (hostWorld != null) { StopCoroutine(hostWorld); hostWorld = null; }
             ClearPuppets();
             rover.Buffer.Clear();

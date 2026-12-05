@@ -6,6 +6,10 @@ client.csv: written by the client with --net-test dir (render_host_time = the ho
 
 For every client frame the host's pose at that host time is interpolated from the host log; the difference is the
 error of the sync itself (quantisation, interpolation, mapping), separate from the deliberate ~100 ms display delay.
+
+--own own.csv (phase 2, client run with --net-test-walk): the client's own astronaut as the client simulated it (local_time,
+own_x/y/z, client clock); the host log's remote_* columns are where the host showed the first client's astronaut and at
+which client time (remote_player: whose; pass --player NAME when several clients ran).
 """
 import bisect
 import csv
@@ -15,7 +19,14 @@ import sys
 
 def load(path):
     with open(path) as f:
-        return [{k: float(v) for k, v in row.items()} for row in csv.DictReader(f)]
+        return [{k: num(v) for k, v in row.items()} for row in csv.DictReader(f)]
+
+
+def num(v):
+    try:
+        return float(v)
+    except ValueError:
+        return v
 
 
 def interp(rows, times, t, key):
@@ -39,9 +50,20 @@ def stats(errs):
 
 
 def main():
-    if len(sys.argv) != 3:
+    args = sys.argv[1:]
+    own_path = None
+    if "--own" in args:
+        i = args.index("--own")
+        own_path = args[i + 1]
+        del args[i:i + 2]
+    player = None
+    if "--player" in args:
+        i = args.index("--player")
+        player = args[i + 1]
+        del args[i:i + 2]
+    if len(args) != 2:
         sys.exit(__doc__)
-    host, client = load(sys.argv[1]), load(sys.argv[2])
+    host, client = load(args[0]), load(args[1])
     host.sort(key=lambda r: r["host_time"])
     times = [r["host_time"] for r in host]
     rover, yaw, astro = [], [], []
@@ -60,6 +82,23 @@ def main():
     print(f"rover position error (m):   {stats(rover)}")
     print(f"rover heading error (deg):  {stats(yaw)}")
     print(f"astronaut position error (m): {stats(astro)}")
+    if own_path:
+        own = load(own_path)
+        own.sort(key=lambda r: r["local_time"])
+        for r in own:
+            r["host_time"] = r["local_time"]       # interp() keys on host_time
+        otimes = [r["local_time"] for r in own]
+        remote = []
+        for h in host:
+            if "remote_time" not in h or not math.isfinite(h["remote_time"]):
+                continue
+            if player is not None and h.get("remote_player") != player:
+                continue
+            o = [interp(own, otimes, h["remote_time"], k) for k in ("own_x", "own_y", "own_z")]
+            if None in o:
+                continue
+            remote.append(math.dist(o, (h["remote_x"], h["remote_y"], h["remote_z"])))
+        print(f"client's astronaut on the host, position error (m): {stats(remote)}")
     span = host[-1]["host_time"] - host[0]["host_time"] if len(host) > 1 else 0
     if span > 0:
         dist = sum(math.dist((a["rover_x"], a["rover_z"]), (b["rover_x"], b["rover_z"])) for a, b in zip(host, host[1:]))

@@ -38,4 +38,5 @@ Lifted, pinch-lift, sound; `--world UrcAutonomySite` tests it on the site's terr
 (locks and key, buttons, toggle switches, selector, knob, valve; pictures `lander_*.jpg` without -nographics).
 
 Multiplayer: a host with `--net-host --net-test-drive 1 [--net-test-swap 8] --net-test-log host.csv --net-quit-when-empty`, a client with
-`--net-join <addr> --net-test <dir>` (PASS/FAIL, pictures when windowed), `tools/net_compare.py`, `--net-discover`: `claude/multiplayer.md`.
+`--net-join <addr> --net-test <dir> [--net-test-walk | --net-test-chase] [--net-test-astronauts N]` (PASS/FAIL, pictures with graphics),
+host `--net-test-host-shots <dir>`, `tools/net_compare.py [--own own.csv]`, `--net-discover`: `claude/multiplayer.md`.

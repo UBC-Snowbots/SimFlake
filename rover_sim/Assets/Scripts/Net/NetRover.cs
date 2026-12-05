@@ -176,9 +176,24 @@ namespace SimFlake.Net
             }
             int frozen = NetPuppetTag.Freeze(Root);
             int gone = HideUnsynced();
+            // PhysX keeps articulation links where it last simulated them, whatever their transforms say: without the
+            // articulation the colliders are plain static ones that follow the poses we write (our astronaut walks against them)
+            int bodies = SetArticulations(Root, false);
             Debug.Log($"[Net] rover puppet {(Root != null ? Root.name : "none")}: {paths.Length - Missing}/{paths.Length} links found" +
                       (Missing > 0 ? ", missing:" + sb : "") + $", {frozen} scripts/sounds off" +
-                      (gone > 0 ? $", {gone} parts the host's rover no longer has (broken off) hidden" : ""));
+                      (gone > 0 ? $", {gone} parts the host's rover no longer has (broken off) hidden" : "") +
+                      $", {bodies} articulation bodies off");
+        }
+
+        /// <summary>Switch the articulation bodies under <paramref name="root"/> on or off; returns how many changed.
+        /// On before swapping the rover or its payload (they work on the articulation), off again in <see cref="Resolve"/>.</summary>
+        public static int SetArticulations(GameObject root, bool on)
+        {
+            if (root == null) return 0;
+            int n = 0;
+            foreach (var ab in root.GetComponentsInChildren<ArticulationBody>(true))
+                if (ab.enabled != on) { ab.enabled = on; n++; }
+            return n;
         }
 
         /// <summary>Links of our rover that the host's no longer has (a wheel or bogie broke off there and is debris now, not

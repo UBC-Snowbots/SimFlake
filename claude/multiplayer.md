@@ -1,6 +1,6 @@
-# Multiplayer (LAN / ZeroTier): design, phase 1, tests, plan
+# Multiplayer (LAN / ZeroTier): design, phases 1-2, tests, plan
 
-Written 2026-12-04. Code `rover_sim/Assets/Scripts/Net/`, UI `Scripts/Tools/SimMenuNet.cs`, test `Scripts/Tools/NetTestRunner.cs` +
+Written 2026-12-04 (phase 1, spectators), phase 2 (everyone plays an astronaut) 2026-12-05. Code `rover_sim/Assets/Scripts/Net/`, UI `Scripts/Tools/SimMenuNet.cs`, test `Scripts/Tools/NetTestRunner.cs` +
 `tools/net_compare.py`, library `Assets/ThirdParty/LiteNetLib` (2.1.5, MIT, see its README).
 
 ## Decisions (2026-12-04, with the team lead)
@@ -38,16 +38,22 @@ always-on host for the smaller worlds, or the URC site at 100 Hz / lower soil qu
 hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera on the host: render it only while subscribed
 (`RosTopicWatch` already does this). A dedicated-host mode (no view camera, no audio) would save a few more ms: not built yet.
 
-## How to play (phase 1: spectate)
+## How to play
 
 - **Host:** title page > MULTIPLAYER > HOST (then START FOR EVERYONE), or Esc > NETWORK > HOST THIS WORLD in a running world,
   or `--net-host [port]`. Changing world (Esc world list) or rover takes every client along.
 - **Join:** title page or Esc > NETWORK: hosts on your networks are listed (click), or type an address (`host`, `ip`, `ip:port`;
   ZeroTier hosts: their ZeroTier IP). `--net-join host[:port]`. `--net-name name` (default: the OS user name).
-- The client loads the host's world with the host's rover, configuration and time of day, then shows the rover and every
-  astronaut. V follows the rover, RMB + WASD flies, C swaps the rover's cameras. Driving, Tab (astronaut) and the host-only Esc
-  tabs (SOIL, ROVER AND WORLD, ROS) are off on a client; CAMERA, AUDIO, CHARACTER are local. Esc > NETWORK shows players, ping,
-  bandwidth; LEAVE goes back to the title.
+- The client loads the host's world with the host's rover, configuration and time of day, shows the rover and every other
+  astronaut, and gives you **your own astronaut** (your saved look from CHARACTER, your player name), 3.5 m to the right of the
+  rover, and you control it (all the usual astronaut keys: WASD, mouse, V, items 1-9 / LMB / RMB, T pose wheel). Tab switches to
+  following the rover (V, C as usual) and back. Everyone sees everyone's astronaut, sign, command device and poses; names float
+  over other players' astronauts. The host's rover cameras and lidar see your astronaut; its suit camera is published by the
+  host as `/astronaut2/camera/...` (`/astronaut3`, ... for more players; the host's own astronaut keeps `/astronaut`).
+- Not yet on a client (phase 3): driving, pressing / turning props (LMB on keys, the valve, ...), picking things up (E),
+  pushing loose stones; your footprints are only in your own copy of the soil. The host-only Esc tabs (SOIL, ROVER AND WORLD,
+  ROS) are off on a client; CAMERA, AUDIO, CHARACTER are local. Esc > NETWORK shows players, ping, bandwidth; LEAVE goes back
+  to the title.
 - Everyone needs the same SimFlake version: a different network protocol is refused; a different build of the same commit is
   allowed (logged). A world the client's build doesn't have ends the session with a message.
 
@@ -76,17 +82,38 @@ hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera o
   debris; a later layout that has them again (FIX) shows them again. The host keeps a rover's catalog kind once known (the catalog
   recognises rovers by their wheels, which may be gone).
 - `NetActors`: every `Actor` with a `CharacterLook` (astronauts). Spawn = name, look JSON (`CharacterLook.Data`), bone names (the
-  bones the visible meshes are skinned to). Snapshot = root (world), skeleton, suit camera (the taped action camera rides on it),
-  then each bone's local pose (int16 mm + int16 quaternion = 14 B), captured after animation and IK (`NetCapture` runs at
-  execution order 32000), so a raised sign arm or a crouch shows exactly. ~920 B per astronaut, under LiteNetLib's ~1160 B
-  unreliable limit (MTU discovery off). The client's puppet is the astronaut prefab stripped like the character creator's preview
-  (no controller, items, colliders, cameras, sounds; Tab can't pick it; the creator doesn't touch it), Animator off.
+  bones the visible meshes are skinned to). Snapshot = root (world), skeleton, suit camera and the item in hand (both in the
+  actor's frame: on the puppet they hang from other parents), item slot + `ActorItem.NetState` (sign: tag id; command device:
+  command + flashing), then each bone's local pose (int16 mm + int16 quaternion = 14 B), captured after animation and IK
+  (`NetCapture` runs at execution order 32000), so a raised sign, a pose or a crouch shows exactly. ~950 B per astronaut, under
+  LiteNetLib's ~1160 B unreliable limit (MTU discovery off). The puppet is the astronaut prefab stripped like the character
+  creator's preview (no controller, hotbar, colliders, cameras, sounds; Tab can't pick it; the creator doesn't touch it), Animator
+  off; it keeps the prefab's items (sign, command device) as models only. Items added at run time (shotgun, picked-up hammer)
+  aren't on the puppet: its hands still hold the pose.
+- **Phase 2, own astronauts.** A client spawns its astronaut after Ready and simulates it locally (CharacterController against the
+  frozen world). `NetActorsHost` on the client tracks it (`OwnSpawn` reliable, `OwnSnap` 30 Hz unreliable, client clock). The host
+  keeps a `NetClock` per client, shows each client astronaut as a puppet interpolated on that clock, and relays it to the other
+  clients from the interpolated pose (`ActorSpawn` carries the owner's peer id; the owner never gets its own). Two interpolation
+  delays for client-to-client (~200 ms), one for host-to-client and client-to-host.
+  The host-side puppet has a capsule on layer **NetPuppet** that collides with nothing but is hit by rays (lidar, depth); a kinematic
+  body there shoved the rover with unlimited force and broke a bogie and the arm in the first test. The rover's tyre model skips it
+  too (layer ignored by the wheels). So the host's rover drives through other players' astronauts; on their own machine their
+  astronaut is stopped by the rover (or steps onto it: the controller's 0.35 m step offset).
+- **Client rover colliders follow the drawn rover**: PhysX keeps articulation links where it last simulated them whatever their
+  transforms say, so a client's rover was solid where it spawned and empty where it was drawn. `NetRoverPuppet.Resolve` switches
+  the rover's `ArticulationBody`s off (`enabled = false`): its colliders become static ones that `Physics.SyncTransforms` (every
+  client frame, after posing) moves. They go back on before a rover / payload swap (those work on the articulation).
+- Client-side guards (`NetSession.IsClient`): `PropPoke`, `ActorHotbar` E pickup and `AstronautController` stone pushing are off
+  (the host's world); `RosTopicWatch.HasSubscribers` is false when ROS is offline (the client's suit camera doesn't render).
+- Name tags: `SimMenuNet.DrawNameTags` (screen overlay, so sensor cameras never see them). The host's own astronauts are tagged
+  with their actor name ("Astronaut"), clients' with the player name.
 - `NetInterp`: `NetClock` estimates the host clock from the least-delayed snapshot and shows the world `Delay` behind it
   (100 ms; +10 ms per late frame up to 350 ms, back down 1 ms/s after 5 calm seconds). `SnapshotBuffer` interpolates (lerp/slerp)
   and holds the newest when late.
 - `NetProtocol`: message ids and layouts; bump `Version` on any change. `NetBuffer`: little-endian writer/reader + quantisers.
 - `RosConnection.SetOffline(true)` on a client: publishers and subscriptions still work, nothing is sent, rosbridge never launched.
-- Bandwidth: ~41 KB/s down per client with chassis_2026 + arm and one astronaut (~15 KB/s rover, ~28 KB/s per astronaut).
+- Bandwidth: ~42 KB/s down per client with chassis_2026 + arm and one astronaut (~15 KB/s rover, ~28 KB/s per astronaut); each
+  more astronaut adds ~28 KB/s to every client, and each client sends ~28 KB/s up for its own.
 
 ## Testing (Claude can run all of this)
 
@@ -100,10 +127,22 @@ $P -batchmode -nographics --net-join 127.0.0.1:9400 --net-test out/ --net-test-s
 python3 tools/net_compare.py host.csv out/client.csv      # error of what the client showed vs what the host simulated
 $P -batchmode -nographics --net-discover -logFile d.log    # LAN discovery: lists hosts that answered, exit 0 if any
 ```
+Phase 2 flags: client `--net-test-walk` (its astronaut walks a circle holding the sign raised, tag 7; writes `own.csv`),
+`--net-test-chase` (runs at the rover), `--net-test-astronauts N` (must see N other astronauts at once); host
+`--net-test-host-shots dir` (with graphics: the rover camera, a client's astronaut and that astronaut's suit camera, 8 s after it
+appears). `tools/net_compare.py host.csv client.csv --own own.csv [--player alice]` adds the error of the client's astronaut as
+the host shows it.
+
 The client test checks: rover kind matches, every link and bone found, rover snapshots > 80 % of 30 Hz, > 90 % of frames
-interpolated. Windowed runs from Claude's shell on the dev laptop stalled before GL init (2026-12-04, cause unknown); gerald's desktop
-session works (`DISPLAY=:1 XAUTHORITY=/run/user/1000/gdm/Xauthority`, back up and restore its Unity prefs). Batchmode players there
-leave `~/.config/unity3d/unknown/unknown/prefs` behind: remove it after testing. The test player lives in gerald `~/simflake-bench/`.
+interpolated, an own astronaut exists, the rover's colliders follow the drawn rover (7 x 7 rays down over the chassis as drawn hit
+the rover at least 70 % as often as at the start), with `--net-test-chase` our astronaut is inside a rover collider < 5 % of
+frames. The client test caps itself at 60 fps (headless runs reach 1500 fps, where a walking step per frame is under the
+CharacterController's 1 mm minimum move and the astronaut doesn't move).
+Pictures: `-batchmode` with graphics works on the dev laptop (iGPU) and so do windows since 2026-12-05; only a window draws
+IMGUI (the name-tag picture `net_screen_N.png`). Both overwrite `~/.config/unity3d/DefaultCompany/rover_sim/prefs` (restore it).
+Windowed runs from Claude's shell on the dev laptop stalled before GL init on 2026-12-04 (cause unknown) but worked on 2026-12-05.
+gerald's desktop session works when its driver is consistent (`DISPLAY=:1 XAUTHORITY=/run/user/1000/gdm/Xauthority`, back up and
+restore its Unity prefs). Batchmode players there leave `~/.config/unity3d/unknown/unknown/prefs` behind: remove it after testing. The test player lives in gerald `~/simflake-bench/`.
 
 Results 2026-12-04:
 - Same machine, both headless: PASS, 29.9 snapshots/s, 100 % interpolated, rover error < 0.2 mm / 0.02 deg.
@@ -118,15 +157,23 @@ Results 2026-12-04:
   joined headless: the client followed every swap and the world change, PASS. Pictures of the NETWORK tab (hosting, players with
   ping) and of the title's MULTIPLAYER section (LAN list) checked by eye.
 
+Results 2026-12-05 (phase 2, dev laptop, host + clients on one machine; gerald couldn't draw, see Gotchas):
+- Host driving + alice walking with the sign: PASS; alice's astronaut on the host 1.1 mm mean / 1.9 mm p95 from where alice has it
+  (one 6.7 cm outlier); host shows her sign with tag 7 (the ArUco texture checked against `aruco7.png`), her suit camera renders
+  from her helmet, the rover's camera sees her. Rover and host astronaut on the client < 1 mm.
+- Host + alice (walk) + bob (chase): both PASS; each saw 2 astronauts (the host's and the other client's, relayed); bob's astronaut
+  inside a rover collider 1 frame of 900; the rover's colliders kept 71-78 % ray hits after 2 m of driving (0 % before the
+  articulation fix). Client down 64-70 KB/s with two other astronauts.
+- Rover swap to the mini rover and world change to ChassisPlayground with alice walking: PASS; on the world change alice's client
+  spawned a new astronaut and the host took it in again.
+
 ## Plan
 
-1. **Phase 1, spectators: done** (this note). Not yet: a dedicated-host mode, a NETWORK test of the title/Esc UI with pictures,
+1. **Phase 1, spectators: done.** Not yet: a dedicated-host mode, a NETWORK test of the title/Esc UI with pictures,
    Windows/macOS players against a Linux host, more than two machines.
-2. **Phase 2, playable astronauts.** Each client simulates its own astronaut (`AstronautController`, CharacterController against
-   the frozen world: needs `Physics.SyncTransforms` after puppets move) and sends its pose like the host does; the host shows it as
-   a puppet (so its rover cameras and lidar see it: colliders on the host-side puppet) and relays it to the others. Items (sign,
-   command device: state + which slot), poses, suit camera on ROS from the host (`/astronaut2/...`, only while subscribed). Name
-   tags. Footsteps' sound locally, prints via phase 3.
+2. **Phase 2, playable astronauts: done** (above). Left over: other players' footsteps aren't heard (puppets have no sound),
+   their prints aren't in anyone else's soil (phase 3), the host's own astronaut is tagged with its actor name, not the host's
+   player name, and run-time items (shotgun, hammer) don't show on puppets.
 3. **Phase 3, world state.** Soil: the host sends dirty 64x64 `SoilField` tiles (deformation + carried pressure, compressed,
    a few Hz) and footprints as events; props by request (client sends press/turn/pick-up to the host, host replicates prop
    state: lander joints, keyboard keys, hammer pose); loose stones that woke up; breakage debris (parts leaving the rover's
@@ -137,6 +184,15 @@ Results 2026-12-04:
    today because rovers share topics).
 
 ## Gotchas
+
+- **Articulation links don't follow their transforms in PhysX** (`SimulationMode.Script`, transforms written): the colliders stay
+  where the last simulation left them. A client switches the rover's articulation off (see How it works).
+- Kinematic bodies have unlimited mass: never give a remote player's puppet one that touches the rover.
+- CharacterController ignores moves under `minMoveDistance` (1 mm): at very high frame rates (headless) walking stalls.
+- IMGUI doesn't run in `-batchmode` (a picture that waits for OnGUI hangs): windowed only.
+- 2026-12-05: gerald's unattended upgrade moved the NVIDIA userspace to 580.196 while the loaded kernel module stayed 580.178:
+  `nvidia-smi` "Driver/library version mismatch", every GL context fails (`X_GLXCreateContext BadValue`). Headless still works;
+  a reboot fixes it. Check `nvidia-smi` before windowed tests there.
 
 - Found while testing (not network): `RoverSwap` puts the new rover where the old one was without checking for overlap; on the URC
   site next to the staged AR post the swapped-in mini rover lost its rockers / bogie to the depenetration (2026-12-04, three runs).

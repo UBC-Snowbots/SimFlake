@@ -14,6 +14,11 @@ using UnityEngine;
 /// (host time it is showing, rover body, first astronaut) every frame to <c>dir/client.csv</c>, checks snapshot rates, link and
 /// bone mapping and how often it had to hold instead of interpolate, takes pictures if it has graphics, then leaves
 /// (exit 0 = PASS). <c>tools/net_compare.py host.csv dir/client.csv</c> then gives the position error of what was shown.
+/// Phase 2: <c>--net-test-walk</c> makes the client's own astronaut walk a circle holding the sign raised (tag 7) and logs it
+/// (<c>dir/own.csv</c>, client clock); the host log then has the client's astronaut as the host shows it (<c>--own dir/own.csv</c>
+/// for net_compare.py). <c>--net-test-astronauts N</c>: the client must see N astronauts (a second client sees the first's).
+/// <c>--net-test-host-shots dir</c> (host with graphics): pictures of a client's astronaut as the host sees it, through the
+/// rover's camera and through that astronaut's suit camera.
 /// </summary>
 public class NetTestRunner : MonoBehaviour
 {
@@ -36,7 +41,16 @@ public class NetTestRunner : MonoBehaviour
         if (float.TryParse(Arg("--net-test-swap"), NumberStyles.Float, IC, out float sw)) t.swapAt = sw;
         t.worldAfter = Arg("--net-test-world");
         t.discover = discover;
+        t.walk = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-walk") >= 0;
+        t.chase = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-chase") >= 0;
+        if (int.TryParse(Arg("--net-test-astronauts"), out int na)) t.expectAstronauts = na;
+        t.hostShots = Arg("--net-test-host-shots");
     }
+
+    bool walk, chase;
+    int expectAstronauts = -1;
+    string hostShots;
+    float remoteSince = -1;
 
     bool discover;
     float swapAt = -1, hostStart = -1;
@@ -60,7 +74,7 @@ public class NetTestRunner : MonoBehaviour
         if (hostLog != null)
         {
             hostCsv = new StreamWriter(hostLog) { AutoFlush = false };
-            hostCsv.WriteLine("host_time,rover_x,rover_y,rover_z,rover_yaw,astro_x,astro_y,astro_z");
+            hostCsv.WriteLine("host_time,rover_x,rover_y,rover_z,rover_yaw,astro_x,astro_y,astro_z,remote_time,remote_x,remote_y,remote_z,remote_player");
             while (NetSession.Instance == null) yield return null;
             NetSession.Instance.SnapshotSent += LogHost;
         }
@@ -70,6 +84,8 @@ public class NetTestRunner : MonoBehaviour
 
     void Update()
     {
+        if ((walk || chase) && NetSession.IsClient && NetSession.Instance.OwnAstronaut is AstronautController own) WalkOwn(own);
+        if (hostShots != null && NetSession.IsHost) HostShotsTick();
         if (drive < 0 || !NetSession.IsHost) return;
         // the astronaut walks in a circle (real walk animation: the bones move), the rover drives a curve
         foreach (var act in Actor.All)
@@ -108,10 +124,77 @@ public class NetTestRunner : MonoBehaviour
         var root = NetRover.FindRoot();
         if (root == null || hostCsv == null) return;
         var body = RoverSwap.Body(root);
-        Vector3 a = Vector3.positiveInfinity;
+        Vector3 a = Vector3.positiveInfinity, rp = Vector3.positiveInfinity;
+        double rt = double.PositiveInfinity;
+        string who = "";
         foreach (var act in Actor.All) if (act != null) { a = act.transform.position; break; }
-        hostCsv.WriteLine(string.Format(IC, "{0:F4},{1:F4},{2:F4},{3:F4},{4:F2},{5:F4},{6:F4},{7:F4}", t,
-            body.position.x, body.position.y, body.position.z, body.eulerAngles.y, a.x, a.y, a.z));
+        // the first client's astronaut (by join order), while it is interpolated
+        foreach (var (player, p, clock) in NetSession.Instance.RemoteAstronauts)
+        {
+            if (p.Go != null && p.Buffer.LastState == 0) { rp = p.Go.transform.position; rt = clock.RenderTime; who = player; }
+            break;
+        }
+        hostCsv.WriteLine(string.Format(IC, "{0:F4},{1:F4},{2:F4},{3:F4},{4:F2},{5:F4},{6:F4},{7:F4},{8:F4},{9:F4},{10:F4},{11:F4},{12}", t,
+            body.position.x, body.position.y, body.position.z, body.eulerAngles.y, a.x, a.y, a.z, rt, rp.x, rp.y, rp.z, who));
+    }
+
+    // ------------------------------------------------------------ phase 2: the client's own astronaut
+
+    void WalkOwn(AstronautController own)
+    {
+        own.scripted = true; own.scriptMove = new Vector2(0, 1); own.scriptYawRate = -25f;
+        var rr = NetSession.Instance.RoverPuppet.Root;
+        if (chase && rr != null)
+        {
+            // straight at the rover's body: the rover (as shown here) must stop us
+            var to = RoverSwap.Body(rr).position - own.transform.position;
+            float want = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
+            own.scriptYawRate = Mathf.Clamp(Mathf.DeltaAngle(own.Yaw, want) * 4f, -180f, 180f);
+            own.scriptRun = true;
+        }
+        var hb = own.Hotbar;
+        if (hb == null || hb.items.Count == 0) return;
+        int sign = hb.items.FindIndex(i => i is SignItem);
+        if (sign < 0) return;
+        if (hb.selected != sign) hb.Select(sign);
+        var s = (SignItem)hb.items[sign];
+        s.NetState = 7; s.raised = true;      // the tag id (and its texture), as RMB would
+    }
+
+    void HostShotsTick()
+    {
+        NetActorPuppet remote = null;
+        foreach (var (_, p, _) in NetSession.Instance.RemoteAstronauts) if (p.Go != null && p.Buffer.Received > 0) { remote = p; break; }
+        if (remote == null) { remoteSince = -1; return; }
+        if (remoteSince < 0) remoteSince = Time.realtimeSinceStartup;
+        if (Time.realtimeSinceStartup - remoteSince < 8f || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
+        string d = hostShots; hostShots = null;
+        StartCoroutine(HostPictures(remote, d));
+    }
+
+    IEnumerator HostPictures(NetActorPuppet p, string d)
+    {
+        dir = d; Directory.CreateDirectory(d);
+        var held = p.HeldItem;
+        Debug.Log($"[NetTest] host shows '{p.Name}': holding {(held != null ? held.itemName : "nothing")}" +
+                  (held is SignItem s ? $" tag {s.tagId}, model at {(held.WorldModel != null ? held.WorldModel.transform.position.ToString("F2") : "-")}" : "") +
+                  $", suit camera {(p.RosPrefix ?? "none")}");
+        yield return null;
+        // the rover's first sensor camera, as RoverFlake2 would get it
+        var root = NetRover.FindRoot();
+        Camera rc = null;
+        if (root != null) foreach (var cap in root.GetComponentsInChildren<RGBCameraCapture>(true)) if (cap.rgbCamera != null) { rc = cap.rgbCamera; break; }
+        if (rc != null) Shot(rc, "host_rover_camera");
+        var sc = p.SuitCamera;
+        if (sc != null) Shot(sc, "host_remote_suit_camera");
+        var cam = Camera.main;
+        if (cam != null)
+        {
+            var at = p.Go.transform;
+            cam.transform.position = at.position + at.forward * 2.6f + Vector3.up * 1.4f;
+            cam.transform.LookAt(at.position + Vector3.up * 1.0f);
+            Shot(cam, "host_remote_astronaut");
+        }
     }
 
     void OnApplicationQuit() { if (hostCsv != null) { hostCsv.Flush(); hostCsv.Dispose(); hostCsv = null; } }
@@ -122,6 +205,9 @@ public class NetTestRunner : MonoBehaviour
     {
         Directory.CreateDirectory(dir);
         float seconds = float.TryParse(Arg("--net-test-seconds"), NumberStyles.Float, IC, out float s) ? s : 15f;
+        // a real frame rate: headless runs reach 1500 fps, where a walking step per frame is under the CharacterController's
+        // minimum move (1 mm) and the astronaut doesn't move
+        QualitySettings.vSyncCount = 0; Application.targetFrameRate = 60;
         float t0 = Time.realtimeSinceStartup;
         NetSession net = null;
         // in the host's world, rover resolved and posed
@@ -139,6 +225,10 @@ public class NetTestRunner : MonoBehaviour
         Debug.Log($"[NetTest] in {UnityEngine.SceneManagement.SceneManager.GetActiveScene().name} after {Time.realtimeSinceStartup - t0:F1} s; recording {seconds:F0} s");
 
         var csv = new StringBuilder("render_host_time,rover_x,rover_y,rover_z,rover_yaw,astro_x,astro_y,astro_z,rover_state\n");
+        var ownCsv = new StringBuilder("local_time,own_x,own_y,own_z\n");
+        int colliderChecks = 0, colliderHits = 0;
+        float closest = float.PositiveInfinity;
+        int maxAstronauts = 0, insideFrames = 0;
         int frames = 0, interp = 0, held = 0;
         int rover0 = net.RoverPuppet.Buffer.Received;
         long bytes0 = net.BytesReceived;
@@ -161,9 +251,34 @@ public class NetTestRunner : MonoBehaviour
             lagSum += net.Clock.HostNow - net.Clock.RenderTime;
             csv.AppendFormat(IC, "{0:F4},{1:F4},{2:F4},{3:F4},{4:F2},{5:F4},{6:F4},{7:F4},{8}\n", net.Clock.RenderTime,
                 body.position.x, body.position.y, body.position.z, body.eulerAngles.y, a.x, a.y, a.z, st);
+            int shown = 0;
+            foreach (var p in net.Puppets.Values) if (p.Go != null) shown++;
+            maxAstronauts = Mathf.Max(maxAstronauts, shown);
+            if (net.OwnAstronaut != null)
+            {
+                var op = net.OwnAstronaut.transform.position;
+                ownCsv.AppendFormat(IC, "{0:F4},{1:F4},{2:F4},{3:F4}\n", NetClock.LocalNow, op.x, op.y, op.z);
+                float dxz = Vector2.Distance(new Vector2(op.x, op.z), new Vector2(body.position.x, body.position.z));
+                closest = Mathf.Min(closest, dxz);
+                // our astronaut's body (a slimmer capsule than its controller's) inside one of the rover's colliders
+                int no = Physics.OverlapCapsuleNonAlloc(op + Vector3.up * 0.35f, op + Vector3.up * 1.45f, 0.2f, overlap, ~0, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < no; i++) if (overlap[i].transform.IsChildOf(root.transform)) { insideFrames++; break; }
+            }
+            // the rover's colliders must follow the shown rover (our astronaut walks against them; with the articulation on they
+            // stayed where the rover spawned): rays straight down over the chassis as drawn (renderer bounds follow the transforms,
+            // not physics) must hit the rover about as often as at the start
+            if (frames % 10 == 0)
+            {
+                float f = ChassisRayHits(root.transform, body);
+                if (colliderChecks == 0) firstRayHits = f;
+                colliderChecks++;
+                if (f >= firstRayHits * 0.7f && f > 0) colliderHits++;
+                if (colliderChecks == 1 || colliderChecks == 50) Debug.Log($"[NetTest] collider check {colliderChecks}: {f:P0} of the rays over the drawn chassis hit the rover");
+            }
         }
         float dur = Time.realtimeSinceStartup - r0;
         File.WriteAllText(Path.Combine(dir, "client.csv"), csv.ToString());
+        if (net.OwnAstronaut != null) File.WriteAllText(Path.Combine(dir, "own.csv"), ownCsv.ToString());
 
         var rover = net.RoverPuppet;
         float rate = (rover.Buffer.Received - rover0) / dur;
@@ -180,15 +295,49 @@ public class NetTestRunner : MonoBehaviour
 
         if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null) yield return Pictures(net);
 
-        bool pass = sameKind && rover.Missing == 0 && rover.LinkCount > 0 && rate > NetProtocol.SnapshotHz * 0.8f && interpShare > 0.9f && missingBones == 0;
+        float colliderShare = colliderChecks > 0 ? (float)colliderHits / colliderChecks : 0;
+        Debug.Log($"[NetTest] rover colliders following the shown rover: {colliderHits}/{colliderChecks}; own astronaut " +
+                  (net.OwnAstronaut != null ? $"'{net.OwnAstronaut.displayName}' at {net.OwnAstronaut.transform.position:F1}" : "none"));
+        if (chase) Debug.Log($"[NetTest] chasing the rover: closest our astronaut got to the rover body's centre {closest:F2} m (horizontally); " +
+                             $"frames with our astronaut inside a rover collider: {insideFrames}");
+        bool astronautsOk = expectAstronauts < 0 || maxAstronauts >= expectAstronauts;
+        Debug.Log($"[NetTest] most astronauts shown at once: {maxAstronauts}" + (expectAstronauts >= 0 ? $" (expected {expectAstronauts})" : ""));
+        bool pass = sameKind && rover.Missing == 0 && rover.LinkCount > 0 && rate > NetProtocol.SnapshotHz * 0.8f && interpShare > 0.9f && missingBones == 0
+                    && astronautsOk && colliderShare > 0.9f && net.OwnAstronaut != null && (!chase || insideFrames < frames * 0.05f);   // the rover's colliders jump into us each frame; we step out on the next move
         Debug.Log($"[NetTest] {(pass ? "PASS" : "FAIL")}");
         net.Leave(false);
         yield return null;
         Application.Quit(pass ? 0 : 1);
     }
 
+    readonly Collider[] overlap = new Collider[64];
+    float firstRayHits;
+
+    /// <summary>Share of a 7 x 7 grid of rays straight down over the chassis link's drawn bounds that hit one of the rover's colliders.</summary>
+    static float ChassisRayHits(Transform root, Transform body)
+    {
+        Bounds b = default; bool any = false;
+        foreach (var r in body.GetComponentsInChildren<Renderer>())
+        {
+            var owner = r.transform;
+            while (owner != null && !owner.TryGetComponent(out ArticulationBody _)) owner = owner.parent;
+            if (owner != body) continue;
+            if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+        }
+        if (!any) return 0;
+        int hits = 0;
+        for (int i = 0; i < 7; i++)
+            for (int j = 0; j < 7; j++)
+            {
+                var o = new Vector3(Mathf.Lerp(b.min.x, b.max.x, (i + 0.5f) / 7), b.max.y + 1f, Mathf.Lerp(b.min.z, b.max.z, (j + 0.5f) / 7));
+                if (Physics.Raycast(o, Vector3.down, out var h, b.size.y + 1.05f, ~0, QueryTriggerInteraction.Ignore) && h.collider.transform.IsChildOf(root)) hits++;
+            }
+        return hits / 49f;
+    }
+
     IEnumerator Pictures(NetSession net)
     {
+        if (Actor.Current != null) Actor.Current.Release();     // the camera is ours now
         var cam = Camera.main;
         if (cam == null) foreach (var c in Camera.allCameras) if (c.targetTexture == null && (cam == null || c.depth > cam.depth)) cam = c;
         if (cam == null) yield break;
@@ -212,6 +361,14 @@ public class NetTestRunner : MonoBehaviour
                 yield return null;
             }
             Shot(cam, "net_astronaut_" + p.Id);
+            // the screen itself (the menu's overlay: name tags), as the player sees it
+            // the view with the menu's overlay (name tags): IMGUI only runs in a window, not in -batchmode
+            if (!Application.isBatchMode && SimMenu.Instance != null)
+            {
+                var grab = SimMenu.Instance.NetScreenShot(dir, "net_screen_" + p.Id);
+                for (float t = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t < 3f && grab.MoveNext();) yield return grab.Current;
+                Debug.Log($"[NetTest] picture net_screen_{p.Id}.png (with the overlay)");
+            }
             // from behind the astronaut, looking at the rover
             var toRover = body.position - at.position; toRover.y = 0;
             toRover = toRover.sqrMagnitude > 0.01f ? toRover.normalized : Vector3.forward;
@@ -220,6 +377,25 @@ public class NetTestRunner : MonoBehaviour
             yield return null;
             Shot(cam, "net_both_" + p.Id);
             break;
+        }
+        if (net.OwnAstronaut != null)
+        {
+            f.enabled = false;
+            var at = net.OwnAstronaut.transform;
+            for (float t = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t < 0.5f;)
+            {
+                cam.transform.position = at.position + at.forward * 2.6f + Vector3.up * 1.4f;
+                cam.transform.LookAt(at.position + Vector3.up * 1.0f);
+                yield return null;
+            }
+            Shot(cam, "net_own");
+            // everyone: from above and behind our astronaut, towards the rover
+            var toRover = body.position - at.position; toRover.y = 0;
+            toRover = toRover.sqrMagnitude > 0.01f ? toRover.normalized : Vector3.forward;
+            cam.transform.position = at.position - toRover * 4f + Vector3.up * 3f;
+            cam.transform.LookAt((at.position + body.position) / 2);
+            yield return null;
+            Shot(cam, "net_own_and_rover");
         }
     }
 

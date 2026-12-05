@@ -83,7 +83,7 @@ Ros.Subscribe<geometry_msgs.msg.Twist>("/cmd_vel", msg => { ... });       // cal
 | `/camera/image_raw`, `/camera/camera_info`, `/camera/image/compressed` | Image, CameraInfo, CompressedImage | `RGBCameraCapture`, `CompressedCameraCapture` |
 | `/arm/command` (sub) | rover_msgs/ArmCommand | `ArmController`: same contract as the real arm driver ('V','P','S','Z','H','G'); legacy `/arm/sim_command`, `/arm/ee_command/sim` |
 | `/joint_states`, `/arm/sim_feedback`, `/arm/camera/*` | JointState, Float64MultiArray, Image | `ArmController`, arm camera |
-| `/astronaut/camera/*` | Image, CameraInfo | astronaut suit camera |
+| `/astronaut/camera/*` | Image, CameraInfo | astronaut suit camera (multiplayer host: `/astronaut2/...` for each joined player's) |
 | `/chatter` / `/listener` | String | `testnode` (connection test) |
 | `/sim/keyboard/key`, `/sim/keyboard/typed`, `/sim/keyboard/clear` (sub) | String | `KeyboardRos`: sim-only ground truth for typing autonomy (Warehouse panel keyboard) |
 | `/sim/hammer/pose`, `/sim/hammer/lifted` | PoseStamped (`sim_world`), Bool | `HammerRos`: sim-only ground truth for Fetch / Give (URC site and Warehouse floor hammer) |
@@ -137,8 +137,8 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
 - **Windows / macOS players** (cross-built from Linux, untested on hardware; ROS processes are Linux only): `claude/players.md`.
 - **Multiplayer** (LAN / ZeroTier, no external services): one host runs the world and talks to ROS, clients run the same build
   with physics frozen and show the host's rover and astronauts from snapshots. Own sync on LiteNetLib behind `INetTransport`
-  (`Scripts/Net/`), UDP 9400, `--net-host` / `--net-join`, Esc > NETWORK. Phase 1 (spectators) done; plan, protocol, host
-  measurements, `--net-test`: `claude/multiplayer.md`.
+  (`Scripts/Net/`), UDP 9400, `--net-host` / `--net-join`, Esc > NETWORK. Phases 1-2 done (spectating; every client plays its own
+  astronaut, which the host's sensors see); plan, protocol, host measurements, `--net-test`: `claude/multiplayer.md`.
 
 ## Checking your work (Claude can run all of this headless)
 ```bash

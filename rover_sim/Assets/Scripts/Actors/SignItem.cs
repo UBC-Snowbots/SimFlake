@@ -46,6 +46,9 @@ public class SignItem : ActorItem
     public override string Status => $"SIGN: <b>ARUCO 4x4_50 #{tagId}</b>  {(raised ? "<color=#7dff9e>RAISED</color>" : "LOWERED")}   [LMB] RAISE / LOWER   [RMB] NEXT ID";
 
     public override void Primary() { raised = !raised; }
+
+    /// <summary>The tag id (the rover's cameras must read the same tag on every machine).</summary>
+    public override int NetState { get => tagId; set { if (value != tagId) { tagId = Mathf.Clamp(value, 0, 49); ApplyTag(); } } }
     public override void Secondary() { tagId = (tagId + 1) % 50; ApplyTag(); }
 
     protected override void OnSelectedChanged(bool s) { if (!s) { raised = false; swing = swingVel = 0; } }

@@ -394,7 +394,7 @@ public partial class AstronautController : Actor
     void OnControllerColliderHit(ControllerColliderHit hit)
     {
         var rb = hit.rigidbody;
-        if (rb == null || hit.moveDirection.y < -0.3f) return;
+        if (rb == null || hit.moveDirection.y < -0.3f || SimFlake.Net.NetSession.IsClient) return;   // the host's world: not ours to push
         if (rb.isKinematic)
         {
             var loose = rb.GetComponent<LooseStone>();

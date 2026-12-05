@@ -736,7 +736,8 @@ public partial class SimMenu : MonoBehaviour
         bool showToast = toast != null && Time.unscaledTime < toastUntil;
         bool actorHud = !open && Actor.Current != null && !shotsHideHud;
         bool title = OnTitle;
-        if (!open && !showToast && !actorHud && !title) { if (shot) EndShot(); return; }
+        bool tags = !open && NetTagsWanted;
+        if (!open && !showToast && !actorHud && !title && !tags) { if (shot) EndShot(); return; }
         if (!themeReady) BuildTheme();
 
         GUI.depth = -100;
@@ -747,6 +748,7 @@ public partial class SimMenu : MonoBehaviour
 
         if (title) { DrawTitle(); DrawCertifyTip(); }
         else if (open) DrawMenu();
+        if (tags && !title) DrawNameTags();
         if (actorHud && !title) DrawActorHud();
         if (showToast)
         {
