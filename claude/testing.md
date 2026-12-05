@@ -36,3 +36,6 @@ Props: `<player> -batchmode --world Warehouse --rosbridge-url ws://192.0.2.1:9 -
 curve, sound, pictures; PASS/FAIL, see `claude/props.md`). Hammer: same with `--hammer-test <dir>` (mass, hulls, drops, friction,
 Lifted, pinch-lift, sound; `--world UrcAutonomySite` tests it on the site's terrain). Mock lander: same with `--lander-test <dir>`
 (locks and key, buttons, toggle switches, selector, knob, valve; pictures `lander_*.jpg` without -nographics).
+
+Multiplayer: a host with `--net-host --net-test-drive 1 [--net-test-swap 8] --net-test-log host.csv --net-quit-when-empty`, a client with
+`--net-join <addr> --net-test <dir>` (PASS/FAIL, pictures when windowed), `tools/net_compare.py`, `--net-discover`: `claude/multiplayer.md`.

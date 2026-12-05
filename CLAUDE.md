@@ -99,7 +99,7 @@ Prefabs/Props/ props we place in worlds (ArucoMarker_75cm, Keyboard/: K552 prefa
 Scenes/        TitleScreen, TaskWorlds/ (UrcAutonomySite, BadlandsTraversal, WaypointTask), ChassisPlayground, SoilYard, Warehouse, ArmScene,
                SampleScene, Tests/DriveTest
 Worlds/        per-world data (Generated/ = builder output, wiped on rebuild; UrcSite/Source = processed real data, keep), Skies/
-Scripts/       Actors/, Audio/, Props/ (keyboard, e-paper display, rock pick hammer, Lock/, Lander/ controls, ArUco tag, IPressable, ITurnable, PropJoints, PropGeometry), Ros/, Robot/ (motors, arm, breakage, Drivetrain/, Damage/), Soil/, Sensors/, Environment/,
+Scripts/       Actors/, Audio/, Props/ (keyboard, e-paper display, rock pick hammer, Lock/, Lander/ controls, ArUco tag, IPressable, ITurnable, PropJoints, PropGeometry), Net/ (multiplayer), Ros/, Robot/ (motors, arm, breakage, Drivetrain/, Damage/), Soil/, Sensors/, Environment/,
                Tools/ (menu, cameras, test runners), Saves/, Editor/ (builders, SimFlakeTools)
 Materials/, Shaders/, Resources/   ours
 ThirdParty/    Asset Store / downloaded packs, unchanged
@@ -135,6 +135,10 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
 - **Sound** is synthesised from the physics (no audio files): `claude/sound-model.md`.
 - **Performance** (URC site is main-thread bound; F7 HUD, `--perf-bench`, detail knobs): `claude/perf-plan.md`.
 - **Windows / macOS players** (cross-built from Linux, untested on hardware; ROS processes are Linux only): `claude/players.md`.
+- **Multiplayer** (LAN / ZeroTier, no external services): one host runs the world and talks to ROS, clients run the same build
+  with physics frozen and show the host's rover and astronauts from snapshots. Own sync on LiteNetLib behind `INetTransport`
+  (`Scripts/Net/`), UDP 9400, `--net-host` / `--net-join`, Esc > NETWORK. Phase 1 (spectators) done; plan, protocol, host
+  measurements, `--net-test`: `claude/multiplayer.md`.
 
 ## Checking your work (Claude can run all of this headless)
 ```bash
@@ -162,7 +166,7 @@ tools/arm_test.sh                            # arm tests
 - `gotchas.md`: non-obvious traps (rosbridge JSON escaping, GPU readback row order, `Shader.Find` in players, URDF importer path bug,
   `pkill -f` killing itself, terrain shader sampler limit, ...). Skim it when something behaves strangely.
 - `robots.md`, `worlds.md`, `urc-site.md`, `urc-rules.md`, `urc-interactables.md`, `props.md`, `title-screen.md`, `sim-menu.md`, `drive-physics.md`, `soil.md`, `arm.md`,
-  `chassis-breakage.md`, `actors.md`, `ros.md`, `testing.md`, `sound-model.md`, `perf-plan.md`, `players.md`, `rosbridge-camera-starvation.md`: see above.
+  `chassis-breakage.md`, `actors.md`, `ros.md`, `testing.md`, `sound-model.md`, `perf-plan.md`, `players.md`, `multiplayer.md`, `rosbridge-camera-starvation.md`: see above.
 - `claude/cake/`: never open, list or search it unless the user explicitly asks for `cake/` (not when exploring or looking for context).
 
 When a system changes, update its note (not this file) unless the change affects the overview here.

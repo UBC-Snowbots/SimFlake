@@ -45,11 +45,12 @@ public partial class SimMenu
     void TitleUpdate()
     {
         Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
-        if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) StartFromTitle();
+        if (GUIUtility.keyboardControl == 0 && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))) StartFromTitle();
     }
 
     void StartFromTitle()
     {
+        if (SimFlake.Net.NetSession.IsClient) return;          // the host picks the world
         TitleWorlds();
         if (titleWorld < 0) { Toast("NO WORLD IN THIS BUILD"); return; }
         TitleScreen.PendingRover = TitleScreen.ChosenRover;
@@ -188,14 +189,19 @@ public partial class SimMenu
             if (t != TitleScreen.ChosenTime) TitleScreen.Instance.SetTimeOfDay((SkyEnvironment.TimeOfDay)t);
             Hint("Picked at random when the sim starts. The world starts at this time too (Esc > ROVER AND WORLD > ENVIRONMENT changes it there).");
         }
+        DrawTitleNetwork();
         GUILayout.EndScrollView();
         GUILayout.EndArea();
 
         // start / quit
         Fill(new Rect(x0, startY - 6, cw, 1), CyanDim);
-        if (GUI.Button(new Rect(x0, startY + 4, cw, 54), "START  ▸", sStart)) StartFromTitle();
+        if (SimFlake.Net.NetSession.IsClient) GUI.Label(new Rect(x0, startY + 4, cw, 54), "WAITING FOR THE HOST TO START", sHead);
+        else if (GUI.Button(new Rect(x0, startY + 4, cw, 54), SimFlake.Net.NetSession.IsHost ? "START FOR EVERYONE  ▸" : "START  ▸", sStart)) StartFromTitle();
         if (GUI.Button(new Rect(x0, startY + 66, 120, 30), "QUIT", sSegOff)) Application.Quit();
-        GUI.Label(new Rect(x0 + 136, startY + 66, cw - 136, 30), "ENTER starts  ·  Esc in a world opens the field PDA", sDim);
+        // the MULTIPLAYER section is at the bottom of the list: this jumps there
+        string mp = SimFlake.Net.NetSession.IsHost ? "HOSTING  ▾" : SimFlake.Net.NetSession.IsClient ? "JOINED  ▾" : "MULTIPLAYER  ▾";
+        if (GUI.Button(new Rect(x0 + 130, startY + 66, 170, 30), mp, sSegOff)) titleScroll.y = 1e6f;
+        GUI.Label(new Rect(x0 + 312, startY + 66, cw - 312, 30), "ENTER starts", sDim);
     }
 
     // windowed: the title, each rover in the truck, then START into a world and a look at what loaded
@@ -204,6 +210,10 @@ public partial class SimMenu
         System.IO.Directory.CreateDirectory(dir);
         for (int i = 0; i < 90; i++) yield return null;
         yield return Grab(dir, "title");
+        titleScroll.y = 1e6f;                              // the MULTIPLAYER section (bottom of the list)
+        for (int i = 0; i < 10; i++) yield return null;
+        yield return Grab(dir, "title_multiplayer");
+        titleScroll.y = 0;
         var cat = RoverCatalog.Load();
         int chosen = TitleScreen.ChosenRover;
         if (cat != null && TitleScreen.Instance != null)

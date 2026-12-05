@@ -70,3 +70,9 @@ the rules and what each mission needs, and `claude/urc-interactables.md` for eve
 - **Other competitions:** CIRC-style worlds (BadlandsTraversal is a start), ERC.
 - Every new world: add it to the player build list (scenes in `SimFlake > Build Linux Player`, the personal build's
   `-scenes` list), give it a `SkyEnvironment`, and a `WorldBlurb` line in `SimMenu`.
+
+
+
+
+Added by human:
+Ben wants new theme on the warehouse

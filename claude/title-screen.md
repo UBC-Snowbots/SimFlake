@@ -27,7 +27,8 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
   CHASSIS 2026**, `TitleScreen.DefaultRover`), CONFIGURATION (NONE / ARM / ROVER LAB, like the Esc menu's: what the rover can't
   carry is greyed out, the rover lab isn't modelled yet; the arm shows on the rover in the truck), TIME OF DAY (random at start-up or
   `--time-of-day`, then kept for the session; `TitleScreen.ChosenTime`, live on the title; START hands it to the world through
-  `SkyEnvironment.Pending`, which the world's sky takes in Awake; WaypointTask and SampleScene have no sky), START (or Enter), QUIT.
+  `SkyEnvironment.Pending`, which the world's sky takes in Awake; WaypointTask and SampleScene have no sky), MULTIPLAYER (host, LAN host list, join by address:
+  `claude/multiplayer.md`; while hosting START says START FOR EVERYONE, a client waits for the host instead), START (or Enter), QUIT.
   At night the truck's headlights, taillights, cab cargo lamp and bed-rail LED strips, a work light on a stand behind the tailgate
   (aimed at the rover) and a lantern under the canopy come on (`BuildNightLights`; lamp materials are runtime copies).
   START loads the world in the follow camera and `PendingRoverSwap` swaps the world's rover for the chosen kind a frame after it

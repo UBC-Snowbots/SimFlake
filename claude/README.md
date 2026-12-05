@@ -25,5 +25,6 @@ fixed, and what is still open). `CLAUDE.md` keeps a short overview and a pointer
 | [arm.md](arm.md) | Arm: stepper model, gripper, collisions, breakage strengths, mounting on the rover, arm camera, tests |
 | [chassis-breakage.md](chassis-breakage.md) | Wheels / bogies / rockers / mast coming off: load model, strengths, repair, measured peaks |
 | [players.md](players.md) | Windows and macOS player builds from Linux |
+| [multiplayer.md](multiplayer.md) | Multiplayer: decisions (downloaded players, one host, own sync on LiteNetLib), where the host can run (gerald bench), how to host / join, protocol and sync, `--net-test`, results, phases 2-4 |
 | [gotchas.md](gotchas.md) | Non-obvious traps found during the Jazzy migration and since |
 | [testing.md](testing.md) | Full headless command reference: SimFlakeTools entry points, build, player, sim_check, bench, play-shots flags |

@@ -21,6 +21,8 @@ Moved out of `CLAUDE.md` (2026-11-30). `CLAUDE.md` keeps a short version of both
   It only supports Humble and refuses to run on Jazzy; that was the reason the sim broke. ROS-TCP-Endpoint isn't
   packaged for Jazzy and needs building. rosbridge is maintained, packaged for Jazzy, and doesn't care which RMW or
   domain you use.
+- **Multiplayer clients have no ROS** (`RosConnection.SetOffline`): only the host talks to ROS; publishers on a client drop
+  everything and rosbridge is never launched there. See `claude/multiplayer.md`.
 - **Bandwidth limits of rosbridge** (measured on a dev laptop, raw `sensor_msgs/Image`): 640x480 @ 30 Hz fine,
   1280x720 about 15 Hz, 1920x1080 about 6 Hz. So raw cameras default to 640x480, and high-res feeds use
   `CompressedCameraCapture` (JPEG, encoded off the main thread). Each camera stream gets its own WebSocket so images

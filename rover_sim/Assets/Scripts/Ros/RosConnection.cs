@@ -175,6 +175,23 @@ namespace SimFlake.Ros
         static bool quitting;
         public static bool HasInstance => instance != null;
 
+        /// <summary>No ROS at all: a multiplayer client (the host is the one that talks to ROS, see NetSession). Publishers and
+        /// subscriptions still work but nothing is sent and rosbridge is never launched.</summary>
+        public static bool Offline { get; private set; }
+
+        /// <summary>Switch <see cref="Offline"/>. The current connection is shut down (and rosbridge stopped if we launched it);
+        /// the next Advertise / Subscribe builds a new one. Scripts of the scene that is running keep their old (dead) publishers:
+        /// call this before loading a world.</summary>
+        public static void SetOffline(bool off)
+        {
+            if (Offline == off) return;
+            Offline = off;
+            if (instance != null) DestroyImmediate(instance);     // OnDestroy -> Shutdown; only this component, a scene may share its object
+            instance = null;
+            quitting = false;
+            Debug.Log(off ? "[ROS] off (network client)" : "[ROS] back on");
+        }
+
         public static RosConnection Instance
         {
             get
@@ -230,11 +247,11 @@ namespace SimFlake.Ros
                 if (args[i] == "--rosbridge-stream-url") streamUrl = args[i + 1];
             streamUri = !string.IsNullOrEmpty(streamUrl) ? new Uri(streamUrl) : null;
 
-            main = NewSocket("rosbridge", MainHandshake);
+            main = NewSocket("rosbridge", MainHandshake, start: !Offline);
             main.OnText = HandleIncoming;
             // Give an already-running rosbridge a moment to answer before launching our own.
-            launchAfter = autoLaunchRosbridge && uri.IsLoopback ? Time.realtimeSinceStartup + 1.5f : -1;
-            if (launchAfter < 0 && streamUri == null) SetStreamUri(uri);
+            launchAfter = !Offline && autoLaunchRosbridge && uri.IsLoopback ? Time.realtimeSinceStartup + 1.5f : -1;
+            if (!Offline && launchAfter < 0 && streamUri == null) SetStreamUri(uri);
         }
 
         void SetStreamUri(Uri u)
@@ -438,7 +455,8 @@ namespace SimFlake.Ros
             if (!showStatusOverlay) return;
             string text;
             Color c;
-            if (IsConnected) { text = "ROS: connected"; c = new Color(0.2f, 0.8f, 0.3f); }
+            if (Offline) { text = "ROS: off (network client)"; c = new Color(0.6f, 0.65f, 0.7f); }
+            else if (IsConnected) { text = "ROS: connected"; c = new Color(0.2f, 0.8f, 0.3f); }
             else if (RosBridgeLauncher.Running) { text = "ROS: starting rosbridge..."; c = new Color(0.95f, 0.75f, 0.2f); }
             else { text = $"ROS: waiting for rosbridge ({uri?.Host}:{uri?.Port})"; c = new Color(0.9f, 0.3f, 0.3f); }
             var prev = GUI.color;

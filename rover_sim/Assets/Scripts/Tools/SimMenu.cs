@@ -155,7 +155,7 @@ public partial class SimMenu : MonoBehaviour
     // ---------------------------------------------------------------- state
     bool open;
     int tab;
-    static readonly string[] Tabs = { "CONTROLS", "CAMERA", "SOIL", "ROVER AND WORLD", "ROS", "AUDIO", "CHARACTER" };
+    static readonly string[] Tabs = { "CONTROLS", "CAMERA", "SOIL", "ROVER AND WORLD", "ROS", "AUDIO", "CHARACTER", "NETWORK" };
     Vector2 scroll;
     string toast; float toastUntil;
 
@@ -273,6 +273,7 @@ public partial class SimMenu : MonoBehaviour
     // never fights commands coming in over ROS.
     void KeyboardDrive()
     {
+        if (SimFlake.Net.NetSession.IsClient) return;          // the rover is the host's (phase 1: clients watch)
         float fwd = 0, turn = 0;
         if (keyboardDrive && !open)
         {
@@ -782,7 +783,8 @@ public partial class SimMenu : MonoBehaviour
         var stripes = new Rect(x0 + 175, panel.y + 24, 120, 16);
         GUI.DrawTextureWithTexCoords(stripes, texStripes, new Rect(0, 0, stripes.width / 16f, 1));
 
-        string status = $"{DateTime.Now:HH:mm:ss}   {fps:0} FPS   ROS {(SimFlake.Ros.Ros.Connected ? "<color=#5ddcf2>LINKED</color>" : "<color=#ff6050>OFFLINE</color>")}";
+        string net = SimFlake.Net.NetSession.IsHost ? $"   NET HOST +{SimFlake.Net.NetSession.Instance.ClientCount}" : SimFlake.Net.NetSession.IsClient ? "   NET CLIENT" : "";
+        string status = $"{DateTime.Now:HH:mm:ss}   {fps:0} FPS   ROS {(SimFlake.Ros.Ros.Connected ? "<color=#5ddcf2>LINKED</color>" : SimFlake.Ros.RosConnection.Offline ? "<color=#7a9499>HOST'S</color>" : "<color=#ff6050>OFFLINE</color>")}{net}";
         GUI.Label(new Rect(panel.xMax - 430, panel.y + 22, 400, 18), status, sStatus);
         string cam = following && rovers.Count > 0 ? $"FOLLOW CAM: {RoverName(rovers[roverIndex]).ToUpperInvariant()}" : "FREE CAM";
         GUI.Label(new Rect(panel.xMax - 430, panel.y + 42, 400, 18), cam, sStatus);
@@ -813,11 +815,12 @@ public partial class SimMenu : MonoBehaviour
         {
             case 0: DrawControls(content.width - 20); break;
             case 1: DrawCamera(); break;
-            case 2: DrawSoil(); break;
-            case 3: DrawWorld(); break;
-            case 4: DrawRos(); break;
+            case 2: if (!NetHostOnly()) DrawSoil(); break;
+            case 3: if (!NetHostOnly()) DrawWorld(); break;
+            case 4: if (!NetHostOnly()) DrawRos(); break;
             case 5: DrawAudio(); break;
             case CharacterTab: DrawCharacter(content.width - 20); break;
+            case NetworkTab: DrawNetwork(); break;
         }
         GUILayout.EndScrollView();
         GUILayout.EndArea();

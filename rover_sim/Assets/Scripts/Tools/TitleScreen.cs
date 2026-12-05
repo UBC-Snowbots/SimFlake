@@ -188,7 +188,9 @@ public class TitleScreen : MonoBehaviour
         // Automated runs and --world skip the title: load a world now (by name, else the first one after the title).
         string world = Arg("--world") ?? Arg("--audio-scene");
         bool auto = Application.isBatchMode || Array.Exists(AutomationFlags, Flag);
-        if (world != null || (auto && Arg("--title-shots") == null))
+        // a network client loads whatever world the host is in (SimFlake.Net.NetSession); in batchmode it needs no title either
+        if (SimFlake.Net.NetSession.IsClient && Application.isBatchMode) return;
+        if (!SimFlake.Net.NetSession.IsClient && (world != null || (auto && Arg("--title-shots") == null)))
         {
             int r = RoverByName(Arg("--rover"));
             if (r >= 0) PendingRover = r;
