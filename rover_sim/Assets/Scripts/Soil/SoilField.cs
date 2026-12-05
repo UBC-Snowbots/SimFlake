@@ -551,6 +551,18 @@ public class SoilField
         tiles.Clear(); lastKey = long.MinValue; lastTile = null;
     }
 
+    /// <summary>Multiplayer client: the host's deformation and disturbance of one tile (made here if needed). False off the soil.</summary>
+    public bool NetSetTile(int tx, int tz, float[] d, float[] mark)
+    {
+        var t = GetOrCreate(tx, tz);
+        if (t == null || t.d == null) return false;
+        Array.Copy(d, t.d, Math.Min(d.Length, t.d.Length));
+        Array.Copy(mark, t.mark, Math.Min(mark.Length, t.mark.Length));
+        t.gpuDirty = true; t.touched = true;
+        TileChanged?.Invoke(t);
+        return true;
+    }
+
     /// <summary>A rectangular working copy of the grid around a wheel.</summary>
     public class Patch
     {

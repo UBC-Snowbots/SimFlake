@@ -98,5 +98,24 @@ namespace SimFlake.Net
         }
 
         public Vector3 SmallVec3() => new Vector3(I16() / 1000f, I16() / 1000f, I16() / 1000f);
+
+        /// <summary>The bytes not read yet (copied).</summary>
+        public byte[] Rest()
+        {
+            var a = new byte[end - pos];
+            Buffer.BlockCopy(data, pos, a, 0, a.Length);
+            pos = end;
+            return a;
+        }
+
+        /// <summary><paramref name="n"/> bytes (copied).</summary>
+        public byte[] Bytes(int n)
+        {
+            Need(n);
+            var a = new byte[n];
+            Buffer.BlockCopy(data, pos, a, 0, n);
+            pos += n;
+            return a;
+        }
     }
 }

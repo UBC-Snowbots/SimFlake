@@ -65,8 +65,13 @@ public class ActorHotbar : MonoBehaviour
             float s = PropPoke.WheelCaptured ? 0 : Input.mouseScrollDelta.y;
             if (s != 0) Select((selected + (s < 0 ? 1 : -1) + Slots) % Slots);
         }
-        // a network client's world things are the host's (picking up is phase 3 of multiplayer)
-        if (input && Input.GetKeyDown(KeyCode.E) && !SimFlake.Net.NetSession.IsClient) ItemPickup.Nearest(owner)?.PickUp(owner);
+        if (input && Input.GetKeyDown(KeyCode.E))
+        {
+            var k = ItemPickup.Nearest(owner);
+            // a network client asks the host for the world's things (the hammer): it hands it over if nobody has it
+            if (k != null && SimFlake.Net.NetSession.IsClient) SimFlake.Net.NetSession.Instance.RequestPickup(k);
+            else k?.PickUp(owner);
+        }
         // typed codes: also while the pose wheel has the mouse (T is in the code, and fast typists still hold it on the next key)
         if (owner.IsControlled && !SimMenu.IsOpen && !owner.scripted)
             foreach (char c in Input.inputString) Typed(c, Time.unscaledTime);

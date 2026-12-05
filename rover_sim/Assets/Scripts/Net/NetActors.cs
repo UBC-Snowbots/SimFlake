@@ -36,6 +36,8 @@ namespace SimFlake.Net
         readonly Dictionary<object, Entry> entries = new Dictionary<object, Entry>();
         int nextId = 1;
         public IEnumerable<Entry> Entries => entries.Values;
+        /// <summary>The entry of an Actor (this machine's) or a NetActorPuppet (a client's, host side), or null.</summary>
+        public Entry EntryOf(object key) => key != null && entries.TryGetValue(key, out var e) ? e : null;
         public int Count => entries.Count;
 
         public void Clear()
@@ -229,6 +231,20 @@ namespace SimFlake.Net
         /// <summary>The item shown in hand, or null.</summary>
         public ActorItem HeldItem => shownSlot >= 0 && shownSlot < items.Length ? items[shownSlot] : null;
         public Camera SuitCamera => suitCam != null ? suitCam.GetComponent<Camera>() : null;
+        /// <summary>For prints this astronaut made on its own machine (<see cref="Footprints.RemotePlant"/>).</summary>
+        public Footprints Footprints { get; private set; }
+
+        /// <summary>Where the item in its hand is now (world), and whether it is one of the prefab's items (else something it
+        /// picked up: the hammer). False with empty hands.</summary>
+        public bool HeldPose(out Vector3 p, out Quaternion r, out bool prefabItem)
+        {
+            p = Vector3.zero; r = Quaternion.identity; prefabItem = false;
+            if (Go == null || !sampled || itemSlot == 255) return false;
+            var root = Go.transform;
+            p = root.TransformPoint(pos[3]); r = root.rotation * rot[3];
+            prefabItem = itemSlot < items.Length;
+            return true;
+        }
 
         readonly bool forHost;
         CharacterLook look;
@@ -281,7 +297,7 @@ namespace SimFlake.Net
             suitCam = cam != null ? cam.transform : null;
             foreach (var mb in go.GetComponentsInChildren<MonoBehaviour>(true))
             {
-                if (mb is CharacterLook || mb is ActorItem) continue;
+                if (mb is CharacterLook || mb is ActorItem || mb is Footprints) continue;     // prints made elsewhere are pressed and heard here
                 if (forHost && mb is RGBCameraCapture && cam != null && mb.transform == cam.transform) continue;
                 Object.DestroyImmediate(mb);
             }
@@ -289,6 +305,7 @@ namespace SimFlake.Net
             foreach (var c in go.GetComponentsInChildren<Camera>(true)) if (!forHost || c != cam) Object.DestroyImmediate(c);
             foreach (var s in go.GetComponentsInChildren<AudioSource>(true)) Object.DestroyImmediate(s);
             items = go.GetComponentsInChildren<ActorItem>(true);   // hotbar order (sibling order under Items)
+            Footprints = go.GetComponent<Footprints>();
             look = go.GetComponent<CharacterLook>();
             if (look != null)
             {

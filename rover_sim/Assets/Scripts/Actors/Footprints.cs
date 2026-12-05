@@ -36,6 +36,16 @@ public class Footprints : MonoBehaviour
     /// <summary>A foot came down: sole centre, load (N), print depth (m, 0 = no print), heel speed (m/s: 0.4 walking, the
     /// landing speed after a jump). For the sound model.</summary>
     public static event System.Action<Footprints, Vector3, float, float, float> Planted;
+    /// <summary>A print this machine's astronaut made: sole centre, toe direction, pressure (Pa), load (N), heel speed (m/s).
+    /// Multiplayer sends it to the others (<see cref="RemotePlant"/> there).</summary>
+    public static event System.Action<Footprints, Vector3, Vector3, float, float, float> Stamped;
+
+    /// <summary>A print someone else's astronaut made (multiplayer): pressed into this machine's soil, and the step is heard.</summary>
+    public void RemotePlant(Vector3 c, Vector3 fwd, float pressure, float load, float heelSpeed)
+    {
+        float depth = Stamp(c, fwd, pressure);
+        Planted?.Invoke(this, c, load, Mathf.Max(depth, 0), heelSpeed);
+    }
 
     public int PrintCount { get; private set; }
     public float LastDepth { get; private set; }
@@ -88,7 +98,9 @@ public class Footprints : MonoBehaviour
             Vector3 c = p + fwd * (bootLength * 0.5f - 0.1f);
             float pressure = body.mass * 9.81f * load / (bootLength * bootWidth * 0.85f);
             float depth = Stamp(c, fwd, pressure);
-            Planted?.Invoke(this, c, body.mass * 9.81f * load, Mathf.Max(depth, 0), Time.time < landBoostUntil ? landSpeed : 0.4f);
+            float heel = Time.time < landBoostUntil ? landSpeed : 0.4f;
+            Planted?.Invoke(this, c, body.mass * 9.81f * load, Mathf.Max(depth, 0), heel);
+            Stamped?.Invoke(this, c, fwd, pressure, body.mass * 9.81f * load, heel);
             if (depth >= 0) { PrintCount++; LastDepth = depth; if (logPrints) Debug.Log($"[Footprints] {(i == 0 ? "L" : "R")} {depth * 1000:0.0} mm at {c:F2} ({pressure / 1000:0} kPa)"); }
             lastPrint[i] = p;
         }

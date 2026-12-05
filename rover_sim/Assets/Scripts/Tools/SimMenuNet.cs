@@ -161,10 +161,17 @@ public partial class SimMenu
         bool host = NetSession.IsHost;
         GUILayout.Label((host ? "<color=#5ddcf2>HOSTING</color>  " : "<color=#5ddcf2>JOINED</color>  ") + s.Status, sLabel);
         if (host)
+        {
             Hint($"Others join {string.Join(" or ", NetSession.LocalAddresses())} (port {s.Port}), or pick you from their list. " +
                  (OnTitle ? "START loads a world for everyone." : "Changing world or rover here changes it for everyone."));
+            Row("PLAYERS MAY DRIVE", full ? 190 : 150);
+            NetSession.PlayersMayDrive = Seg(NetSession.PlayersMayDrive ? 1 : 0, new[] { "NO", "YES" }) == 1;
+            EndRow();
+            if (full) Hint("Off: players who join only control their own astronaut. On: their arrow keys drive the rover too (as yours do).");
+        }
         else Hint($"Host {s.HostName} at {s.HostAddress}, round trip {s.RoundTripMs} ms. You are an astronaut: Tab switches to " +
-                  "following the rover and back. The rover, props and items lying in the world are the host's (driving, pressing and picking up: not yet).");
+                  "following the rover and back. " + (s.HostLetsDrive ? "The host lets players drive: arrow keys." : "Only the host drives the rover.") +
+                  " Props, the hammer and the soil are shared: the host runs them, you press, turn and pick up through it.");
         Section("PLAYERS");
         foreach (var (name, isHost, rtt) in s.Players)
             GUILayout.Label($"{(isHost ? "★" : "·")}  {name}" + (isHost ? "  <color=#7a9499>(host)</color>" : rtt >= 0 ? $"  <color=#7a9499>{rtt} ms</color>" : ""), sLabel);
@@ -174,6 +181,7 @@ public partial class SimMenu
             Section("LINK");
             GUILayout.Label($"UP {netUp:0.0} KB/s   DOWN {netDown:0.0} KB/s   ASTRONAUTS {s.ActorCount}" +
                             (host ? $"   ROVER LINKS {s.RoverHost.LinkCount}" : $"   ROVER LINKS {s.RoverPuppet.LinkCount - s.RoverPuppet.Missing}/{s.RoverPuppet.LinkCount}"), sLabel);
+            GUILayout.Label($"PROP BODIES {s.BodiesTracked}   SOUNDS {s.SoundsShared}   DEBRIS {s.DebrisShown}" + (host ? $"   SOIL TILES SENT {s.SoilTilesSent}" : ""), sLabel);
         }
         GUILayout.Space(8);
         GUILayout.BeginHorizontal();

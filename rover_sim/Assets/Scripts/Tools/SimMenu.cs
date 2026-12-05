@@ -273,14 +273,16 @@ public partial class SimMenu : MonoBehaviour
     // never fights commands coming in over ROS.
     void KeyboardDrive()
     {
-        if (SimFlake.Net.NetSession.IsClient) return;          // the rover is the host's (phase 1: clients watch)
         float fwd = 0, turn = 0;
         if (keyboardDrive && !open)
         {
             fwd = (Input.GetKey(KeyCode.UpArrow) ? 1 : 0) - (Input.GetKey(KeyCode.DownArrow) ? 1 : 0);
             turn = (Input.GetKey(KeyCode.LeftArrow) ? 1 : 0) - (Input.GetKey(KeyCode.RightArrow) ? 1 : 0);
         }
-        Drive(fwd, turn, Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+        bool fast = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+        // the rover is the host's: a client's arrows go to it (it drives only if it lets players drive)
+        if (SimFlake.Net.NetSession.IsClient) { SimFlake.Net.NetSession.Instance.ClientDrive(fwd, turn, fast); return; }
+        Drive(fwd, turn, fast);
     }
 
     void Drive(float fwd, float turn, bool fast)

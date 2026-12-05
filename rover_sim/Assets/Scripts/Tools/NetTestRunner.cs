@@ -45,7 +45,19 @@ public class NetTestRunner : MonoBehaviour
         t.chase = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-chase") >= 0;
         if (int.TryParse(Arg("--net-test-astronauts"), out int na)) t.expectAstronauts = na;
         t.hostShots = Arg("--net-test-host-shots");
+        t.props = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-props") >= 0;
+        t.clientDrive = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-client-drive") >= 0;
+        t.expectDrive = Arg("--net-test-expect-drive");
+        if (float.TryParse(Arg("--net-test-break"), NumberStyles.Float, IC, out float br)) t.breakAt = br;
+        if (float.TryParse(Arg("--net-test-kick"), NumberStyles.Float, IC, out float kk)) t.kickAt = kk;
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-mute") >= 0) AudioListener.volume = 0;   // sound runs, nobody hears it
     }
+
+    // phase 3
+    bool props, clientDrive;
+    string expectDrive;
+    float breakAt = -1, nextStatus, kickAt = -1, kickedAt = -1;
+    readonly System.Collections.Generic.List<(long cell, int index, Transform t)> kicked = new System.Collections.Generic.List<(long, int, Transform)>();
 
     bool walk, chase;
     int expectAstronauts = -1;
@@ -86,6 +98,7 @@ public class NetTestRunner : MonoBehaviour
     {
         if ((walk || chase) && NetSession.IsClient && NetSession.Instance.OwnAstronaut is AstronautController own) WalkOwn(own);
         if (hostShots != null && NetSession.IsHost) HostShotsTick();
+        if (NetSession.IsHost && hostLog != null) HostPhase3();
         if (drive < 0 || !NetSession.IsHost) return;
         // the astronaut walks in a circle (real walk animation: the bones move), the rover drives a curve
         foreach (var act in Actor.All)
@@ -117,6 +130,68 @@ public class NetTestRunner : MonoBehaviour
         var cmd = new geometry_msgs.msg.Twist();
         cmd.linear.x = drive; cmd.angular.z = 0.15;
         mc.CmdVelCallback(cmd);
+    }
+
+    /// <summary>Host, phase 3: break a wheel off when asked (debris), and every 5 s a line of world state for the log.</summary>
+    void HostPhase3()
+    {
+        var net = NetSession.Instance;
+        if (net.ClientCount > 0 && hostStart < 0) hostStart = Time.realtimeSinceStartup;
+        if (breakAt >= 0 && hostStart >= 0 && Time.realtimeSinceStartup - hostStart > breakAt)
+        {
+            breakAt = -1;
+            var root = NetRover.FindRoot();
+            var cb = root != null ? root.GetComponentInChildren<ChassisBreakage>() : null;
+            ChassisBreakage.Joint j = null;
+            if (cb != null) foreach (var x in cb.joints) if (x.part == ChassisBreakage.Part.Wheel && !x.broken) { j = x; break; }
+            if (j != null) { cb.Break(j, "net test"); Debug.Log($"[NetTest] host broke {j.label} off"); }
+        }
+        if (kickAt >= 0 && hostStart >= 0 && Time.realtimeSinceStartup - hostStart > kickAt)
+        {
+            // three loose stones nearest the rover fly up and off (as if kicked): the clients must see them land where ours do
+            kickAt = -1; kickedAt = Time.realtimeSinceStartup;
+            var f = FindObjectOfType<StoneField>();
+            var root = NetRover.FindRoot();
+            if (f != null && root != null)
+            {
+                var all = new System.Collections.Generic.List<(long, int, Transform)>();
+                var at = RoverSwap.Body(root).position;
+                foreach (var st in FindObjectsOfType<LooseStone>())
+                {
+                    var rb = st.GetComponent<Rigidbody>();
+                    if (rb == null || !st.gameObject.activeInHierarchy) continue;
+                    all.Add((0, 0, st.transform));
+                }
+                all.Sort((a, b) => Vector3.Distance(a.Item3.position, at).CompareTo(Vector3.Distance(b.Item3.position, at)));
+                foreach (var (_, _, t) in all)
+                {
+                    if (kicked.Count >= 3) break;
+                    var rb = t.GetComponent<Rigidbody>();
+                    rb.isKinematic = false; rb.WakeUp();
+                    rb.velocity = new Vector3(1.5f, 3f, 0.5f); rb.angularVelocity = new Vector3(3, 1, 2);
+                    kicked.Add((0, 0, t));
+                }
+                Debug.Log($"[NetTest] host kicked {kicked.Count} loose stones");
+            }
+        }
+        if (kickedAt > 0 && Time.realtimeSinceStartup - kickedAt > 4f)
+        {
+            kickedAt = -1;
+            var f = FindObjectOfType<StoneField>();
+            var moving = new System.Collections.Generic.List<(long cell, int index, Vector3 p, Quaternion r)>();
+            if (f != null) f.NetMovedStones(moving);
+            foreach (var m in moving)
+                foreach (var (_, _, t) in kicked)
+                    if (t != null && (t.position - m.p).sqrMagnitude < 1e-6f) Debug.Log($"[NetTest] host stone {m.cell}/{m.index} at {m.p:F3}");
+        }
+        if (Time.realtimeSinceStartup < nextStatus) return;
+        nextStatus = Time.realtimeSinceStartup + 5f;
+        string typed = "";
+        foreach (var k in FindObjectsOfType<KeyboardProp>()) typed += $"'{k.Typed}' ";
+        string hammers = "";
+        foreach (var h in FindObjectsOfType<RockPickHammer>()) hammers += $"{h.name} {(h.Held ? "held" : "free")} at {h.transform.position:F2}; ";
+        Debug.Log($"[NetTest] host world: soil tiles sent {net.SoilTilesSent} ({net.SoilBytesSent / 1024} kB to each), bodies {net.BodiesTracked}, sounds {net.SoundsShared}, debris {net.DebrisShown}, " +
+                  $"prints from clients {net.PrintsIn}, keyboards typed {typed}, hammers {hammers}");
     }
 
     void LogHost(double t)
@@ -293,6 +368,14 @@ public class NetTestRunner : MonoBehaviour
         Debug.Log($"[NetTest] rover {(rover.Root != null ? rover.Root.name : "none")} (host kind {rover.Kind}, ours {NetRover.KindOf(rover.Root)}), " +
                   $"links {rover.LinkCount - rover.Missing}/{rover.LinkCount}, moved {moved:F2} m; astronauts {astronauts}, bones not found {missingBones}");
 
+        bool phase3 = true;
+        if (props) { var res = new bool[1]; yield return PropsTest(net, res); phase3 &= res[0]; }
+        if (clientDrive) { var res = new bool[1]; yield return DriveTest(net, res); phase3 &= res[0]; }
+        var sf = FindObjectOfType<StoneField>();
+        if (sf != null) foreach (var (cell, index) in net.StonesHeardOf) { var st = sf.NetStone(cell, index); Debug.Log($"[NetTest] client stone {cell}/{index} at {(st != null ? st.position.ToString("F3") : "(patch not built here)")}"); }
+        Debug.Log($"[NetTest] world here: soil tiles applied {NetSoilClient.Applied} ({NetSoilClient.Bytes / 1024} kB, dropped {NetSoilClient.Dropped}), bodies {net.BodiesTracked} " +
+                  $"(unknown ids {net.BodiesUnknown}), sounds {net.SoundsShared} ({net.SoundsAudible} audible), debris {net.DebrisShown}, other people's prints {net.PrintsIn}");
+
         if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null) yield return Pictures(net);
 
         float colliderShare = colliderChecks > 0 ? (float)colliderHits / colliderChecks : 0;
@@ -303,7 +386,7 @@ public class NetTestRunner : MonoBehaviour
         bool astronautsOk = expectAstronauts < 0 || maxAstronauts >= expectAstronauts;
         Debug.Log($"[NetTest] most astronauts shown at once: {maxAstronauts}" + (expectAstronauts >= 0 ? $" (expected {expectAstronauts})" : ""));
         bool pass = sameKind && rover.Missing == 0 && rover.LinkCount > 0 && rate > NetProtocol.SnapshotHz * 0.8f && interpShare > 0.9f && missingBones == 0
-                    && astronautsOk && colliderShare > 0.9f && net.OwnAstronaut != null && (!chase || insideFrames < frames * 0.05f);   // the rover's colliders jump into us each frame; we step out on the next move
+                    && astronautsOk && colliderShare > 0.9f && net.OwnAstronaut != null && (!chase || insideFrames < frames * 0.05f) && phase3;   // the rover's colliders jump into us each frame; we step out on the next move
         Debug.Log($"[NetTest] {(pass ? "PASS" : "FAIL")}");
         net.Leave(false);
         yield return null;
@@ -311,9 +394,85 @@ public class NetTestRunner : MonoBehaviour
     }
 
     readonly Collider[] overlap = new Collider[64];
+
+    /// <summary>Phase 3, client: press keys G and O on a keyboard through the host (the key must be seen moving here), borrow
+    /// the hammer, carry it a few metres and put it down (the host's copy must end up there).</summary>
+    IEnumerator PropsTest(NetSession net, bool[] result)
+    {
+        bool ok = true;
+        KeyboardKey g = null, o = null;
+        foreach (var k in FindObjectsOfType<KeyboardKey>()) { if (k.Def.id == "G" && g == null) g = k; if (k.Def.id == "O" && o == null) o = k; }
+        if (g == null || o == null) Debug.Log("[NetTest] props: no keyboard in this world");
+        else
+            foreach (var key in new[] { g, o })
+            {
+                Vector3 rest = key.transform.position; float most = 0;
+                net.Poke(key, false);
+                for (float t = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t < 0.15f;) { most = Mathf.Max(most, Vector3.Distance(rest, key.transform.position)); yield return null; }
+                net.PokeRelease();
+                for (float t = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t < 1f;) { most = Mathf.Max(most, Vector3.Distance(rest, key.transform.position)); yield return null; }
+                Debug.Log($"[NetTest] props: key {key.Def.id} pressed through the host: it moved {most * 1000:0.0} mm here");
+                ok &= most > 0.001f;
+            }
+        // turn: the nearest knob / valve on the lander, a second of the hand's torque
+        ITurnable turn = null; Component tc = null;
+        foreach (var mb in FindObjectsOfType<MonoBehaviour>())
+            if (mb is RotaryControl tu) { turn = tu; tc = mb; break; }
+        if (turn != null)
+        {
+            var moving = tc is RotaryControl rc && rc.Part != null ? rc.Part.transform : tc.transform;     // the part that turns
+            tc = moving;
+            var r0 = tc.transform.localRotation;
+            net.PokeTurn(turn, 1, 1f);
+            float most = 0;
+            for (float t = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t < 2f;) { most = Mathf.Max(most, Quaternion.Angle(r0, tc.transform.localRotation)); yield return null; }
+            Debug.Log($"[NetTest] props: {turn.TurnName} turned through the host: {most:0.0} deg here");
+            ok &= most > 1f;
+        }
+        var own = net.OwnAstronaut as AstronautController;
+        RockPickHammer h = null;
+        foreach (var x in FindObjectsOfType<RockPickHammer>()) if (h == null || (own != null && Vector3.Distance(x.transform.position, own.transform.position) < Vector3.Distance(h.transform.position, own.transform.position))) h = x;
+        if (h == null || own == null) { Debug.Log("[NetTest] props: no hammer in this world"); result[0] = ok; yield break; }
+        Vector3 start = h.transform.position;
+        var to = start - own.transform.position; to.y = 0;
+        own.Teleport(start - to.normalized * 0.8f + Vector3.up * 0.3f, Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg);
+        for (int i = 0; i < 10; i++) yield return null;
+        net.RequestPickup(h.GetComponent<ItemPickup>());
+        HammerItem item = null;
+        for (float t = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t < 3f && item == null;) { item = own.GetComponentInChildren<HammerItem>(); yield return null; }
+        if (item == null) { Debug.Log("[NetTest] props: the host didn't hand the hammer over"); result[0] = false; yield break; }
+        Debug.Log("[NetTest] props: got the hammer");
+        own.scripted = true; own.scriptMove = new Vector2(0, 1); own.scriptYawRate = 0;
+        for (float t = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t < 2.5f;) yield return null;
+        own.scriptMove = Vector2.zero;
+        yield return null;
+        item.Reload();            // put it down by the feet
+        Vector3 putAt = own.transform.position;
+        for (float t = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t < 2.5f;) yield return null;
+        float carried = Vector3.Distance(start, h.transform.position), fromFeet = Vector3.Distance(putAt, h.transform.position);
+        Debug.Log($"[NetTest] props: hammer carried {carried:F2} m, now {fromFeet:F2} m from where it was put down (as the host has it)");
+        ok &= carried > 1.5f && fromFeet < 1.5f;
+        own.scripted = false;
+        result[0] = ok;
+    }
+
+    /// <summary>Phase 3, client: arrows forward for 3 s; the rover must move (host lets players drive) or not.</summary>
+    IEnumerator DriveTest(NetSession net, bool[] result)
+    {
+        var body = RoverSwap.Body(net.RoverPuppet.Root);
+        Vector3 a = body.position;
+        for (float t = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t < 3f;) { net.ClientDrive(1, 0, false); yield return null; }
+        net.ClientDrive(0, 0, false);
+        for (float t = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t < 1f;) { net.ClientDrive(0, 0, false); yield return null; }
+        float moved = Vector3.Distance(a, RoverSwap.Body(net.RoverPuppet.Root).position);
+        bool want = expectDrive != "no";
+        Debug.Log($"[NetTest] drive: our arrows moved the rover {moved:F2} m (the host {(net.HostLetsDrive ? "lets" : "doesn't let")} players drive; expected {(want ? "to move" : "not to")})");
+        result[0] = want ? moved > 0.5f : moved < 0.1f;
+    }
     float firstRayHits;
 
-    /// <summary>Share of a 7 x 7 grid of rays straight down over the chassis link's drawn bounds that hit one of the rover's colliders.</summary>
+    /// <summary>Share of a 7 x 7 grid of rays through the chassis link as drawn, along its own down axis (so a rover lying
+    /// tilted after a breakage is measured the same), that hit one of the rover's colliders.</summary>
     static float ChassisRayHits(Transform root, Transform body)
     {
         Bounds b = default; bool any = false;
@@ -322,15 +481,22 @@ public class NetTestRunner : MonoBehaviour
             var owner = r.transform;
             while (owner != null && !owner.TryGetComponent(out ArticulationBody _)) owner = owner.parent;
             if (owner != body) continue;
-            if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+            var lb = r.localBounds;
+            for (int i = 0; i < 8; i++)
+            {
+                var c = lb.center + Vector3.Scale(lb.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                var p = body.InverseTransformPoint(r.transform.TransformPoint(c));
+                if (!any) { b = new Bounds(p, Vector3.zero); any = true; } else b.Encapsulate(p);
+            }
         }
         if (!any) return 0;
         int hits = 0;
         for (int i = 0; i < 7; i++)
             for (int j = 0; j < 7; j++)
             {
-                var o = new Vector3(Mathf.Lerp(b.min.x, b.max.x, (i + 0.5f) / 7), b.max.y + 1f, Mathf.Lerp(b.min.z, b.max.z, (j + 0.5f) / 7));
-                if (Physics.Raycast(o, Vector3.down, out var h, b.size.y + 1.05f, ~0, QueryTriggerInteraction.Ignore) && h.collider.transform.IsChildOf(root)) hits++;
+                var local = new Vector3(Mathf.Lerp(b.min.x, b.max.x, (i + 0.5f) / 7), b.max.y + 1f, Mathf.Lerp(b.min.z, b.max.z, (j + 0.5f) / 7));
+                var o = body.TransformPoint(local);
+                if (Physics.Raycast(o, -body.up, out var h, b.size.y + 1.05f, ~0, QueryTriggerInteraction.Ignore) && h.collider.transform.IsChildOf(root)) hits++;
             }
         return hits / 49f;
     }

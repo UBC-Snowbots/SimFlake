@@ -81,6 +81,7 @@ public class SoilWorld : MonoBehaviour
         var args = Environment.GetCommandLineArgs();
         int i = Array.IndexOf(args, "--soil-quality");
         if (i >= 0 && i + 1 < args.Length && Enum.TryParse(args[i + 1], true, out SoilQuality q)) quality = q;
+        if (PendingQuality.HasValue) { quality = PendingQuality.Value; PendingQuality = null; }
         if (Array.IndexOf(args, "--no-ruts") >= 0) ruts = false;
         if (Array.IndexOf(args, "--soil-serial") >= 0) parallel = false;
         i = Array.IndexOf(args, "--soil-stability");
@@ -92,9 +93,12 @@ public class SoilWorld : MonoBehaviour
 
     void OnDestroy() { if (Instance == this) Instance = null; }
 
+    /// <summary>The quality the next world's soil starts with (a multiplayer client takes the host's: the soil grids must match).</summary>
+    public static SoilQuality? PendingQuality;
+
     void Update()
     {
-        if (Input.GetKeyDown(cycleKey)) SetQuality((SoilQuality)(((int)quality + 1) % 5));
+        if (Input.GetKeyDown(cycleKey) && !SimFlake.Net.NetSession.IsClient) SetQuality((SoilQuality)(((int)quality + 1) % 5));
         if (Field != null) Field.frame = Time.frameCount;
     }
 

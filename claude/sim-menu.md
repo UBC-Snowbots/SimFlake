@@ -35,7 +35,7 @@ AUDIO (`Tools/SimMenuAudio.cs`) has master volume, mute and a volume per part of
   sub-heading, [Tooltip] shown on hover, [Range] = slider), so new spec fields appear without menu changes; fields only used at
   setup (wheel radius, collider shape, motor inertia) are read-only. Tyre changes rebuild the tyre model (`DriveWheel.ReconfigureSoil`).
   `--sim-menu-shots` saves each page and checks that doubling the motor supply voltage doubles top speed and RESET ALL undoes it.
-- **Arrow keys drive the rover** (not on a multiplayer client; on by default; toggle, speed 0.5 m/s and turn rate 0.8 rad/s in CONTROLS > KEYBOARD DRIVE, Shift = x2).
+- **Arrow keys drive the rover** (on a multiplayer client they go to the host, which drives only with NETWORK > PLAYERS MAY DRIVE; on by default; toggle, speed 0.5 m/s and turn rate 0.8 rad/s in CONTROLS > KEYBOARD DRIVE, Shift = x2).
   For quick tests without ROS. `SimMenu.KeyboardDrive` calls `MotorController.CmdVelCallback` only while a key is held (+ one stop
   on release), so ROS `/cmd_vel` still works. It drives the followed / selected rover. `CameraOrbit` (SampleScene) ignores the arrows while it is on.
   `--sim-menu-shots` drives 3 s forward + 2 s left through the same path and logs the distance and turn.

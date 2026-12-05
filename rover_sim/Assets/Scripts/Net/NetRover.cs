@@ -27,6 +27,11 @@ namespace SimFlake.Net
             return p != null ? (int)p.configuration : 0;
         }
 
+        /// <summary>A name as one path part: '%', '/' and '#' escaped (object names may hold them: "... /sim/hammer/*").</summary>
+        public static string Part(string name) =>
+            name.IndexOfAny(Special) < 0 ? name : name.Replace("%", "%25").Replace("/", "%2F").Replace("#", "%23");
+        static readonly char[] Special = { '%', '/', '#' };
+
         /// <summary>Path of <paramref name="t"/> below <paramref name="root"/> by names; a repeated sibling name gets "#k"
         /// (its rank among siblings of that name), so the same hierarchy gives the same paths on every machine.</summary>
         public static string PathOf(Transform t, Transform root)
@@ -38,7 +43,7 @@ namespace SimFlake.Net
                 if (c.parent != null)
                     for (int i = 0; i < c.GetSiblingIndex(); i++)
                         if (c.parent.GetChild(i).name == c.name) rank++;
-                parts.Add(rank > 0 ? c.name + "#" + rank : c.name);
+                parts.Add(rank > 0 ? Part(c.name) + "#" + rank : Part(c.name));
             }
             parts.Reverse();
             return string.Join("/", parts);
@@ -57,7 +62,7 @@ namespace SimFlake.Net
                 for (int i = 0, seen = 0; i < t.childCount; i++)
                 {
                     var c = t.GetChild(i);
-                    if (c.name != name) continue;
+                    if (Part(c.name) != name) continue;
                     if (seen++ == rank) { next = c; break; }
                 }
                 if (next == null) return null;
@@ -90,12 +95,73 @@ namespace SimFlake.Net
             // the catalog knows a rover by its wheels: once they have broken off it can't tell, so keep what this rover was
             int kind = root != null && root == Root && Kind >= 0 ? Kind : NetRover.KindOf(root), config = NetRover.ConfigOf(root);
             if (sig == signature && root == Root && kind == Kind && config == Config) return false;
+            // links of this rover that left it but still exist came off (ChassisBreakage, ArmBreakage): debris
+            if (root != null && root == Root)
+            {
+                var now = new HashSet<Transform>();
+                foreach (var b in bodies) now.Add(b.transform);
+                for (int i = 0; i < links.Length; i++)
+                {
+                    var t = links[i];
+                    if (t == null || now.Contains(t) || t.IsChildOf(root.transform) || debrisOf.ContainsKey(t)) continue;
+                    var d = (nextDebris++ & 0xFFFF, paths[i], t);
+                    debrisOf[t] = d.Item1; Debris.Add(d); DebrisAdded.Add(d);
+                }
+            }
             signature = sig; Root = root; Kind = kind; Config = config;
             links = new Transform[bodies.Length];
             paths = new string[bodies.Length];
             for (int i = 0; i < bodies.Length; i++) { links[i] = bodies[i].transform; paths[i] = NetRover.PathOf(links[i], root.transform); }
             LayoutId = (LayoutId + 1) & 0xFFFF;
             return true;
+        }
+
+        // ------------------------------------------------------------ debris
+
+        /// <summary>Parts that came off and still exist: id, their path in the rover they came from, the part.</summary>
+        public readonly List<(int id, string path, Transform t)> Debris = new List<(int, string, Transform)>();
+        /// <summary>Found by the last <see cref="Refresh"/> / <see cref="RefreshDebris"/> (the caller sends and clears them).</summary>
+        public readonly List<(int id, string path, Transform t)> DebrisAdded = new List<(int, string, Transform)>();
+        public readonly List<int> DebrisGone = new List<int>();
+        readonly Dictionary<Transform, int> debrisOf = new Dictionary<Transform, int>();
+        int nextDebris = 1;
+
+        /// <summary>Debris that is gone (destroyed, or back on the rover: FIX) into <see cref="DebrisGone"/>.</summary>
+        public void RefreshDebris()
+        {
+            for (int i = Debris.Count - 1; i >= 0; i--)
+            {
+                var (id, _, t) = Debris[i];
+                if (t != null && (Root == null || !t.IsChildOf(Root.transform))) continue;
+                DebrisGone.Add(id); Debris.RemoveAt(i);
+                if (t != null) debrisOf.Remove(t);
+                else { var dead = new List<Transform>(); foreach (var kv in debrisOf) if (kv.Key == null) dead.Add(kv.Key); foreach (var k in dead) debrisOf.Remove(k); }
+            }
+        }
+
+        public void ClearDebris() { Debris.Clear(); DebrisAdded.Clear(); DebrisGone.Clear(); debrisOf.Clear(); }
+
+        public static void WriteDebris(NetWriter w, int worldSeq, int id, string path)
+        {
+            w.Reset();
+            w.U8(NetProtocol.Debris); w.U16(worldSeq); w.U16(id); w.Str(path);
+        }
+
+        /// <summary>Poses of the debris (world), as many as fit one packet from <paramref name="start"/>; returns the next start.</summary>
+        public int WriteDebrisSnap(NetWriter w, int worldSeq, double t, int start)
+        {
+            w.Reset();
+            w.U8(NetProtocol.DebrisSnap); w.U16(worldSeq); w.F64(t);
+            int n = Mathf.Min(Debris.Count - start, 48);
+            w.U8((byte)n);
+            for (int i = start; i < start + n; i++)
+            {
+                var (id, _, tr) = Debris[i];
+                w.U16(id);
+                if (tr != null) { tr.GetPositionAndRotation(out var p, out var r); w.Vec3(p); w.Rot(r); }
+                else { w.Vec3(Vector3.zero); w.Rot(Quaternion.identity); }
+            }
+            return start + n;
         }
 
         public void WriteLayout(NetWriter w, int worldSeq)
@@ -142,6 +208,66 @@ namespace SimFlake.Net
         Quaternion[] rot = new Quaternion[0];
 
         public int LinkCount => paths.Length;
+
+        // ------------------------------------------------------------ debris (parts that came off on the host)
+
+        sealed class Piece { public string Path; public Transform T, Parent; public Vector3 LocalP; public Quaternion LocalR; public readonly NetPoseTrack Track = new NetPoseTrack(); }
+        readonly Dictionary<int, Piece> debris = new Dictionary<int, Piece>();
+        public int DebrisCount => debris.Count;
+
+        /// <summary>The host's part at <paramref name="path"/> came off: ours leaves the rover too and follows the host's poses.</summary>
+        public void AddDebris(int id, string path)
+        {
+            if (Root == null || debris.ContainsKey(id)) return;
+            var t = NetRover.Find(Root.transform, path);
+            // a part of a part that came off earlier (the arm's links under its base): look in that piece
+            Piece best = null;
+            if (t == null)
+                foreach (var d0 in debris.Values)
+                    if (d0.T != null && path.StartsWith(d0.Path + "/") && (best == null || d0.Path.Length > best.Path.Length)) best = d0;
+            if (best != null) t = NetRover.Find(best.T, path.Substring(best.Path.Length + 1));
+            if (t == null) { Debug.Log($"[Net] debris {path}: not on our rover"); return; }
+            var d = new Piece { Path = path, T = t, Parent = t.parent, LocalP = t.localPosition, LocalR = t.localRotation };
+            t.SetParent(null, true);
+            Unhide(t);
+            debris[id] = d;
+            Debug.Log($"[Net] {t.name} came off the host's rover: ours follows it");
+        }
+
+        /// <summary>The host's debris is gone (FIX CHASSIS put it back, or it was cleared): ours goes back where it came from.</summary>
+        public void RemoveDebris(int id)
+        {
+            if (!debris.TryGetValue(id, out var d)) return;
+            debris.Remove(id);
+            if (d.T == null) return;
+            if (d.Parent != null) { d.T.SetParent(d.Parent, false); d.T.localPosition = d.LocalP; d.T.localRotation = d.LocalR; }
+            else Object.Destroy(d.T.gameObject);
+        }
+
+        public void ReadDebrisSnap(NetReader r, double t)
+        {
+            int n = r.U8();
+            for (int i = 0; i < n; i++)
+            {
+                int id = r.U16(); var p = r.Vec3(); var q = r.Rot();
+                if (debris.TryGetValue(id, out var d)) d.Track.Add(t, p, q);
+            }
+        }
+
+        public void ApplyDebris(double rt)
+        {
+            foreach (var d in debris.Values)
+                if (d.T != null && d.Track.Sample(rt, out var p, out var q)) d.T.SetPositionAndRotation(p, q);
+        }
+
+        public void ClearDebris() => debris.Clear();
+
+        /// <summary>Show a part <see cref="HideUnsynced"/> hid (it came off: it is debris now, posed by itself).</summary>
+        void Unhide(Transform t)
+        {
+            for (int i = hidden.Count - 1; i >= 0; i--)
+                if (hidden[i] == null || hidden[i].transform.IsChildOf(t)) { if (hidden[i] != null) hidden[i].enabled = true; hidden.RemoveAt(i); }
+        }
 
         /// <summary>The host's new layout. Then either swap the local rover (<see cref="NeedsSwap"/>) or <see cref="Resolve"/>.</summary>
         public void SetLayout(NetReader r)

@@ -544,7 +544,10 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
     void Scan(bool all)
     {
         focus.Clear();
-        foreach (var r in rovers) if (r != null && r.isActiveAndEnabled) focus.Add(new Focus { p = RoverPosition(r), scale = 1f });
+        // a multiplayer client's rover is frozen (its scripts off) but shown where the host's is: its stones are needed there
+        foreach (var r in rovers)
+            if (r != null && (r.isActiveAndEnabled || (SimFlake.Net.NetSession.IsClient && r.gameObject.activeInHierarchy)))
+                focus.Add(new Focus { p = RoverPosition(r), scale = 1f });
         float camScale = CameraRadiusScale;
         if (aroundMainCamera && camScale > 0 && Camera.main != null) focus.Add(new Focus { p = Camera.main.transform.position, scale = camScale });
         // drop patches nobody is near (a little further out than where they appear, so they don't flicker)
@@ -558,6 +561,54 @@ public class StoneField : MonoBehaviour, SoilField.IRockSource
             budget = Fill(f.p, f.scale, true, budget);
         }
         StampPending();
+    }
+
+    // ---------------------------------------------------------------- multiplayer (claude/multiplayer.md)
+    // A stone is known everywhere by its patch key and its index in the patch (patches are built the same way on every
+    // machine with the same soil quality).
+
+    /// <summary>Loose stones that are free Rigidbodies now (moving or about to settle): patch key, index, transform.</summary>
+    public void NetMoving(List<(long cell, int index, Transform t)> into)
+    {
+        into.Clear();
+        foreach (var kv in cells)
+        {
+            var c = kv.Value;
+            for (int i = 0; i < c.stones.Count; i++)
+            {
+                var st = c.stones[i];
+                if (st.rb != null && !st.rb.isKinematic && st.go.activeSelf) into.Add((kv.Key, i, st.go.transform));
+            }
+        }
+    }
+
+    /// <summary>The live stone with this identity, or null (its patch isn't built here).</summary>
+    public Transform NetStone(long cell, int index) =>
+        cells.TryGetValue(cell, out var c) && index >= 0 && index < c.stones.Count ? c.stones[index].go.transform : null;
+
+    /// <summary>Put a stone where the host has it: now if its patch is built here, else when it is.</summary>
+    public void NetPlace(long cell, int index, Vector3 p, Quaternion r)
+    {
+        var t = NetStone(cell, index);
+        if (t != null) { t.SetPositionAndRotation(p, r); return; }
+        if (!moved.TryGetValue(cell, out var m)) moved[cell] = m = new Dictionary<int, Moved>();
+        m[index] = new Moved { p = p, r = r };
+    }
+
+    /// <summary>Every stone away from where it was made (built patches and remembered ones): for a player who joins.</summary>
+    public void NetMovedStones(List<(long cell, int index, Vector3 p, Quaternion r)> into)
+    {
+        into.Clear();
+        foreach (var kv in cells)
+            for (int i = 0; i < kv.Value.stones.Count; i++)
+            {
+                var st = kv.Value.stones[i];
+                var t = st.go.transform;
+                if ((t.position - st.home).sqrMagnitude > 1e-6f) into.Add((kv.Key, i, t.position, t.rotation));
+            }
+        foreach (var kv in moved)
+            if (!cells.ContainsKey(kv.Key))
+                foreach (var m in kv.Value) into.Add((kv.Key, m.Key, m.Value.p, m.Value.r));
     }
 
     // each rover's moving root body, cached (looked up again if it was destroyed)

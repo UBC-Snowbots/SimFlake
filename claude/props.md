@@ -8,6 +8,10 @@ The tubular locks and key, and the placeholder mock lander with its valve, butto
 2026-11-30). Where the rules say nothing, build a clearly marked placeholder and list the questions (end of this note) for the team
 to ask on Discord.
 
+Multiplayer (`claude/multiplayer.md`): props are the host's. A client's LMB / Shift+LMB / wheel go to the host, which presses
+with its own `PropPoke.Finger`; the parts' Rigidbodies come back by scene path, the keyboard's clicks as the host's sound. A
+client borrows the hammer with E (the host hands it over if it is free). Props must keep stable scene paths (builders).
+
 ## Files
 
 | File | What |

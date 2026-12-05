@@ -22,13 +22,57 @@ public class PropPoke : MonoBehaviour
     public const float MinPress = 0.09f;
     public const float Reach = 1.2f;
 
-    IPressable target;
-    float pressedAt;
-    bool held, pull;
+    /// <summary>One hand on props: a press (held or a tap) and a turn. The mouse here has one; a multiplayer host runs one more
+    /// per joined player, driven by their requests (props are the host's world). Step it every physics step.</summary>
+    public sealed class Finger
+    {
+        public IPressable target;
+        public float pressedAt;
+        public bool held, pull;
+        public ITurnable turnTarget;
+        public float turnUntil, turnSign;
+
+        public void Press(IPressable p, bool pulling)
+        {
+            if (p == null || (held && target != null)) return;
+            target = p; pressedAt = Time.time; held = true; pull = pulling;
+        }
+        public void Release() { held = false; }
+        public void TurnFor(ITurnable tu, float sign, float seconds)
+        {
+            if (tu == null) return;
+            if (turnTarget != null && turnTarget != tu && (turnTarget as Object) != null) turnTarget.ReleaseTurn();
+            turnTarget = tu; turnSign = Mathf.Sign(sign);
+            turnUntil = Mathf.Max(turnUntil, Time.time) + seconds;
+        }
+        /// <summary>Let go of everything now (the player left).</summary>
+        public void Drop()
+        {
+            if (target != null && (target as Object) != null) target.ReleasePress();
+            if (turnTarget != null && (turnTarget as Object) != null) turnTarget.ReleaseTurn();
+            target = null; turnTarget = null; held = false;
+        }
+        public void Step()
+        {
+            if (turnTarget != null)
+            {
+                if ((turnTarget as Object) == null) turnTarget = null;
+                else if (Time.time < turnUntil) turnTarget.Turn(turnSign * turnTarget.HandTorque);
+                else { turnTarget.ReleaseTurn(); turnTarget = null; }
+            }
+            if (target == null) return;
+            if ((target as Object) == null) { target = null; return; }
+            float t = Time.time - pressedAt;
+            // something that also turns (the lock key) gets a firmer hand: 3 N holds the key home against its pins while it turns
+            if (held || t < MinPress) target.Press((pull ? -1 : 1) * FingerForce(t, target is ITurnable ? 3f : PeakForce), FingerMass);
+            else { target.ReleasePress(); target = null; }
+        }
+    }
+
+    readonly Finger finger = new Finger();
     string hover;
-    ITurnable turnTarget;
-    float turnUntil, turnSign;
-    const float TurnPerNotch = 0.25f;
+    bool netHeld;
+    public const float TurnPerNotch = 0.25f;
     /// <summary>The mouse wheel is turning a prop this frame (hovering an <see cref="ITurnable"/>): cameras and the hotbar leave it alone.</summary>
     public static bool WheelCaptured { get; private set; }
 
@@ -69,43 +113,30 @@ public class PropPoke : MonoBehaviour
 
     void Update()
     {
-        if (SimFlake.Net.NetSession.IsClient) { hover = null; held = false; WheelCaptured = false; return; }   // props are the host's (multiplayer phase 3)
         var c = Aim();
         var p = c != null ? c.GetComponentInParent<IPressable>() : null;
         var tu = c != null ? c.GetComponentInParent<ITurnable>() : null;
         hover = p != null ? (p is ITurnable ? "LMB: press, Shift+LMB: pull, wheel: turn " : "LMB: press ") + p.PressName
               : tu != null ? "wheel: turn " + tu.TurnName : null;
-        if (Input.GetMouseButtonDown(0) && p != null && !held)
-        {
-            target = p; pressedAt = Time.time; held = true;
-            pull = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-        }
-        if (held && !Input.GetMouseButton(0)) held = false;
-        WheelCaptured = tu != null;
+        bool pulling = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
         float wheel = Input.mouseScrollDelta.y;
-        if (tu != null && Mathf.Abs(wheel) > 0.01f)
+        float turnFor = TurnPerNotch * Mathf.Min(Mathf.Abs(wheel), 4);
+        WheelCaptured = tu != null;
+        var net = SimFlake.Net.NetSession.Instance;
+        if (SimFlake.Net.NetSession.IsClient && net != null)
         {
-            if (turnTarget != null && turnTarget != tu && (turnTarget as Object) != null) turnTarget.ReleaseTurn();
-            turnTarget = tu; turnSign = Mathf.Sign(wheel);
-            turnUntil = Mathf.Max(turnUntil, Time.time) + TurnPerNotch * Mathf.Min(Mathf.Abs(wheel), 4);
+            // the props are the host's: it presses and turns them with its own finger for us, and their parts come back moving
+            if (Input.GetMouseButtonDown(0) && p != null && !netHeld) { net.Poke(p, pulling); netHeld = true; }
+            if (netHeld && !Input.GetMouseButton(0)) { net.PokeRelease(); netHeld = false; }
+            if (tu != null && Mathf.Abs(wheel) > 0.01f) net.PokeTurn(tu, Mathf.Sign(wheel), turnFor);
+            return;
         }
+        if (Input.GetMouseButtonDown(0) && p != null && !finger.held) finger.Press(p, pulling);
+        if (finger.held && !Input.GetMouseButton(0)) finger.Release();
+        if (tu != null && Mathf.Abs(wheel) > 0.01f) finger.TurnFor(tu, wheel, turnFor);
     }
 
-    void FixedUpdate()
-    {
-        if (turnTarget != null)
-        {
-            if ((turnTarget as Object) == null) turnTarget = null;
-            else if (Time.time < turnUntil) turnTarget.Turn(turnSign * turnTarget.HandTorque);
-            else { turnTarget.ReleaseTurn(); turnTarget = null; }
-        }
-        if (target == null) return;
-        if ((target as Object) == null) { target = null; return; }
-        float t = Time.time - pressedAt;
-        // something that also turns (the lock key) gets a firmer hand: 3 N holds the key home against its pins while it turns
-        if (held || t < MinPress) target.Press((pull ? -1 : 1) * FingerForce(t, target is ITurnable ? 3f : PeakForce), FingerMass);
-        else { target.ReleasePress(); target = null; }
-    }
+    void FixedUpdate() => finger.Step();
 
     void OnGUI()
     {

@@ -1,6 +1,7 @@
-# Multiplayer (LAN / ZeroTier): design, phases 1-2, tests, plan
+# Multiplayer (LAN / ZeroTier): design, phases 1-3, tests, plan
 
-Written 2026-12-04 (phase 1, spectators), phase 2 (everyone plays an astronaut) 2026-12-05. Code `rover_sim/Assets/Scripts/Net/`, UI `Scripts/Tools/SimMenuNet.cs`, test `Scripts/Tools/NetTestRunner.cs` +
+Written 2026-12-04 (phase 1, spectators), phase 2 (everyone plays an astronaut) and phase 3 (the world: soil, props, stones,
+debris, sound, driving) 2026-12-05. Code `rover_sim/Assets/Scripts/Net/`, UI `Scripts/Tools/SimMenuNet.cs`, test `Scripts/Tools/NetTestRunner.cs` +
 `tools/net_compare.py`, library `Assets/ThirdParty/LiteNetLib` (2.1.5, MIT, see its README).
 
 ## Decisions (2026-12-04, with the team lead)
@@ -50,10 +51,16 @@ hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera o
   following the rover (V, C as usual) and back. Everyone sees everyone's astronaut, sign, command device and poses; names float
   over other players' astronauts. The host's rover cameras and lidar see your astronaut; its suit camera is published by the
   host as `/astronaut2/camera/...` (`/astronaut3`, ... for more players; the host's own astronaut keeps `/astronaut`).
-- Not yet on a client (phase 3): driving, pressing / turning props (LMB on keys, the valve, ...), picking things up (E),
-  pushing loose stones; your footprints are only in your own copy of the soil. The host-only Esc tabs (SOIL, ROVER AND WORLD,
-  ROS) are off on a client; CAMERA, AUDIO, CHARACTER are local. Esc > NETWORK shows players, ping, bandwidth; LEAVE goes back
-  to the title.
+- **The world is shared** (phase 3): ruts, footprints (everyone's, in everyone's soil, and heard), props (LMB / Shift+LMB / the
+  wheel press, pull and turn them as in single player: the host does it with its own finger), loose stones the rover kicks,
+  parts that break off, the rover's, arm's, keyboard's and hammer's sounds. **E picks up the hammer** (the host hands it over
+  if nobody has it; carry, swing, R puts it down, RMB throws).
+- **Driving:** only the host drives by default; a player who joins controls their astronaut only. The host allows players'
+  arrow keys on the rover with Esc > NETWORK > PLAYERS MAY DRIVE (or `--net-allow-drive`); a client that tries without gets a
+  message. The rover's ROS side (RoverFlake2) stays on the host either way.
+- On a client the host-only Esc tabs (SOIL, ROVER AND WORLD, ROS) are off; CAMERA, AUDIO, CHARACTER are local; F9 (soil
+  quality) is the host's: a client takes the host's soil quality (the soil grids must match). Esc > NETWORK shows players,
+  ping, bandwidth and what is shared; LEAVE goes back to the title.
 - Everyone needs the same SimFlake version: a different network protocol is refused; a different build of the same commit is
   allowed (logged). A world the client's build doesn't have ends the session with a message.
 
@@ -105,6 +112,41 @@ hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera o
   client frame, after posing) moves. They go back on before a rover / payload swap (those work on the articulation).
 - Client-side guards (`NetSession.IsClient`): `PropPoke`, `ActorHotbar` E pickup and `AstronautController` stone pushing are off
   (the host's world); `RosTopicWatch.HasSubscribers` is false when ROS is offline (the client's suit camera doesn't render).
+- **Phase 3, the world** (`NetSessionWorld.cs`, `NetWorld.cs`, `NetSoil.cs`, `NetSound.cs`, `NetPaths.cs`). World things are named
+  by their scene path (`NetPaths`, names escaped: the staged hammer's name holds "/"), the same on every machine (builders).
+  - Soil (`NetSoil`): `SoilField.TileChanged` marks tiles; every 0.25 s up to 32 go out reliable as the difference from what was
+    last sent (int16 0.1 mm deformation + byte disturbance, deflated: mostly zeros). A joiner gets every tile as last sent, then
+    the differences. The client keeps the host's copy of each tile and writes it into its grid (`SoilField.NetSetTile`), so its
+    own prints (made at once, locally) are replaced by the host's copy of them. Cell size must match: `Welcome` carries the soil
+    quality (`SoilWorld.PendingQuality`), `Settings` any change. ~6 KB/s per client with the rover driving and an astronaut walking.
+  - Prints: `Footprints.Stamped` (a print this machine's astronaut made) goes to the host (`OwnPrint`) or from the host to all
+    (`Print`); the receiver presses it into its soil and hears it (`Footprints.RemotePlant` on the puppet, which keeps its
+    Footprints component; SimAudio gives it a footstep sound).
+  - Bodies (`NetBodiesHost/Client`): every Rigidbody in the scene that isn't the rover, an astronaut, a puppet or a stone (keys,
+    lander controls, the lock key, hammers: ~100 on the URC site), id = hash of the path. Sent while moving and for 0.5 s after,
+    30 Hz, 24 B each; a joiner gets every one not where the world made it. Interpolated on the client (`NetPoseTrack`).
+  - Props: `PropPoke.Finger` is the hand (press / hold / pull / turn); on a client PropPoke sends `Poke` (press, let go, turn
+    with sign and seconds) for the IPressable / ITurnable under the pointer, the host runs one Finger per player in
+    FixedUpdate. Its parts come back as bodies; the client's keyboard clicks are the host's (sound), what was typed is the host's.
+  - Hammer: E on a client sends `PickupRequest`; the host grants it if the hammer is free (held kinematic, its pickup off),
+    the client then picks up its own copy (`ItemPickup.PickUp`) and carries it; its pose rides in the item slot of the client's
+    astronaut snapshots and the host poses its hammer from that (hidden while another slot is selected), so the host's ROS
+    ground truth (`/sim/hammer/*`) and cameras follow. Putting down / throwing sends `HammerRelease` (pose, velocity, spin):
+    the host simulates it from there. A client that leaves drops it where it is. Things dropped at run time (the shotgun) can't
+    be picked up by a client.
+  - Stones (`NetStonesHost/Client`): `StoneField` knows a stone by patch key + index (patches are built the same everywhere with
+    the same soil quality); free loose stones are sent like bodies; a client places a stone whose patch it hasn't built when it
+    does (`StoneField.NetPlace`). A client's frozen rover counts as a stone focus (it used not to: no stones round it).
+  - Debris: `NetRoverHost.Refresh` sees links that left the rover but still exist (ChassisBreakage, ArmBreakage) and sends
+    `Debris` (their path in the rover); the client takes its copy off its rover (or out of an earlier piece: the arm's links)
+    and poses it from `DebrisSnap`. `DebrisGone` (FIX, or destroyed) puts it back.
+  - Sound (`NetSound`): every sound source except footsteps and astronauts' is a ProcSynth whose voices the physics sets, so
+    the client builds a `NetSoundEmitter` with the same voices (`SoundSpawn`: parent path, position, each voice's fixed settings)
+    and gets their targets at 15 Hz while they change (`SoundSnap`, halves) plus the ring hits since the last one
+    (`ProcSynth.RecordHits` on the host), applied at the render time. A client's own SimAudio ignores wheel / arm / keyboard /
+    hammer events (they would double). ~17 sources with chassis_2026 + arm.
+  - Driving: a client's arrows go to the host as `DriveInput` (20 Hz while held, then stops); the host applies the newest
+    player's input through `MotorController.CmdVelCallback` with its own keyboard speed settings, only with `PlayersMayDrive`.
 - Name tags: `SimMenuNet.DrawNameTags` (screen overlay, so sensor cameras never see them). The host's own astronauts are tagged
   with their actor name ("Astronaut"), clients' with the player name.
 - `NetInterp`: `NetClock` estimates the host clock from the least-delayed snapshot and shows the world `Delay` behind it
@@ -127,6 +169,13 @@ $P -batchmode -nographics --net-join 127.0.0.1:9400 --net-test out/ --net-test-s
 python3 tools/net_compare.py host.csv out/client.csv      # error of what the client showed vs what the host simulated
 $P -batchmode -nographics --net-discover -logFile d.log    # LAN discovery: lists hosts that answered, exit 0 if any
 ```
+Phase 3 flags: host `--net-test-break <s>` (a wheel comes off s after the first client joins), `--net-test-kick <s>` (three
+loose stones by the rover thrown up; their final poses logged), `--net-allow-drive`, a world-state line every 5 s with
+`--net-test-log`; client `--net-test-props` (presses G and O on the keyboard, turns the lander's valve, borrows the hammer,
+carries it 2.5 s and puts it down: each checked here), `--net-test-client-drive --net-test-expect-drive yes|no`; both
+`--net-test-mute` (sound runs, volume 0: sound needs a window). The client logs what it got (tiles, bodies, sounds,
+debris, prints, the stones it heard of and where they are).
+
 Phase 2 flags: client `--net-test-walk` (its astronaut walks a circle holding the sign raised, tag 7; writes `own.csv`),
 `--net-test-chase` (runs at the rover), `--net-test-astronauts N` (must see N other astronauts at once); host
 `--net-test-host-shots dir` (with graphics: the rover camera, a client's astronaut and that astronaut's suit camera, 8 s after it
@@ -167,6 +216,19 @@ Results 2026-12-05 (phase 2, dev laptop, host + clients on one machine; gerald c
 - Rover swap to the mini rover and world change to ChassisPlayground with alice walking: PASS; on the world change alice's client
   spawned a new astronaut and the host took it in again.
 
+Results 2026-12-05 (phase 3, dev laptop, all on one machine):
+- Host driving 1 m/s on the URC site, wheel broken off at 8 s (the arm then broke into 11 pieces as the rover fell), alice
+  walking, bob with `--net-test-props`: PASS both. Keys G and O moved 3.7 mm on bob's screen and the host's keyboard typed "go";
+  the valve turned 90 deg; bob borrowed the hammer, carried it 3.1 m, and the host's copy ended 0.46 m from where he put it down.
+  All 12 debris pieces followed on both clients. 893 soil tiles in 30 s, 243 kB (whole tiles first: ~125 KB/s; as differences:
+  ~6 KB/s). Prints: the host took 47 from clients; each client pressed the other's (20-45).
+- Stones: three kicked stones ended at the same poses (to the mm) on the host, a client and a client that joined 15 s later
+  (first run: "patch not built here": the client's frozen rover wasn't a stone focus; fixed). The late joiner got 53 tiles, 3
+  moved stones and 12 debris in its world state.
+- Driving: with PLAYERS MAY DRIVE, 3 s of a client's up arrow moved the rover 1.52 m; without, 0.00 m.
+- Sound (both windowed, muted): the client built 17 copies of the host's sources, all audible while the rover drove.
+- Single player unchanged: `--hammer-test`, `--lander-test` PASS, SelfTest, CheckMissingRefs 0.
+
 ## Plan
 
 1. **Phase 1, spectators: done.** Not yet: a dedicated-host mode, a NETWORK test of the title/Esc UI with pictures,
@@ -174,10 +236,10 @@ Results 2026-12-05 (phase 2, dev laptop, host + clients on one machine; gerald c
 2. **Phase 2, playable astronauts: done** (above). Left over: other players' footsteps aren't heard (puppets have no sound),
    their prints aren't in anyone else's soil (phase 3), the host's own astronaut is tagged with its actor name, not the host's
    player name, and run-time items (shotgun, hammer) don't show on puppets.
-3. **Phase 3, world state.** Soil: the host sends dirty 64x64 `SoilField` tiles (deformation + carried pressure, compressed,
-   a few Hz) and footprints as events; props by request (client sends press/turn/pick-up to the host, host replicates prop
-   state: lander joints, keyboard keys, hammer pose); loose stones that woke up; breakage debris (parts leaving the rover's
-   articulation); rover sound inputs (motor currents, slip, impacts as events) so clients hear the rover.
+3. **Phase 3, world state: done** (above). Left over: damage effects (smoke, sparks, fire) and the e-paper display / LEDs are
+   whatever the client's own copy shows (not synced); a client's soil quality is the host's (a weak client can't go lower);
+   run-time things (shotgun shells, dropped items) aren't shared; the host's rover drives through other players' astronauts;
+   the soil's carried pressure isn't sent (a client's own prints sink as on fresh ground until the host's tile comes).
 4. **Phase 4, lobby polish.** Player list on the title, kick, chat or ready flags if wanted, the host serving its build zip over
    HTTP so newcomers download it from the host.
 5. Later if needed: our own UDP transport (another `INetTransport`), several rovers (needs ROS namespaces: one rover per scene
@@ -188,6 +250,9 @@ Results 2026-12-05 (phase 2, dev laptop, host + clients on one machine; gerald c
 - **Articulation links don't follow their transforms in PhysX** (`SimulationMode.Script`, transforms written): the colliders stay
   where the last simulation left them. A client switches the rover's articulation off (see How it works).
 - Kinematic bodies have unlimited mass: never give a remote player's puppet one that touches the rover.
+- Object names may contain "/" or "#" (the staged hammer: "... /sim/hammer/*"): paths escape them (`NetRover.Part`). Anything
+  shared by path needs the same hierarchy on every machine: build it with the builders, don't rename at run time.
+- Soil tiles, stone patches and tyre ground all depend on the soil quality: host and clients must use the same one.
 - CharacterController ignores moves under `minMoveDistance` (1 mm): at very high frame rates (headless) walking stalls.
 - IMGUI doesn't run in `-batchmode` (a picture that waits for OnGUI hangs): windowed only.
 - 2026-12-05: gerald's unattended upgrade moved the NVIDIA userspace to 580.196 while the loaded kernel module stayed 580.178:

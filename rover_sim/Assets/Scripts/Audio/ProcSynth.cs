@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using UnityEngine;
 
 /// <summary>
 /// A small procedural synthesiser with no audio assets. The physics side (<see cref="WheelSound"/> and the other *Sound
@@ -85,7 +86,14 @@ public sealed class ProcSynth
         }
 
         /// <summary>One impulse of peak <paramref name="amp"/> (Pa at 1 m), <paramref name="delay"/> seconds from now. Any thread.</summary>
-        public void Hit(float amp, float delay = 0) { if (amp > 0 && hits.Count < 512) hits.Enqueue(new Hit { amp = amp, delay = delay }); }
+        public void Hit(float amp, float delay = 0)
+        {
+            if (amp <= 0 || hits.Count >= 512) return;
+            hits.Enqueue(new Hit { amp = amp, delay = delay });
+            if (RecordHits && NetHits.Count < 64) NetHits.Enqueue(new Vector2(amp, delay));
+        }
+        /// <summary>Multiplayer host: the hits since the last snapshot (amp, delay), for the clients' copies of this sound.</summary>
+        public readonly ConcurrentQueue<Vector2> NetHits = new ConcurrentQueue<Vector2>();
         /// <summary>A hit radiating <paramref name="joules"/>.</summary>
         public void HitEnergy(float joules, float delay = 0) => Hit(AmpForEnergy(joules), delay);
     }
@@ -98,6 +106,8 @@ public sealed class ProcSynth
 
     /// <summary>Scales every frequency: the simulation's speed relative to real time (slow motion lowers the pitch).</summary>
     public static volatile float PitchScale = 1f;
+    /// <summary>Multiplayer host: rings keep their hits in <see cref="Ring.NetHits"/> too.</summary>
+    public static volatile bool RecordHits;
 
     public Tone AddTone(int part) { var t = new Tone { part = part }; lock (this) tones.Add(t); return t; }
     public Band AddBand(int part, float freq, float q) { var b = new Band { part = part, freq = freq, q = q, curF = freq, curQ = q }; lock (this) bands.Add(b); return b; }

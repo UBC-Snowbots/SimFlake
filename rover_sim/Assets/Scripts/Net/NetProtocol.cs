@@ -7,7 +7,7 @@ namespace SimFlake.Net
     /// </summary>
     public static class NetProtocol
     {
-        public const int Version = 2;
+        public const int Version = 3;
         public const int DefaultPort = 9400;
         public const string HelloMagic = "SIMFLAKE";
 
@@ -18,7 +18,7 @@ namespace SimFlake.Net
 
         // ---- reliable, host -> client
         /// <summary>world seq u16, scene name (empty: the host is on the title screen), rover kind i16, config u8,
-        /// time of day u8, weather u8, host name, your peer id u16 (owner of your astronauts in ActorSpawn)</summary>
+        /// time of day u8, weather u8, host name, your peer id u16 (owner of your astronauts in ActorSpawn), soil quality u8</summary>
         public const byte Welcome = 1;
         /// <summary>world seq u16, layout id u16, kind i16, config u8, link count u16, link paths (relative to the rover root)</summary>
         public const byte RoverLayout = 3;
@@ -31,6 +31,28 @@ namespace SimFlake.Net
         public const byte ActorDespawn = 6;
         /// <summary>count u8, then per player: name, role u8 (0 host, 1 client), round trip ms i16</summary>
         public const byte Players = 7;
+        /// <summary>players may drive u8, soil quality u8 (the host's settings that matter to clients)</summary>
+        public const byte Settings = 10;
+        /// <summary>world seq u16, cell size f32, tile x i32, tile z i32, length i32, deflated (64 x 64 deformation int16 0.1 mm,
+        /// then 64 x 64 disturbance u8)</summary>
+        public const byte SoilTile = 11;
+        /// <summary>world seq u16, debris id u16, path of the part in the rover it came off</summary>
+        public const byte Debris = 12;
+        /// <summary>world seq u16, debris id u16</summary>
+        public const byte DebrisGone = 13;
+        /// <summary>world seq u16, actor id u16, sole centre vec3, toe direction x f32, z f32, pressure f32 (Pa), load f32 (N),
+        /// heel speed f32: a footprint (pressed into the soil, and heard)</summary>
+        public const byte Print = 14;
+        /// <summary>world seq u16, scene path, granted u8: the answer to PickupRequest</summary>
+        public const byte PickupAnswer = 16;
+        /// <summary>world seq u16, sound id u16, on the rover u8 (0 = path in the rover, 1 = scene path), parent path, local
+        /// position vec3, then the voices: tones (count u8; part u8, jitter f32, flutter f32), bands (count; part, freq, q),
+        /// rings (count; part, pulse jitter f32, modes u8, freq / decay / gain f32 each)</summary>
+        public const byte SoundSpawn = 17;
+        /// <summary>world seq u16, sound id u16</summary>
+        public const byte SoundDespawn = 18;
+        /// <summary>world seq u16, body id u32, active u8 (a carried hammer put away)</summary>
+        public const byte BodyActive = 19;
 
         // ---- reliable, client -> host
         /// <summary>world seq u16: the client has loaded that world and wants its state</summary>
@@ -39,6 +61,15 @@ namespace SimFlake.Net
         public const byte OwnSpawn = 8;
         /// <summary>world seq u16, the client's own actor id u16: it is gone</summary>
         public const byte OwnDespawn = 9;
+        /// <summary>as Print, with the client's own actor id: a print its astronaut made</summary>
+        public const byte OwnPrint = 15;
+        /// <summary>world seq u16, kind u8 (0 press, 1 let go, 2 turn), scene path of the IPressable / ITurnable, pull u8
+        /// (press) or sign f32 + seconds f32 (turn): the host presses / turns it with its own finger</summary>
+        public const byte Poke = 30;
+        /// <summary>world seq u16, scene path of the thing (the hammer): may I pick it up?</summary>
+        public const byte PickupRequest = 31;
+        /// <summary>world seq u16, scene path, position vec3, rotation, velocity vec3, spin vec3, thrown u8: put down / thrown</summary>
+        public const byte HammerRelease = 32;
 
         // ---- unreliable, host -> client
         /// <summary>world seq u16, layout id u16, host time f64, count u16, per link: position (3 x f32), rotation (4 x i16)</summary>
@@ -51,5 +82,19 @@ namespace SimFlake.Net
         // ---- unreliable, client -> host
         /// <summary>as ActorSnap, with the client's own actor id and the client's clock: the pose of an astronaut it plays</summary>
         public const byte OwnSnap = 22;
+        /// <summary>forward i8, turn i8 (-100..100), fast u8: arrow keys on the rover (only if the host lets players drive)</summary>
+        public const byte DriveInput = 33;
+
+        // ---- unreliable, host -> client (world, phase 3)
+        /// <summary>world seq u16, host time f64, count u8, per body: id u32 (hash of its scene path), position, rotation</summary>
+        public const byte BodySnap = 23;
+        /// <summary>world seq u16, host time f64, count u8, per stone: patch key (2 x i32), index u16, position, rotation</summary>
+        public const byte StoneSnap = 24;
+        /// <summary>world seq u16, host time f64, count u8, per piece: debris id u16, position, rotation</summary>
+        public const byte DebrisSnap = 25;
+        /// <summary>world seq u16, sound id u16, host time f64, value count u16, values (half: per tone freq, amp; per band freq,
+        /// q, rms, mod depth, mod rate, low-pass; per ring rate, grain amp, pulse Hz, pulse amp), ring count u8, per ring:
+        /// hits u8, (amp, delay) halves</summary>
+        public const byte SoundSnap = 26;
     }
 }

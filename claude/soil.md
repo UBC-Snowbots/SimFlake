@@ -1,6 +1,8 @@
 # Soil model (ruts, sinkage, tyres)
 
 Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `claude/` (index: `claude/README.md`) or to a section of `CLAUDE.md`.
+Multiplayer: the host's tiles go to the clients as differences (`Net/NetSoil.cs`, `SoilField.NetSetTile`); a client takes the
+host's quality (`SoilWorld.PendingQuality`, F9 is the host's). See `claude/multiplayer.md`.
 
 Code in `Scripts/Soil/`, shaders `Shaders/SoilTerrain*`, setup in `Editor/SoilSetup.cs`, `TreadBaker.cs`, `SoilYardBuilder.cs`.
 On a terrain with a `SoilTerrain` component, in a scene with a `SoilWorld` (+ `SoilRenderer`) object, wheels with a

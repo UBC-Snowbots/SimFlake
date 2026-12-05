@@ -96,6 +96,7 @@ public class HammerItem : ActorItem
         if (h == null) return;
         var owner = Owner;
         worldModel = null;
+        if (SimFlake.Net.NetSession.IsClient) SimFlake.Net.NetSession.Instance.ReleaseHammer(h, handlePos, handleRot, velocity, spin, asThrow);
         h.gameObject.SetActive(true);
         h.transform.SetPositionAndRotation(handlePos, handleRot);
         h.Body.position = handlePos; h.Body.rotation = handleRot;

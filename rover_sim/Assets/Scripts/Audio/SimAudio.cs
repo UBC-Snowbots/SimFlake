@@ -76,8 +76,9 @@ public static class SimAudio
         ArmController.Stepped += OnArm;
         Footprints.Planted += OnFoot;
         KeyboardKey.Events += OnKeySwitch;
-        RockPickHammer.Impacts += (h, e) => HammerSoundFor(h).Impact(e);
-        RockPickHammer.Stepped += h => HammerSoundFor(h).Step();
+        // a multiplayer client hears the host's keyboard, hammer, rover and arm sounds (NetSound), not its own copies
+        RockPickHammer.Impacts += (h, e) => { if (!SimFlake.Net.NetSession.IsClient) HammerSoundFor(h).Impact(e); };
+        RockPickHammer.Stepped += h => { if (!SimFlake.Net.NetSession.IsClient) HammerSoundFor(h).Step(); };
         ArmBreakage.Broke += (b, l) => { var a = b.GetComponent<ArmController>(); if (a != null && arms.TryGetValue(a, out var s) && s != null) s.Broke(l); };
         var go = new GameObject("SimFlake Audio");
         UnityEngine.Object.DontDestroyOnLoad(go);
@@ -86,6 +87,7 @@ public static class SimAudio
 
     static void OnWheel(DriveWheel w)
     {
+        if (SimFlake.Net.NetSession.IsClient) return;
         if (!wheels.TryGetValue(w, out var s) || s == null)
         {
             s = SoundEmitter.Create<WheelSound>(w.transform, w.HubWorld, "Sound (wheel)");
@@ -104,6 +106,7 @@ public static class SimAudio
 
     static void OnArm(ArmController a)
     {
+        if (SimFlake.Net.NetSession.IsClient) return;
         if (!arms.TryGetValue(a, out var s) || s == null)
         {
             s = a.gameObject.AddComponent<ArmSound>();
@@ -125,6 +128,7 @@ public static class SimAudio
 
     static void OnKeySwitch(KeyboardKey k, KeyboardKey.SwitchEvent e, float joules)
     {
+        if (SimFlake.Net.NetSession.IsClient) return;
         var b = k.Board;
         if (b == null) return;
         if (!keyboards.TryGetValue(b, out var s) || s == null)

@@ -137,8 +137,9 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
 - **Windows / macOS players** (cross-built from Linux, untested on hardware; ROS processes are Linux only): `claude/players.md`.
 - **Multiplayer** (LAN / ZeroTier, no external services): one host runs the world and talks to ROS, clients run the same build
   with physics frozen and show the host's rover and astronauts from snapshots. Own sync on LiteNetLib behind `INetTransport`
-  (`Scripts/Net/`), UDP 9400, `--net-host` / `--net-join`, Esc > NETWORK. Phases 1-2 done (spectating; every client plays its own
-  astronaut, which the host's sensors see); plan, protocol, host measurements, `--net-test`: `claude/multiplayer.md`.
+  (`Scripts/Net/`), UDP 9400, `--net-host` / `--net-join`, Esc > NETWORK. Phases 1-3 done (spectating; every client plays its own
+  astronaut, which the host's sensors see; shared soil, props, hammer, stones, debris, sound; players drive only if the host
+  allows it); plan, protocol, host measurements, `--net-test`: `claude/multiplayer.md`.
 
 ## Checking your work (Claude can run all of this headless)
 ```bash
