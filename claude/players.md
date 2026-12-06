@@ -62,6 +62,10 @@ Goal (user, 2026-12-06): people download once, ever; every later change arrives 
 - **Tested 2026-12-06 (Linux, local `file://` release JSON with sizes + digests):** fresh install; game v0.0.1 (started as by the
   launcher, `--update-now`) -> launcher 1 -> self-update to launcher 2 -> installs v0.0.2 -> starts it with the original
   arguments; v0.0.3 -> v0.0.1 removed, v0.0.2 kept as previous. Window checked in pictures (installing, up to date).
+  **Real GitHub, melontop (Ubuntu 24.04, over ZeroTier), 2026-12-06:** launcher zip from the `releases/latest/download` link ->
+  first run installed v0.1.0 (398 MB, digest checked) and started it; v0.1.0's title showed UPDATE AND RESTART for v0.1.1, a real
+  click (XTest) -> launcher -> v0.1.1 installed and started, v0.1.0 kept. v0.1.2 carried launcher 2 (fix: no clicks while
+  still checking; Windows rename retries for virus scanners); see the next line for its self-update.
   Windows / macOS: built, **not run** (no hardware); the launcher's code is shared C# except the self-update script
   (cmd + robocopy / sh), process start (`open -n` on macOS) and the paths above.
 

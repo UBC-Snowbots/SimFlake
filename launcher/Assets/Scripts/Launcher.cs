@@ -26,7 +26,7 @@ public class Launcher : MonoBehaviour
 {
     /// <summary>This launcher's version. Bump it whenever anything in launcher/ changes: each release publishes it as the
     /// asset launcher-version.txt, and older launchers replace themselves with SimFlake-Launcher-&lt;os&gt;.zip.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
     const string Repo = "UBC-Snowbots/SimFlake";
     static string ApiUrl => Arg("--update-url") ?? $"https://api.github.com/repos/{Repo}/releases/latest";
     const string ReleasesPage = "https://github.com/" + Repo + "/releases";
@@ -45,7 +45,7 @@ public class Launcher : MonoBehaviour
     Asset gameAsset;
     List<string> installed = new List<string>();      // version folders, newest first
     string current;                                   // the one PLAY starts
-    bool updateFlag, noPlay, cancel, playWhenDone, launched;
+    bool updateFlag, noPlay, cancel, playWhenDone, launched, installing;
     string gameDir;
     UnityWebRequest active;
 
@@ -252,7 +252,6 @@ public class Launcher : MonoBehaviour
         error = "";
         busy = Busy.Checking; status = "Checking GitHub for the latest release...";
         yield return Check();
-        busy = Busy.None;
         if (latest != null)
         {
             if (!Flag("--no-self-update") && !Flag("--self-updated")) yield return MaybeUpdateSelf();
@@ -334,6 +333,14 @@ public class Launcher : MonoBehaviour
 
     IEnumerator Install()
     {
+        if (installing) yield break;
+        installing = true;
+        try { yield return InstallOnce(); }
+        finally { installing = false; }
+    }
+
+    IEnumerator InstallOnce()
+    {
         string tag = latest.tag_name;
         string dl = Path.Combine(gameDir, ".download", gameAsset.name);
         string stage = Path.Combine(gameDir, $".partial-{tag}-{Process.GetCurrentProcess().Id}");
@@ -365,7 +372,12 @@ public class Launcher : MonoBehaviour
             try
             {
                 if (Directory.Exists(final)) Directory.Delete(final, true);      // a reinstall of the same version
-                Directory.Move(stage, final);
+                for (int attempt = 0; ; attempt++)
+                {
+                    try { Directory.Move(stage, final); break; }
+                    catch (IOException) when (attempt < 20) { Thread.Sleep(500); }      // Windows: a virus scanner still reading the new files
+                    catch (UnauthorizedAccessException) when (attempt < 20) { Thread.Sleep(500); }
+                }
                 File.WriteAllText(Path.Combine(gameDir, "current.txt"), tag + "\n");
             }
             catch (Exception e) { err = e.Message; }
@@ -499,7 +511,7 @@ public class Launcher : MonoBehaviour
         bool ok = false;
         yield return Download(zip, dl, r => ok = r);
         busy = Busy.SelfUpdate;
-        if (!ok) { error = ""; busy = Busy.None; yield break; }                  // not fatal: carry on with this launcher
+        if (!ok) { error = ""; busy = Busy.Checking; yield break; }              // not fatal: carry on with this launcher
         string err = null; ZipReader.Result z = null;
         var th = new Thread(() => { try { if (Directory.Exists(stage)) Directory.Delete(stage, true); z = ZipReader.Extract(dl, stage, null); } catch (Exception e) { err = e.Message; } }) { IsBackground = true };
         th.Start();
@@ -507,7 +519,7 @@ public class Launcher : MonoBehaviour
         if (err == null) err = FixUnix(stage, z);
         string script = null;
         if (err == null) { try { script = WriteSwapScript(root, name, stage, dl); } catch (Exception e) { err = e.Message; } }
-        if (err != null) { Debug.LogWarning("[Launcher] self-update failed: " + err); TryDeleteDir(stage); TryDelete(dl); busy = Busy.None; yield break; }
+        if (err != null) { Debug.LogWarning("[Launcher] self-update failed: " + err); TryDeleteDir(stage); TryDelete(dl); busy = Busy.Checking; yield break; }
         Debug.Log($"[Launcher] replacing launcher {Version} with {published}: restarting");
         status = "Restarting the launcher...";
         yield return null;
@@ -516,7 +528,7 @@ public class Launcher : MonoBehaviour
             if (Windows) Process.Start(new ProcessStartInfo("cmd.exe", "/c " + Q(script)) { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
             else Process.Start(new ProcessStartInfo("/bin/sh", "-c " + Q("nohup /bin/sh " + Q(script) + " >/dev/null 2>&1 &")) { UseShellExecute = false })?.Dispose();
         }
-        catch (Exception e) { Debug.LogWarning("[Launcher] self-update failed: " + e.Message); busy = Busy.None; yield break; }
+        catch (Exception e) { Debug.LogWarning("[Launcher] self-update failed: " + e.Message); busy = Busy.Checking; yield break; }
         Application.Quit();
         yield return new WaitForSecondsRealtime(30);                            // quitting
     }
