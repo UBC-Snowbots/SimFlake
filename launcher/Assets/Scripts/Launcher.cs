@@ -238,8 +238,9 @@ public class Launcher : MonoBehaviour
             string file = Path.Combine(dir, "simflake.desktop");
             string exec = "\"" + Regex.Replace(self, "([\"`$\\\\])", "\\$1") + "\"";
             string text = "[Desktop Entry]\nType=Application\nName=SimFlake\nComment=UBC Snowbots rover simulator (launcher: installs updates, then starts it)\n" +
-                          $"Exec={exec}\nPath={LauncherRoot}\nTerminal=false\nCategories=Game;Simulation;Education;\n";
-            if (File.Exists(file) && File.ReadAllText(file) == text) return;
+                          $"Exec={exec}\nPath={LauncherRoot}\nIcon=applications-games\nTerminal=false\nCategories=Game;Simulation;\n";
+            // an entry for this launcher's folder stays as it is (people point it at a script or add env vars, e.g. NVIDIA PRIME offload)
+            if (File.Exists(file) && File.ReadAllText(file).Contains(LauncherRoot)) return;
             Directory.CreateDirectory(dir);
             File.WriteAllText(file, text);
             Debug.Log($"[Launcher] app menu entry: {file}");

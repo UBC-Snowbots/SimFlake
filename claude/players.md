@@ -55,6 +55,14 @@ Goal (user, 2026-12-06): people download once, ever; every later change arrives 
   waiting needed), waits for that pid before deleting old versions, and starts the new game. A release build started without
   the launcher (someone unzipped the game zip) still replaces itself as before (script swap, below).
   The game matches only `SimFlake-v*` assets (the launcher zips also end in `-<os>.zip`).
+- **Installed copies (2026-12-06):** melontop and Rowan's laptop have the launcher in `~/.local/share/simflake-launcher` with
+  `simflake-start.sh` next to it (not in the zip): NVIDIA PRIME offload env only when the driver is usable (loaded module version
+  = `libGLX_nvidia.so.<version>` and `/dev/nvidiactl` read/writable; after a driver update without reboot the mismatch makes
+  NVIDIA GL crash the program, "NVRM: API mismatch"), then `SimFlake.x86_64 --game-dir <its game/>` (that flag also keeps
+  launcher 2 from rewriting the menu entry; launcher 3+ leaves an entry naming its folder alone). Menu entry
+  `~/.local/share/applications/simflake.desktop` (ulauncher, Activities); melontop also `~/Desktop/SimFlake.desktop`
+  (DING: `chmod +x` + `gio set ... metadata::trusted true`). Hybrid-GPU laptops started from the launcher's own entry run
+  the game on the iGPU: the launcher could do this check itself (not done).
 - `ZipReader.cs` is shared: `launcher/Assets/Scripts/ZipReader.cs` = `rover_sim/Assets/Scripts/Tools/ZipReader.cs` (build_launcher.sh
   refuses if they differ). Handles zip64 (Info-ZIP writes it past 4 GB / 65535 files), stored/deflated, `sha256:` helper.
 - Launcher flags: `--update`, `--wait-pid N`, `--update-url <json>` (tests; Unity refuses plain http, so test releases use
