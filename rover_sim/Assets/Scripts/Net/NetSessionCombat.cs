@@ -151,6 +151,23 @@ namespace SimFlake.Net
             HostItemsRefresh();
             foreach (var i in itemsHost.All)
                 if (i.K != null) { NetItemsHost.WriteSpawn(w, worldSeq, i); transport.Send(peer, w.Data, w.Length, NetDelivery.Reliable); }
+            foreach (var h in HammerItem.Spawned)
+                if (h != null) { WriteHammerSpawn(h, ""); transport.Send(peer, w.Data, w.Length, NetDelivery.Reliable); }
+        }
+
+        /// <summary>A hammer was made here (the item menu): the clients make the same one (by name), then it syncs as a body.</summary>
+        public void HostHammerSpawned(RockPickHammer h, string forWhom)
+        {
+            if (!IsHost || h == null) return;
+            bodiesHost.Scan(RoverRoot);
+            WriteHammerSpawn(h, forWhom);
+            SendToReady(NetDelivery.Reliable);
+        }
+
+        void WriteHammerSpawn(RockPickHammer h, string forWhom)
+        {
+            w.Reset(); w.U8(NetProtocol.HammerSpawn); w.U16(worldSeq);
+            w.Str(NetPaths.Of(h.transform)); w.Str(h.name); w.Vec3(h.transform.position); w.Rot(h.transform.rotation); w.Str(forWhom ?? "");
         }
 
         /// <summary>Host: messages about items, shots and the dead. True when handled.</summary>
@@ -202,7 +219,8 @@ namespace SimFlake.Net
                     string label = r.Str();
                     var a = AliveOwn(p);
                     if (dead || a == null || System.Array.IndexOf(a.ItemLabels, label) >= 0) return true;
-                    if (label == ShotgunItem.Label) { ShotgunItem.DropAt(a.Go.transform, p.Name); HostItemsRefresh(); }
+                    if (label == HammerItem.Label) HammerItem.SpawnFor(a.Go.transform, p.Name);
+                    else if (ItemPickup.Kinds.ContainsKey(label)) { ShotgunItem.DropAt(a.Go.transform, p.Name, label); HostItemsRefresh(); }
                     return true;
                 }
             }
@@ -253,6 +271,18 @@ namespace SimFlake.Net
                     return true;
                 }
                 case NetProtocol.ItemDespawn: if (r.U16() == clientSeq) itemsClient.Despawn(r.U16()); return true;
+                case NetProtocol.HammerSpawn:
+                {
+                    if (r.U16() != clientSeq) return true;
+                    string path = r.Str(), name = r.Str(); var p = r.Vec3(); var q = r.Rot(); string forWhom = r.Str();
+                    var t = NetPaths.Find(path);
+                    var h = t != null ? t.GetComponent<RockPickHammer>() : HammerItem.Make(name, p, q);
+                    bodiesClient.Scan(RoverRoot);
+                    Debug.Log($"[Net] hammer '{name}' {(t != null ? "known" : "made")}{(forWhom != "" ? " for " + forWhom : "")}");
+                    // ours (asked for from the item menu): pick it up as soon as it is here
+                    if (forWhom == PlayerName && !YouAreDead && h != null && h.TryGetComponent(out ItemPickup k)) RequestPickup(k);
+                    return true;
+                }
                 case NetProtocol.ItemSnap:
                 {
                     if (r.U16() != clientSeq) return true;

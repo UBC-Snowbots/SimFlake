@@ -75,6 +75,51 @@ public class HammerItem : ActorItem
         k.enabled = true;
     }
 
+    // ------------------------------------------------------------------ more hammers (the command device's item menu)
+
+    /// <summary>Hammers made at run time in this world (the item menu). The multiplayer host tells clients about them (a joining
+    /// one too), who make the same one under the same name: from then on it is synced like the world's own hammer.</summary>
+    public static readonly List<RockPickHammer> Spawned = new List<RockPickHammer>();
+    public const int MaxSpawned = 8;
+    static int spawnCount;
+
+    /// <summary>A new rock pick hammer (it builds itself) named <paramref name="name"/>, a root of the active scene so the path is
+    /// the same on every machine.</summary>
+    public static RockPickHammer Make(string name, Vector3 p, Quaternion r)
+    {
+        var go = new GameObject(name);
+        go.transform.SetPositionAndRotation(p, r);
+        var h = go.AddComponent<RockPickHammer>();
+        MakePickable(h);
+        Spawned.RemoveAll(x => x == null);
+        Spawned.Add(h);
+        return h;
+    }
+
+    /// <summary>The item menu: a new hammer in the actor's hand. A network client asks the host, which makes it in front of the
+    /// astronaut and tells everyone; the client then picks it up as it would the world's hammer.</summary>
+    public static void GiveNew(AstronautController a)
+    {
+        if (a == null || a.Hotbar == null) return;
+        if (a.Hotbar.items.Any(it => it is HammerItem)) { SimMenu.Notify("ALREADY CARRYING A HAMMER"); return; }
+        if (a.Hotbar.items.Count >= ActorHotbar.Slots) { SimMenu.Notify("HOTBAR FULL"); return; }
+        if (SimFlake.Net.NetSession.IsClient) { SimFlake.Net.NetSession.Instance.RequestItemDrop(Label); return; }
+        var h = SpawnFor(a.transform, a.displayName);
+        if (h != null) h.GetComponent<ItemPickup>().PickUp(a);
+    }
+
+    /// <summary>Single player / host: a new hammer in front of <paramref name="t"/>, told to clients. Null past <see cref="MaxSpawned"/>.</summary>
+    public static RockPickHammer SpawnFor(Transform t, string forWhom)
+    {
+        Spawned.RemoveAll(x => x == null);
+        if (Spawned.Count >= MaxSpawned) { SimMenu.Notify("TOO MANY HAMMERS IN THIS WORLD"); return null; }
+        Vector3 p = t.position + t.forward * 0.8f + Vector3.up * 0.4f;
+        var h = Make($"Rock pick hammer (item menu {++spawnCount})", p, RockPickHammer.Lying(t.eulerAngles.y + 90));
+        Debug.Log($"[HammerItem] new hammer '{h.name}' for {forWhom}");
+        if (SimFlake.Net.NetSession.IsHost) SimFlake.Net.NetSession.Instance.HostHammerSpawned(h, forWhom);
+        return h;
+    }
+
     /// <summary>Add the hammer to an actor's Items: it is carried (kinematic, in the fist).</summary>
     public static HammerItem Give(Transform items, RockPickHammer h)
     {

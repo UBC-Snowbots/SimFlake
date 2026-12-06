@@ -22,7 +22,7 @@ public partial class SimMenu : MonoBehaviour
 {
     public static SimMenu Instance { get; private set; }
     /// <summary>The menu is open or the chat line is being typed in: game keys and the mouse are the menu's.</summary>
-    public static bool IsOpen => Instance != null && (Instance.open || Instance.chatOpen);
+    public static bool IsOpen => Instance != null && (Instance.open || Instance.chatOpen || Instance.itemMenuOpen);
 
     public KeyCode menuKey = KeyCode.Escape;
     public KeyCode followKey = KeyCode.V;
@@ -130,8 +130,17 @@ public partial class SimMenu : MonoBehaviour
     string shotPath;
     System.Collections.IEnumerator Grab(string dir, string name)
     {
-        // IMGUI (and so this picture) only runs in a window: in -batchmode it would wait forever
-        if (Application.isBatchMode) { Debug.Log($"[SimMenu] picture {name} skipped (batchmode: no IMGUI)"); yield break; }
+        // IMGUI (and so the usual picture, menus drawn on it) only runs in a window: in -batchmode with a GPU the camera alone
+        // is rendered (no menus or HUD); without graphics there is nothing to take
+        if (Application.isBatchMode)
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) { Debug.Log($"[SimMenu] picture {name} skipped (no graphics)"); yield break; }
+            yield return new WaitForEndOfFrame();
+            shotPath = System.IO.Path.Combine(dir, name + ".png");
+            BeginShot(); EndShot();
+            Debug.Log($"[SimMenu] picture {name} (camera only: batchmode has no IMGUI)");
+            yield break;
+        }
         shotPath = System.IO.Path.Combine(dir, name + ".png");
         while (shotPath != null) yield return null;
     }
@@ -404,6 +413,7 @@ public partial class SimMenu : MonoBehaviour
         KeyboardDrive();
         UpdateActors();
         if (NetChatKeys()) { }                                  // Enter: chat line (multiplayer); Esc there closes it, not the menu
+        else if (ItemMenuKeys()) { }                            // the item menu (Konami code): Esc closes it, numbers pick
         else if (Input.GetKeyDown(menuKey)) SetOpen(!open);
         if (open && GUIUtility.keyboardControl != 0) { } // typing into a field (advanced menu): no hotkeys
         else if (open)
@@ -750,9 +760,10 @@ public partial class SimMenu : MonoBehaviour
         bool tags = !open && NetTagsWanted;
         bool chat = !open && !title && NetChatWanted;
         bool hurt = !title && HurtShowing;
+        bool itemMenu = itemMenuOpen && !open && !title;
         if (!open && !title && SimFlake.Net.NetSession.CurrentRole != SimFlake.Net.NetSession.Role.Off) NetChatEvents();
         chat = !open && !title && NetChatWanted;
-        if (!open && !showToast && !actorHud && !title && !tags && !chat && !hurt) { if (shot) EndShot(); return; }
+        if (!open && !showToast && !actorHud && !title && !tags && !chat && !hurt && !itemMenu) { if (shot) EndShot(); return; }
         if (!themeReady) BuildTheme();
 
         GUI.depth = -100;
@@ -767,6 +778,7 @@ public partial class SimMenu : MonoBehaviour
         if (tags && !title) DrawNameTags();
         if (actorHud && !title) DrawActorHud();
         if (chat) DrawChatOverlay();
+        if (itemMenu) DrawItemMenu();
         if (showToast)
         {
             var c = new GUIContent(toast);

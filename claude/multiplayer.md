@@ -74,8 +74,9 @@ hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera o
 - **The LAN list shows each host once.** A host answers on every network it shares with you (LAN, each ZeroTier network,
   IPv6 link-local): rows are merged by the host's session id and joined by the best address (this computer, LAN, ZeroTier,
   other IPv4, IPv6), with "+N more" for the rest.
-- **Items and weapons (phase 5).** Things made at run time are shared: the shotgun (command device code `shotgun`: on a client
-  the host drops it in front of you, everyone sees it), and one dropped where its holder died. E picks it up (the host hands it
+- **Items and weapons (phase 5).** Things made at run time are shared: the guns from the item menu (Konami code, `claude/actors.md`:
+  made in your hands, shown on everyone), a hammer from it (the host makes it and sends `HammerSpawn`; clients make the same one by
+  name, also when joining later), and a gun dropped where its holder died. E picks it up (the host hands it
   over); what you carry shows in your hands on everyone's screen. Firing: your machine shows the shot at once, the host runs the
   same pellets (seeded) and does the damage: to the rover (cameras, motors, electronics, parts off, as in single player) and to
   people. Everyone sees and hears every shot.
@@ -180,12 +181,15 @@ hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera o
   dropped; the UI breaks rich-text tags) and `ChatLine` (host -> all, kind bit 0 notice, bit 1 history); `Kick` = transport
   disconnect with `KickReason`; the discovery answer ends with the host's session id u32 and its SimFlake version (older clients
   stop reading before them). Chat keys are IMGUI events (`SimMenu.NetChatEvents`), see Gotchas.
-- Phase 5 (`NetSessionCombat.cs`, `NetItems.cs`, protocol v5):
+- Phase 5 (`NetSessionCombat.cs`, `NetItems.cs`, protocol v5; v6 adds `HammerSpawn`):
   - Run-time items: `ItemPickup.Runtime` (made by `ItemPickup.Drop`) of a kind registered with `ItemPickup.RegisterKind`
     (label, how to give it, model, mass; the shotgun registers itself). `NetItemsHost` gives each an id: `ItemSpawn` / `ItemSnap`
     (while moving) / `ItemDespawn`; clients make kinematic copies (`NetItemsClient`, `ItemPickup.NetId`). E on a copy sends
-    `ItemTake`, the host destroys its own and answers `ItemGranted`, the client picks up its copy. `ItemDropRequest`: the
-    command device's code on a client. Runtime pickups and spent shells are left out of the body sync (no path clients know).
+    `ItemTake`, the host destroys its own and answers `ItemGranted`, the client picks up its copy. `ItemDropRequest`: a
+    client asks the host to drop a kind, or (label ROCK PICK HAMMER, the item menu) to make a hammer: the host sends `HammerSpawn`
+    (47, protocol v6: path, name, pose, who asked) to everyone and to later joiners (`SendItemsState`), clients make it by name
+    and rescan bodies; the asker sends the usual `PickupRequest`. Runtime pickups and spent shells are left out of the body sync
+    (no path clients know).
   - Carried items: spawns carry the hotbar's item names; a puppet makes the registered ones (`NetActorPuppet.SetupItems`: a real
     ShotgunItem nobody holds, posed from the snapshot's item slot).
   - Shots: `ShotgunItem.Blast(origin, dir, seed, spec, shooter, name, authoritative)` traces the pellets from a seed. A client's

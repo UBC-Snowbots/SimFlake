@@ -7,7 +7,7 @@ namespace SimFlake.Net
     /// </summary>
     public static class NetProtocol
     {
-        public const int Version = 5;
+        public const int Version = 6;
         public const int DefaultPort = 9400;
         public const string HelloMagic = "SIMFLAKE";
 
@@ -73,6 +73,8 @@ namespace SimFlake.Net
         public const byte Hurt = 44;
         /// <summary>world seq u16, cause: your astronaut died (its body is the host's now). No respawn in this world.</summary>
         public const byte Died = 45;
+        /// <summary>A hammer made at run time (the item menu): path, name, position, rotation, who asked for it (they pick it up).</summary>
+        public const byte HammerSpawn = 47;
 
         // ---- reliable, client -> host
         /// <summary>world seq u16, item id u16: may I take it?</summary>

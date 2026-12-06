@@ -15,20 +15,26 @@ using UnityEngine;
 ///   - sparks and a pellet mark on metal, dust on the ground.
 /// Model: Resources/Actors/Shotgun.prefab (CC0 double-barrel by Jean PFP, OpenGameArt; set up by
 /// <c>Editor/ShotgunSetup.cs</c>), held at the hip in both hands, aimed where the astronaut looks.
+/// With <see cref="pump"/> it is a Mossberg 500 instead (<see cref="MossbergModel"/>, label <see cref="PumpLabel"/>): 5 shells in
+/// the tube + 1 in the chamber, 18.5" cylinder bore (tighter pattern). LMB fires what is chambered; with a fired case (or nothing)
+/// in the chamber LMB pumps instead (the forend back: the case flies out of the port; forward: the next shell from the tube).
+/// R loads shells into the tube one at a time through the loading port until it is full (LMB stops it).
+/// Both come from the command device's item menu (the Konami code, <c>Tools/SimMenuItemMenu.cs</c>).
 /// </summary>
 public class ShotgunItem : ActorItem
 {
-    // Not carried from the start: typing the code with the command device in hand drops one in front of the actor
-    // (ItemPickup, E picks it up).
+    // Not carried from the start: the command device's item menu (Konami code) hands one over.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-    static void RegisterCode()
+    static void RegisterKinds()
     {
-        CommandDeviceItem.AddCode("shotgun", a => DropFor(a));
-        // a kind of item that lies in the world: dropped where its holder dies, shown on other players, copied to clients
+        // kinds of item that lie in the world: dropped where their holder dies, shown on other players, copied to clients
         ItemPickup.RegisterKind(Label, Give, Model, 2.7f);
+        ItemPickup.RegisterKind(PumpLabel, GivePump, PumpModel, MossbergModel.Mass);
     }
 
-    public const string Label = "SHOTGUN";
+    public const string Label = "SHOTGUN", PumpLabel = "MOSSBERG 500";
+
+    static GameObject PumpModel() => MossbergModel.Build(null);
 
     static GameObject Model()
     {
@@ -39,27 +45,29 @@ public class ShotgunItem : ActorItem
         return model;
     }
 
-    /// <summary>Drop a shotgun 1.1 m in front of the actor, lying on its side, unless it already has one. On a network client
-    /// the host drops it (everyone sees the same one).</summary>
-    public static ItemPickup DropFor(AstronautController a)
+    /// <summary>Drop a gun (<see cref="Label"/> or <see cref="PumpLabel"/>) 1.1 m in front of the actor, lying on its side,
+    /// unless it already carries one. On a network client the host drops it (everyone sees the same one).</summary>
+    public static ItemPickup DropFor(AstronautController a, string label = Label)
     {
-        if (a == null || a.GetComponentInChildren<ShotgunItem>(true) != null) return null;
-        if (SimFlake.Net.NetSession.IsClient) { SimFlake.Net.NetSession.Instance.RequestItemDrop(Label); return null; }
-        return DropAt(a.transform, a.displayName);
+        if (a == null || a.Hotbar == null || a.Hotbar.items.Any(it => it != null && it.itemName == label)) return null;
+        if (SimFlake.Net.NetSession.IsClient) { SimFlake.Net.NetSession.Instance.RequestItemDrop(label); return null; }
+        return DropAt(a.transform, a.displayName, label);
     }
 
-    /// <summary>Drop one in front of <paramref name="t"/> for <paramref name="forWhom"/> (the one dropped for them before goes).</summary>
-    public static ItemPickup DropAt(Transform t, string forWhom)
+    /// <summary>Drop one in front of <paramref name="t"/> for <paramref name="forWhom"/> (the one of that kind dropped for them
+    /// before goes).</summary>
+    public static ItemPickup DropAt(Transform t, string forWhom, string label = Label)
     {
-        foreach (var old in ItemPickup.All.ToArray()) if (old != null && old.label == Label && old.DroppedFor == forWhom) Destroy(old.gameObject);
-        var model = Model();
+        if (!ItemPickup.Kinds.TryGetValue(label, out var kind)) return null;
+        foreach (var old in ItemPickup.All.ToArray()) if (old != null && old.label == label && old.DroppedFor == forWhom) Destroy(old.gameObject);
+        var model = kind.Model();
         if (model == null) return null;
         Vector3 p = t.position + t.forward * 1.1f + Vector3.up * 0.9f;
         var rot = Quaternion.LookRotation(t.right, Vector3.up) * Quaternion.Euler(0, 0, 90);   // across the path, on its side
-        var k = ItemPickup.Drop(model, Label, Give, p, rot, 2.7f);
+        var k = ItemPickup.Drop(model, label, kind.Make, p, rot, kind.Mass);
         k.DroppedFor = forWhom;
         k.GetComponent<Rigidbody>().angularVelocity = t.up * 1.5f;
-        Debug.Log($"[Shotgun] dropped for {forWhom} at {p:F2}");
+        Debug.Log($"[Shotgun] {label} dropped for {forWhom} at {p:F2}");
         return k;
     }
 
@@ -71,6 +79,102 @@ public class ShotgunItem : ActorItem
         gun.itemName = "SHOTGUN";
         gun.secret = true;
         return gun;
+    }
+
+    /// <summary>Add a Mossberg 500 to an actor's Items (full: 5 in the tube, one chambered).</summary>
+    public static ShotgunItem GivePump(Transform items)
+    {
+        var gun = new GameObject("Mossberg 500").AddComponent<ShotgunItem>();
+        gun.transform.SetParent(items, false);
+        gun.itemName = PumpLabel;
+        gun.secret = true;
+        gun.pump = true;
+        gun.spreadDeg = 0.8f;             // 18.5" cylinder bore: ~1 inch of pattern per yard
+        gun.aimEyeToGrip = 0.25f;         // the cheek on the comb (estimate; nearer, the receiver filled the view)
+        gun.Tube = TubeCapacity; gun.Chambered = Chamber.Live;
+        return gun;
+    }
+
+    // ------------------------------------------------------------------ pump action (Mossberg 500)
+
+    /// <summary>A Mossberg 500 (pump) instead of the double.</summary>
+    [System.NonSerialized] public bool pump;
+    public const int TubeCapacity = 5;
+    public enum Chamber { Empty, Live, Fired }
+    /// <summary>Pump: shells in the magazine tube, and what is in the chamber.</summary>
+    public int Tube { get; private set; }
+    public Chamber Chambered { get; private set; }
+    /// <summary>s for one pump (back and forward), for pushing one shell into the tube.</summary>
+    [System.NonSerialized] public float pumpTime = 0.42f, loadTime = 0.6f;
+    float pumpStart = -1f, loadStart = -1f, loadPose;
+    bool pumpEjected, loadingAll;
+    public bool Pumping => pumpStart >= 0;
+    public int Pumps { get; private set; }
+    /// <summary>0 forward .. 1 all the way back.</summary>
+    public float SlideBack
+    {
+        get
+        {
+            if (!Pumping) return 0;
+            float u = (Time.time - pumpStart) / pumpTime;
+            return u < 0.45f ? Mathf.SmoothStep(0, 1, u / 0.45f) : Mathf.SmoothStep(1, 0, (u - 0.45f) / 0.55f);
+        }
+    }
+
+    void PumpPrimary()
+    {
+        if (Pumping) return;
+        if (loadStart >= 0) { loadStart = -1; loadingAll = false; }      // stop loading: the gun comes up
+        if (Chambered == Chamber.Live) { Fire(); return; }
+        if (Chambered == Chamber.Fired || Tube > 0) { StartPump(); return; }
+        DryFire();
+    }
+
+    /// <summary>Work the action (LMB with nothing live chambered; tests call it).</summary>
+    public void StartPump() { if (!Pumping) { pumpStart = Time.time; pumpEjected = false; } }
+
+    void UpdatePump()
+    {
+        if (Pumping)
+        {
+            float u = (Time.time - pumpStart) / pumpTime;
+            // all the way back: the extractor throws what was in the chamber out of the port
+            if (!pumpEjected && u >= 0.45f)
+            {
+                pumpEjected = true;
+                if (Owner != null && Chambered != Chamber.Empty) Eject(1);
+                Chambered = Chamber.Empty;
+            }
+            if (u >= 1f) FinishPump();
+        }
+        if (loadStart >= 0 && Time.time - loadStart >= loadTime)
+        {
+            Tube = Mathf.Min(TubeCapacity, Tube + 1);
+            loadStart = loadingAll && Tube < TubeCapacity ? Time.time : -1f;
+            if (loadStart < 0) loadingAll = false;
+        }
+        loadPose = Mathf.MoveTowards(loadPose, loadStart >= 0 ? 1f : 0f, Time.deltaTime / 0.25f);
+        if (slide != null) slide.localPosition = slideRest - Vector3.forward * (MossbergModel.Stroke * SlideBack);
+    }
+
+    void FinishPump()
+    {
+        pumpStart = -1;
+        if (Owner == null) return;          // someone else's: only the look
+        Pumps++;
+        if (Chambered == Chamber.Empty && Tube > 0) { Tube--; Chambered = Chamber.Live; }
+    }
+
+    string PumpStatus()
+    {
+        string ch = Chambered == Chamber.Live ? "<color=#ff6050>■</color>" : Chambered == Chamber.Fired ? "<color=#8a7a70>×</color>" : "□";
+        var tube = new StringBuilder();
+        for (int i = 0; i < TubeCapacity; i++) tube.Append(i < Tube ? "<color=#ff6050>■</color>" : "□");
+        string state = Pumping ? "" : loadStart >= 0 ? "<color=#ffad2e>LOADING</color>"
+                     : Chambered == Chamber.Live ? ""
+                     : Chambered == Chamber.Fired || Tube > 0 ? "<color=#ffad2e>[LMB] PUMP</color>"
+                     : (Time.time - dryAt < 0.6f ? "<color=#ff6050>EMPTY: [R] LOAD</color>" : "<color=#ffad2e>EMPTY: [R] LOAD</color>");
+        return $"MOSSBERG 500  {ch} {tube}  {state}   [LMB] FIRE / PUMP   [RMB] AIM   [R] LOAD";
     }
 
     public int pelletsPerShell = 9;
@@ -103,8 +207,10 @@ public class ShotgunItem : ActorItem
     /// <summary>0 at the hip .. 1 at the eye.</summary>
     public float Aim { get; private set; }
 
-    public int Loaded { get; private set; } = 2;
-    public bool Reloading => reloadStart >= 0;
+    /// <summary>Shells ready: the double's loaded barrels; the pump's tube plus a live one chambered.</summary>
+    public int Loaded => pump ? Tube + (Chambered == Chamber.Live ? 1 : 0) : loaded;
+    int loaded = 2;
+    public bool Reloading => pump ? loadStart >= 0 : reloadStart >= 0;
     /// <summary>What the last shot hit (for tests and the log).</summary>
     public string LastReport { get; private set; } = "";
     public int ShotsFired { get; private set; }
@@ -112,16 +218,33 @@ public class ShotgunItem : ActorItem
     public int ShellsEjected { get; private set; }
     public int LastEjected { get; private set; }
     /// <summary>World positions of the sights' tops (rear notch, front bead) for tests: they line up in the view while aiming.</summary>
-    public Vector3 RearSightTop => model != null ? model.transform.TransformPoint(new Vector3(0, SightLine, RearSightZ)) : Vector3.zero;
-    public Vector3 FrontSightTop => model != null ? model.transform.TransformPoint(new Vector3(0, SightLine, BeadZ)) : Vector3.zero;
+    public Vector3 RearSightTop => model != null ? model.transform.TransformPoint(new Vector3(0, Sight, pump ? MossbergModel.RearSightZ : RearSightZ)) : Vector3.zero;
+    public Vector3 FrontSightTop => model != null ? model.transform.TransformPoint(new Vector3(0, Sight, pump ? MossbergModel.BeadZ : BeadZ)) : Vector3.zero;
+    float Sight => pump ? MossbergModel.SightLine : SightLine;
 
     GameObject model;
-    Transform muzzle, forend;
+    Transform muzzle, forend, slide;
+    Vector3 slideRest;
     float recoil, reloadStart = -1f;
     Vector3 gunPos; Quaternion gunRot = Quaternion.identity;
     static Texture2D icon;
 
-    public override Texture2D Icon => icon != null ? icon : icon = MakeIcon((u, v) =>
+    static Texture2D pumpIcon;
+    public override Texture2D Icon => pump ? (pumpIcon != null ? pumpIcon : pumpIcon = MakeIcon((u, v) =>
+    {
+        // side view, all black: long barrel over the tube, ribbed forend, receiver, straight stock dropping to the left
+        bool barrel = u > 0.42f && u < 0.98f && v > 0.6f && v < 0.65f;
+        bool tube = u > 0.42f && u < 0.86f && v > 0.55f && v < 0.6f;
+        bool fore = u > 0.5f && u < 0.7f && v > 0.52f && v < 0.63f && ((int)(u * 60) % 3 != 0 || v > 0.54f && v < 0.61f);
+        bool rec = u > 0.24f && u < 0.43f && v > 0.53f && v < 0.68f;
+        float sx = u - 0.24f, sy = v - 0.6f;
+        bool stock = sx < 0.01f && sx > -0.23f && sy < 0.07f + sx * 0.25f && sy > -0.06f + sx * 0.6f;
+        bool guard = (new Vector2(u - 0.32f, v - 0.49f)).magnitude is float d && d > 0.025f && d < 0.042f && v < 0.52f;
+        if (barrel || tube) return new Color(0.32f, 0.34f, 0.37f);
+        if (fore || rec || stock || guard) return new Color(0.14f, 0.14f, 0.15f);
+        if (Mathf.Abs(u - 0.965f) < 0.012f && Mathf.Abs(v - 0.67f) < 0.012f) return new Color(0.9f, 0.75f, 0.35f);
+        return Color.clear;
+    })) : icon != null ? icon : icon = MakeIcon((u, v) =>
     {
         // side view: barrels to the right, stock bent down to the left
         bool barrel = u > 0.3f && u < 0.95f && v > 0.56f && v < 0.68f;
@@ -142,6 +265,7 @@ public class ShotgunItem : ActorItem
     {
         get
         {
+            if (pump) return PumpStatus();
             string shells = (Loaded >= 1 ? "<color=#ff6050>■</color>" : "□") + (Loaded >= 2 ? "<color=#ff6050>■</color>" : "□");
             return $"SHOTGUN  {shells}  {(Reloading ? "<color=#ffad2e>RELOADING</color>" : Loaded == 0 ? (Time.time - dryAt < 0.6f ? "<color=#ff6050>EMPTY: [R] RELOAD</color>" : "<color=#ffad2e>EMPTY: [R] RELOAD</color>") : "")}   [LMB] FIRE   [RMB] AIM   [R] RELOAD";
         }
@@ -149,6 +273,7 @@ public class ShotgunItem : ActorItem
 
     public override void Primary()
     {
+        if (pump) { PumpPrimary(); return; }
         if (Reloading) return;
         if (Loaded <= 0) { DryFire(); return; }
         Fire();
@@ -165,7 +290,16 @@ public class ShotgunItem : ActorItem
     }
     float dryAt = -10f;
 
-    public override void Reload() { if (!Reloading && Loaded < 2) StartReload(); }
+    public override void Reload()
+    {
+        if (pump)
+        {
+            // one shell at a time through the loading port, until the tube is full (LMB stops)
+            if (Tube < TubeCapacity && !Pumping) { loadingAll = true; if (loadStart < 0) loadStart = Time.time; }
+            return;
+        }
+        if (!Reloading && Loaded < 2) StartReload();
+    }
 
     /// <summary>Multiplayer: how many cases this gun has popped out. On other players' copy of it (no owner here) a rise pops the
     /// same number out of the copy where it is now, so everyone sees (and the host simulates) the empties.</summary>
@@ -182,6 +316,7 @@ public class ShotgunItem : ActorItem
             {
                 gunPos = model.transform.position; gunRot = model.transform.rotation;
                 Eject(d);
+                if (pump) { pumpStart = Time.time - pumpTime * 0.45f; pumpEjected = true; }    // the forend is back now
             }
         }
     }
@@ -198,7 +333,8 @@ public class ShotgunItem : ActorItem
         if (s) RobotDamage.EnsureAll();
         else
         {
-            if (Reloading) { reloadStart = -1; Loaded = 2; }
+            if (pump) { if (Pumping) { pumpEjected = true; FinishPump(); } loadStart = -1; loadingAll = false; loadPose = 0; }
+            else if (Reloading) { reloadStart = -1; loaded = 2; }
             aiming = false; Aim = 0;
         }
     }
@@ -207,6 +343,15 @@ public class ShotgunItem : ActorItem
 
     GameObject Build(Transform parent)
     {
+        if (pump)
+        {
+            var mg = MossbergModel.Build(parent);
+            muzzle = mg.transform.Find("Muzzle");
+            slide = mg.transform.Find("Slide");
+            forend = slide != null ? slide.Find("Forend") : null;
+            if (slide != null) slideRest = slide.localPosition;
+            return mg;
+        }
         var prefab = Resources.Load<GameObject>("Actors/Shotgun");
         GameObject g;
         if (prefab != null) g = Instantiate(prefab, parent, false);
@@ -258,20 +403,21 @@ public class ShotgunItem : ActorItem
     void Update()
     {
         recoil = Mathf.MoveTowards(recoil, 0, Time.deltaTime * 4.5f);
-        if (Reloading && Time.time - reloadStart >= reloadTime)
+        if (pump) UpdatePump();
+        else if (Reloading && Time.time - reloadStart >= reloadTime)
         {
             reloadStart = -1;
-            Loaded = 2;
+            loaded = 2;
         }
         // the fired cases pop out when the gun is broken open
-        if (Reloading && !ejected && Time.time - reloadStart > reloadTime * 0.3f) { ejected = true; Eject(spentAtReload); }
+        if (!pump && Reloading && !ejected && Time.time - reloadStart > reloadTime * 0.3f) { ejected = true; Eject(spentAtReload); }
         // up to the eye while RMB is held (not while reloading: the gun comes down to be loaded)
         Aim = Mathf.MoveTowards(Aim, aiming && !Reloading && Owner != null ? 1f : 0f, Time.deltaTime / Mathf.Max(0.01f, aimTime));
     }
     bool ejected; int spentAtReload;
 
-    /// <summary>0 .. 1 .. 0 over the reload (gun broken open and lowered at the middle).</summary>
-    float ReloadAmount => Reloading ? Mathf.Sin(Mathf.Clamp01((Time.time - reloadStart) / reloadTime) * Mathf.PI) : 0;
+    /// <summary>0 .. 1 .. 0 over the reload (gun broken open and lowered at the middle); the pump: 0 .. 1 while loading the tube.</summary>
+    float ReloadAmount => pump ? Mathf.SmoothStep(0, 1, loadPose) : Reloading ? Mathf.Sin(Mathf.Clamp01((Time.time - reloadStart) / reloadTime) * Mathf.PI) : 0;
 
     // ------------------------------------------------------------------ holding it
 
@@ -289,17 +435,20 @@ public class ShotgunItem : ActorItem
         var L = body.Look;
         float rel = ReloadAmount, rec = Mathf.SmoothStep(0, 1, recoil);
         // held low in front of the chest, the stock under the right forearm (close enough for the left hand to reach the forend)
-        Vector3 hipPos = L.TransformPoint(new Vector3(0.11f + 0.03f * rel, -0.29f - 0.05f * rel + 0.015f * rec, 0.16f - 0.06f * rec - 0.03f * rel));
+        // (the pump is longer: held further back, the stock along the forearm; loading it, rolled so the port under it faces the left hand)
+        float back = pump ? 0.05f : 0f;
+        Vector3 hipPos = L.TransformPoint(new Vector3(0.11f + 0.03f * rel, -0.29f - 0.05f * rel + 0.015f * rec, 0.16f - back - 0.06f * rec - 0.03f * rel));
         Vector3 aim = AimPoint(body, out _);
         Vector3 fwd = aim - hipPos;
         if (fwd.sqrMagnitude < 0.25f) fwd = L.forward;
-        Quaternion hipRot = Quaternion.LookRotation(fwd.normalized, L.up) * Quaternion.Euler(-14f * rec + 40f * rel, 0, -10f * rel);
+        Quaternion hipRot = Quaternion.LookRotation(fwd.normalized, L.up) * (pump ? Quaternion.Euler(-14f * rec - 4f * SlideBack + 12f * rel, 0, -40f * rel)
+                                                                                  : Quaternion.Euler(-14f * rec + 40f * rel, 0, -10f * rel));
         float a = Mathf.SmoothStep(0, 1, Aim);
         if (a <= 0) { gunPos = hipPos; gunRot = hipRot; return; }
         // at the eye: the line of sight (rear notch -> bead) runs through the eye along the look, so the bead sits on
         // whatever the view's centre is (= the aim point the pellets converge on); recoil kicks the muzzle up and back
         Quaternion adsRot = L.rotation * Quaternion.Euler(-9f * rec, 0, 0);
-        Vector3 adsPos = L.position + adsRot * new Vector3(0, -SightLine, aimEyeToGrip - 0.05f * rec);
+        Vector3 adsPos = L.position + adsRot * new Vector3(0, -Sight, aimEyeToGrip - 0.05f * rec);
         gunPos = Vector3.Lerp(hipPos, adsPos, a);
         gunRot = Quaternion.Slerp(hipRot, adsRot, a);
     }
@@ -318,11 +467,21 @@ public class ShotgunItem : ActorItem
         float a = Mathf.SmoothStep(0, 1, Aim);
         right.hasPole = true; right.pole = t.position + t.up * Mathf.Lerp(0.9f, 1.25f, a) + t.right * Mathf.Lerp(0.45f, 0.55f, a) - t.forward * 0.1f;
         // left hand under the forend, palm up, fingers round its right side; lets go to load
-        Vector3 fe = forend != null ? gunPos + gunRot * forend.localPosition : gunPos + f * 0.24f;
+        Vector3 feLocal = forend == null ? Vector3.forward * 0.24f
+                        : model != null ? model.transform.InverseTransformPoint(forend.position) : forend.localPosition;
+        Vector3 fe = gunPos + gunRot * feLocal;
         float rel = ReloadAmount;
         left.active = left.ik = true;
-        Vector3 under = fe - u * 0.045f - r * 0.035f - f * (0.03f + 0.07f * a);   // aiming: a little further back (arm's reach)
-        left.position = Vector3.Lerp(under, gunPos + f * 0.02f - r * 0.12f + u * 0.02f, rel);
+        Vector3 under = fe - u * 0.045f - r * 0.035f - f * ((pump ? 0f : 0.03f) + 0.07f * a);   // aiming: a little further back (arm's reach)
+        Vector3 loadAt = gunPos + f * 0.02f - r * 0.12f + u * 0.02f;
+        if (pump)
+        {
+            // thumb a shell up into the loading port, then down to the belt for the next one
+            float ph = loadStart >= 0 ? Mathf.Clamp01((Time.time - loadStart) / loadTime) : 1f;
+            float push = Mathf.Sin(ph * Mathf.PI);
+            loadAt = gunPos + gunRot * MossbergModel.LoadPort - u * (0.05f + 0.1f * (1 - push)) - r * 0.02f;
+        }
+        left.position = Vector3.Lerp(under, loadAt, rel);
         left.fingers = (f * 0.55f + r * 0.6f + u * 0.25f).normalized;
         left.thumb = (u * 0.5f - r * 0.3f + f * 0.7f).normalized;
         left.grip = 0.75f;
@@ -400,7 +559,8 @@ public class ShotgunItem : ActorItem
         if (Owner == null || model == null) return;
         RobotDamage.EnsureAll();
         ComputePose(Owner); PoseWorld(Owner);
-        Loaded--; ShotsFired++;
+        if (pump) Chambered = Chamber.Fired; else loaded--;
+        ShotsFired++;
         Vector3 m = muzzle != null ? muzzle.position : gunPos + gunRot * Vector3.forward * 0.55f;
         Vector3 aim = target ?? AimPoint(Owner, out _);
         Vector3 dir0 = (aim - m).sqrMagnitude > 0.01f ? (aim - m).normalized : gunRot * Vector3.forward;
@@ -534,14 +694,18 @@ public class ShotgunItem : ActorItem
         {
             var c = new GameObject("Spent shell");
             float side = count == 1 ? 0.5f : i - 0.5f;   // one fired barrel: the right one (fired first)
-            c.transform.SetPositionAndRotation(gunPos + gunRot * new Vector3(side * 0.024f, 0.06f, 0.055f), gunRot);
+            // the pump throws it out of the port on the right, sideways and a little up and back
+            c.transform.SetPositionAndRotation(gunPos + gunRot * (pump ? MossbergModel.Port : new Vector3(side * 0.024f, 0.06f, 0.055f)),
+                                               pump ? gunRot * Quaternion.Euler(0, 90, 0) : gunRot);
             var hull = Box(c.transform, "hull", new Vector3(0, 0, 0.015f), new Vector3(0.0185f, 0.025f, 0.0185f), shellRed ??= Mat(new Color(0.65f, 0.08f, 0.06f), 0.35f), PrimitiveType.Cylinder);
             hull.transform.localRotation = Quaternion.Euler(90, 0, 0);
             var head = Box(c.transform, "head", new Vector3(0, 0, -0.008f), new Vector3(0.02f, 0.006f, 0.02f), shellBrass ??= Mat(new Color(0.78f, 0.6f, 0.25f), 0.7f, 1f), PrimitiveType.Cylinder);
             head.transform.localRotation = Quaternion.Euler(90, 0, 0);
             var col = c.AddComponent<CapsuleCollider>(); col.direction = 2; col.radius = 0.0095f; col.height = 0.065f; col.center = new Vector3(0, 0, 0.01f);
             var rb = c.AddComponent<Rigidbody>(); rb.mass = 0.008f;
-            Vector3 v = (Owner != null ? Owner.Velocity : Vector3.zero) + gunRot * new Vector3(side * 0.6f + Random.Range(-0.15f, 0.15f), 2.2f, -1.6f + Random.Range(-0.2f, 0.2f));
+            Vector3 v = (Owner != null ? Owner.Velocity : Vector3.zero) + gunRot * (pump
+                ? new Vector3(2.2f + Random.Range(-0.3f, 0.3f), 1.3f + Random.Range(-0.2f, 0.2f), -0.5f + Random.Range(-0.2f, 0.2f))
+                : new Vector3(side * 0.6f + Random.Range(-0.15f, 0.15f), 2.2f, -1.6f + Random.Range(-0.2f, 0.2f)));
             Vector3 w = Random.insideUnitSphere * 15f;
             if (SimFlake.Net.NetSession.IsClient)
             {

@@ -601,7 +601,8 @@ public class NetTestRunner : MonoBehaviour
 
         var hostA = PuppetNamed(net, hostName);
         if (hostA == null) { Debug.Log($"[NetTest] gun: no astronaut named '{hostName}' here"); result[0] = false; yield break; }
-        yield return ShootAt(me, g, BoneOf(hostA.Go, "LowerLeg.L"), "the host's shin");
+        // at the foot: the LowerLeg bone starts at the knee, and a spread round it reaches the thigh (it killed once: 4 x 14 + 3 x 9 + hips)
+        yield return ShootAt(me, g, BoneOf(hostA.Go, "Foot.L"), "the host's shin and foot");
         yield return new WaitForSecondsRealtime(2f);
         bool aliveAfterShin = !hostA.Dead;
         Debug.Log($"[NetTest] gun: after the shin shot the host's astronaut is {(aliveAfterShin ? "alive" : "DEAD")}");
@@ -650,6 +651,29 @@ public class NetTestRunner : MonoBehaviour
             Debug.Log($"[NetTest] gun: {p.Name}'s body: hips {hh:0.00} m above the ground ({(lying ? "lying" : "NOT LYING")})");
             ok &= lying;
         }
+
+        // the item menu on a client: the Mossberg straight into the hand (fire, pump: the case flies out here and on the host),
+        // then a hammer (the host makes it, tells everyone, we pick it up)
+        SimMenu.GiveGun(me, ShotgunItem.PumpLabel);
+        var mg = me.Hotbar.Current as ShotgunItem;
+        if (mg != null && mg.pump)
+        {
+            yield return new WaitForSecondsRealtime(1f);
+            int e0 = mg.ShellsEjected;
+            mg.FireAt(me.transform.position + me.transform.forward * 5f - Vector3.up * 1.2f);
+            yield return new WaitForSecondsRealtime(0.4f);
+            mg.StartPump();
+            yield return new WaitForSecondsRealtime(mg.pumpTime + 1.5f);
+            Debug.Log($"[NetTest] gun: Mossberg from the item menu: chamber {mg.Chambered}, tube {mg.Tube}, cases out {mg.ShellsEjected - e0} (want Live, 4, 1)");
+            ok &= mg.Chambered == ShotgunItem.Chamber.Live && mg.Tube == 4 && mg.ShellsEjected - e0 == 1;
+        }
+        else { Debug.Log("[NetTest] gun: no Mossberg from the item menu"); ok = false; }
+        HammerItem.GiveNew(me);
+        HammerItem hi = null;
+        for (float t0 = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t0 < 6f && hi == null;) { hi = me.GetComponentInChildren<HammerItem>(); yield return null; }
+        Debug.Log($"[NetTest] gun: hammer from the item menu: {(hi != null ? $"in hand ({hi.Hammer?.name})" : "NOT GOT")}");
+        ok &= hi != null;
+        yield return new WaitForSecondsRealtime(2f);          // the host sees it carried
         result[0] = ok;
     }
 

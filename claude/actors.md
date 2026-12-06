@@ -11,8 +11,24 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
 - **Multiplayer** (`claude/multiplayer.md`): every joined player gets an astronaut of their own, simulated on their machine and shown
   elsewhere as a stripped puppet posed from bone snapshots. An item that other players must see in a particular state overrides
   `ActorItem.NetState` (sign: tag id; command device: command + flash); `ActorItem.WorldModel` is the model in hand. Items that
-  can lie in the world (the shotgun) register with `ItemPickup.RegisterKind` (give, model, mass): dropped where their holder dies,
+  can lie in the world (the shotgun, the Mossberg) register with `ItemPickup.RegisterKind` (give, model, mass): dropped where their holder dies,
   made on other players' astronauts, copied to clients.
+- **Item menu and guns** (2026-12-05, the user's call): the **Konami code** (↑ ↑ ↓ ↓ ← → ← → B A, keys at most 1.5 s apart) with the
+  command device in hand opens the item menu (`Tools/SimMenuItemMenu.cs`; it replaced the typed code `shotgun`; arrow keys reach
+  codes as ↑ ↓ ← →, `CommandDeviceItem.Arrows`). The arrows also drive the rover while you type them (arrow-key drive is always on).
+  Click or 1-3: SHOTGUN (sawn-off double-barrel), MOSSBERG 500, ROCK PICK HAMMER, straight into the hand (Esc closes; it counts as
+  `SimMenu.IsOpen`). Guns are made locally (`SimMenu.GiveGun`, also on a network client: the host learns from the hotbar labels);
+  a hammer is a new world object (`HammerItem.GiveNew`/`SpawnFor`, a scene root "Rock pick hammer (item menu N)", at most 8 per
+  world; on a client the host makes it and sends `HammerSpawn`, everyone makes the same one by name, it syncs as a body, the asker
+  picks it up). Not a claw hammer: the URC rock pick is the only hammer modelled.
+  **Mossberg 500** (`ShotgunItem` with `pump`, model `MossbergModel`: the 18.5" 6-shot pump built in code from its published size:
+  1.003 m, 470 mm barrel, 14" pull, drops 1.5" / 2.5", 3.1 kg; receiver, tube, forend and its 95 mm stroke sized from photos,
+  estimates). 5 in the tube + 1 chambered, 9 pellets of 00 buck in a 0.8 deg cone (cylinder bore; the sawn-off double is 2.2 deg).
+  LMB fires a live chambered shell; with a fired case or nothing chambered LMB pumps (0.42 s: the forend, action bars and bolt slide
+  back, the case flies out of the port on the right, forward chambers the next from the tube); empty, it clicks. R loads the tube
+  one shell per 0.6 s through the loading port until full (left hand to the port, gun rolled); LMB stops loading. RMB: along the
+  receiver's flat top to the brass bead. `NetState` = cases ejected, so other players' copies pump and drop the same cases.
+  Test: `--shotgun-shots` (Konami code timing, menu, both guns; pictures `0a_item_menu`, `m1`..`m8`).
 - **Health, damage and death** (`ActorHealth`, `Ragdoll`; 2026-12-05): every astronaut (AstronautController adds it) and network
   puppet has hidden health, 100, back to full from nothing in 60 s. Weapons hit body parts: capsules between bones (ray maths,
   no colliders, so lidar / footing / pointing rays don't change), each with its damage per 00-buckshot pellet at full power:

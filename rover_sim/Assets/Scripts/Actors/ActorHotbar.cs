@@ -74,7 +74,14 @@ public class ActorHotbar : MonoBehaviour
         }
         // typed codes: also while the pose wheel has the mouse (T is in the code, and fast typists still hold it on the next key)
         if (owner.IsControlled && !SimMenu.IsOpen && !owner.scripted)
+        {
+            // arrow keys (no characters of their own) as ↑ ↓ ← →, in the order of CommandDeviceItem.Arrows
+            if (Input.GetKeyDown(KeyCode.UpArrow)) Typed('↑', Time.unscaledTime);
+            if (Input.GetKeyDown(KeyCode.DownArrow)) Typed('↓', Time.unscaledTime);
+            if (Input.GetKeyDown(KeyCode.LeftArrow)) Typed('←', Time.unscaledTime);
+            if (Input.GetKeyDown(KeyCode.RightArrow)) Typed('→', Time.unscaledTime);
             foreach (char c in Input.inputString) Typed(c, Time.unscaledTime);
+        }
         var it = Current;
         if (it == null) return;
         if (input)

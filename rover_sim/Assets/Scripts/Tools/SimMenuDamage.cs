@@ -112,6 +112,8 @@ public partial class SimMenu
         : d.GetComponentsInChildren<Collider>().Where(c => c.attachedArticulationBody == null || d.onlyBody == null || c.attachedArticulationBody == d.onlyBody)
            .Select(c => c.bounds).Aggregate((Bounds?)null, (acc, b) => { if (acc == null) return b; var x = acc.Value; x.Encapsulate(b); return x; })?.center ?? d.transform.position;
 
+    static float TubeFill(ShotgunItem g) => ShotgunItem.TubeCapacity - g.Tube + 0.5f;
+
     System.Collections.IEnumerator FireUntil(ShotgunItem gun, System.Func<bool> done, int maxShots, AstronautController a, Damageable aimAt)
     {
         for (int i = 0; i < maxShots && !done(); i++)
@@ -135,44 +137,54 @@ public partial class SimMenu
         a.scripted = true;
         yield return null;   // an astronaut brought in just now fills its hotbar in Start
         if (a.Hotbar.items.Count == 0) a.Hotbar.Refresh();
-        // 0. the gun is secret: type the code with the command device in hand, it drops in front, E picks it up
+        // 0. the guns are secret: the Konami code with the command device in hand opens the item menu (arrows as ↑ ↓ ← →)
         if (a.Hotbar.items.Any(it => it is ShotgunItem)) Debug.LogError("[ShotgunShots] the astronaut starts with a shotgun (should be secret)");
         int devIndex = a.Hotbar.items.FindIndex(it => it is CommandDeviceItem), signIndex = a.Hotbar.items.FindIndex(it => it is SignItem);
-        System.Func<int> pickups = () => ItemPickup.All.Count(k => k != null && k.label == "SHOTGUN");
+        System.Func<int> pickups = () => ItemPickup.All.Count(k => k != null && k.label == ShotgunItem.PumpLabel);
         System.Collections.IEnumerator TypeCode(string text, float gap)
         {
             foreach (char c in text) { a.Hotbar.Typed(c, Time.unscaledTime); float t0 = Time.unscaledTime; while (Time.unscaledTime - t0 < gap) yield return null; }
         }
-        if (signIndex >= 0) { a.Hotbar.Select(signIndex); yield return TypeCode("shotgun", 0.1f); }
-        Debug.Log($"[ShotgunShots] code typed with the sign in hand: pickups {pickups()} (want 0)");
+        if (signIndex >= 0) { a.Hotbar.Select(signIndex); yield return TypeCode(KonamiCode, 0.1f); }
+        Debug.Log($"[ShotgunShots] Konami code with the sign in hand: item menu {ItemMenuOpen} (want False)");
         if (devIndex < 0) { Debug.LogError("[ShotgunShots] the astronaut has no command device"); Application.Quit(1); yield break; }
         a.Hotbar.Select(devIndex);
-        yield return TypeCode("shot", 0.2f);
+        yield return TypeCode(KonamiCode.Substring(0, 5), 0.2f);
         { float t0 = Time.unscaledTime; while (Time.unscaledTime - t0 < 1.6f) yield return null; }
-        yield return TypeCode("gun", 0.2f);
-        Debug.Log($"[ShotgunShots] code typed with a 1.6 s pause: pickups {pickups()} (want 0)");
-        yield return TypeCode("shotgun", 1.3f);
-        Debug.Log($"[ShotgunShots] code typed with 1.3 s gaps: pickups {pickups()} (want 1)");
-        var drop = ItemPickup.All.FirstOrDefault(k => k != null && k.label == "SHOTGUN");
-        if (drop == null) { Debug.LogError("[ShotgunShots] no shotgun dropped"); Application.Quit(1); yield break; }
-        a.scriptPitch = 35;
-        yield return Wait(1.5f);
-        Vector3 rel = a.transform.InverseTransformPoint(drop.transform.position);
-        Debug.Log($"[ShotgunShots] dropped shotgun at {rel.x:F2} right, {rel.y:F2} up, {rel.z:F2} ahead of the astronaut, resting {drop.GetComponent<Rigidbody>().IsSleeping()}, " +
-                  $"in reach {ItemPickup.Nearest(a) == drop}");
-        yield return Grab(dir, "0a_shotgun_dropped");
-        ShotgunItem.DropFor(a);   // typed again before picking up: still one on the ground
-        yield return null;
-        Debug.Log($"[ShotgunShots] code typed again: pickups {pickups()} (want 1)");
-        drop = ItemPickup.All.FirstOrDefault(k => k != null && k.label == "SHOTGUN");
-        yield return Wait(1.5f);
-        var got = ItemPickup.Nearest(a)?.PickUp(a);
+        yield return TypeCode(KonamiCode.Substring(5), 0.2f);
+        Debug.Log($"[ShotgunShots] Konami code with a 1.6 s pause: item menu {ItemMenuOpen} (want False)");
+        yield return TypeCode(KonamiCode, 1.3f);
+        Debug.Log($"[ShotgunShots] Konami code with 1.3 s gaps: item menu {ItemMenuOpen} (want True)");
+        if (!ItemMenuOpen) { Debug.LogError("[ShotgunShots] the item menu didn't open"); Application.Quit(1); yield break; }
+        yield return Wait(0.3f);
+        yield return Grab(dir, "0a_item_menu");
+        PickMenuItem(0);
         yield return null;
         var gun = a.Hotbar.Current as ShotgunItem;
-        Debug.Log($"[ShotgunShots] E: picked up {got?.itemName}, selected {a.Hotbar.Current?.itemName} in slot {a.Hotbar.selected + 1}, pickups {pickups()} (want 0)");
-        if (gun == null) { Debug.LogError("[ShotgunShots] no shotgun in hand after picking up"); Application.Quit(1); yield break; }
-        a.Hotbar.Select(devIndex); yield return TypeCode("shotgun", 0.1f);
-        Debug.Log($"[ShotgunShots] code typed while carrying one: pickups {pickups()} (want 0)");
+        Debug.Log($"[ShotgunShots] item menu 1: in hand {a.Hotbar.Current?.itemName} (slot {a.Hotbar.selected + 1}), menu open {ItemMenuOpen} (want SHOTGUN, False)");
+        if (gun == null || gun.pump) { Debug.LogError("[ShotgunShots] no double-barrel in hand from the item menu"); Application.Quit(1); yield break; }
+        OpenItemMenu(a); PickMenuItem(0); yield return null;
+        Debug.Log($"[ShotgunShots] item menu 1 again: shotguns carried {a.Hotbar.items.Count(it => it is ShotgunItem)} (want 1)");
+        // the Mossberg lies in the world like any dropped item: E picks it up
+        ShotgunItem.DropFor(a, ShotgunItem.PumpLabel);
+        a.scriptPitch = 35;
+        yield return Wait(1.5f);
+        var drop = ItemPickup.All.FirstOrDefault(k => k != null && k.label == ShotgunItem.PumpLabel);
+        if (drop != null)
+        {
+            Vector3 rel = a.transform.InverseTransformPoint(drop.transform.position);
+            Debug.Log($"[ShotgunShots] dropped Mossberg at {rel.x:F2} right, {rel.y:F2} up, {rel.z:F2} ahead, resting {drop.GetComponent<Rigidbody>().IsSleeping()}, in reach {ItemPickup.Nearest(a) == drop}");
+        }
+        yield return Grab(dir, "0b_mossberg_dropped");
+        ShotgunItem.DropFor(a, ShotgunItem.PumpLabel);   // again before picking up: still one on the ground
+        yield return null;
+        Debug.Log($"[ShotgunShots] dropped again: Mossbergs lying {pickups()} (want 1)");
+        yield return Wait(0.5f);
+        var got = ItemPickup.Nearest(a)?.PickUp(a);
+        yield return null;
+        var pumpGun = a.Hotbar.Current as ShotgunItem;
+        Debug.Log($"[ShotgunShots] E: picked up {got?.itemName}, selected {a.Hotbar.Current?.itemName}, lying {pickups()} (want MOSSBERG 500, 0), loaded {pumpGun?.Loaded} (want 6)");
+        if (pumpGun == null || !pumpGun.pump) { Debug.LogError("[ShotgunShots] no Mossberg in hand"); Application.Quit(1); yield break; }
         a.Hotbar.Select(a.Hotbar.items.IndexOf(gun));
         a.scriptPitch = 0;
         yield return Wait(0.6f);
@@ -271,6 +283,81 @@ public partial class SimMenu
         yield return Wait(gun.reloadTime * 0.6f);
         a.thirdPersonOrbit = 0; a.thirdPersonDistance = 2.6f;
         a.SetView(AstronautController.ViewMode.FirstPerson);
+
+        // 2b. the Mossberg 500: held, fired, pumped (a case out of the port), emptied, loaded through the bottom, aimed
+        {
+            a.Hotbar.Select(a.Hotbar.items.IndexOf(pumpGun));
+            a.SetView(AstronautController.ViewMode.ThirdPerson);
+            a.thirdPersonDistance = 2.2f; a.thirdPersonOrbit = 90; a.scriptPitch = 5;
+            yield return Wait(0.6f);
+            yield return Grab(dir, "m1_tp_side");
+            a.thirdPersonOrbit = 150; yield return Wait(0.3f);
+            yield return Grab(dir, "m2_tp_front");
+            a.thirdPersonOrbit = 60; yield return Wait(0.3f);
+            AimAt(a, a.transform.position + a.transform.forward * 6f - Vector3.up * 0.5f); yield return Wait(0.2f);
+            int ej0 = pumpGun.ShellsEjected;
+            pumpGun.Primary(); yield return Wait(0.3f);
+            var ch1 = pumpGun.Chambered;
+            pumpGun.Primary();                                   // fired case chambered: this pumps
+            yield return Wait(pumpGun.pumpTime * 0.5f);
+            yield return Grab(dir, "m3_tp_pump_back");
+            yield return Wait(pumpGun.pumpTime * 0.7f);
+            Debug.Log($"[ShotgunShots] mossberg: after a shot chamber {ch1} (want Fired); LMB pumped: ejected {pumpGun.ShellsEjected - ej0}, chamber {pumpGun.Chambered}, tube {pumpGun.Tube} (want 1, Live, 4)");
+            // fire it dry: shoot, pump, ... (5 more shots, the last pump leaves the chamber empty)
+            int shots = 0;
+            for (int k = 0; k < 20 && pumpGun.Loaded > 0; k++)
+            {
+                while (pumpGun.Pumping) yield return null;
+                if (pumpGun.Chambered == ShotgunItem.Chamber.Live) shots++;
+                pumpGun.Primary(); yield return Wait(0.15f);
+            }
+            while (pumpGun.Pumping) yield return null;
+            if (pumpGun.Chambered == ShotgunItem.Chamber.Fired) { pumpGun.Primary(); yield return Wait(pumpGun.pumpTime + 0.1f); }
+            int ej1 = pumpGun.ShellsEjected;
+            pumpGun.Primary(); yield return Wait(0.2f);          // empty: a click
+            Debug.Log($"[ShotgunShots] mossberg: {shots} more shots, then empty: loaded {pumpGun.Loaded}, chamber {pumpGun.Chambered}, ejected in all {pumpGun.ShellsEjected - ej0}, " +
+                      $"click ejected {pumpGun.ShellsEjected - ej1} (want 5, 0, Empty, 6, 0)");
+            pumpGun.Reload();
+            yield return Wait(pumpGun.loadTime * 1.5f);
+            a.thirdPersonOrbit = 120; yield return Wait(0.1f);
+            yield return Grab(dir, "m4_tp_loading");
+            yield return Wait(pumpGun.loadTime * TubeFill(pumpGun));
+            Debug.Log($"[ShotgunShots] mossberg: R loaded the tube to {pumpGun.Tube}, loading {pumpGun.Reloading} (want 5, False)");
+            pumpGun.Primary(); yield return Wait(pumpGun.pumpTime + 0.1f);
+            Debug.Log($"[ShotgunShots] mossberg: pumped a shell in: chamber {pumpGun.Chambered}, tube {pumpGun.Tube}, loaded {pumpGun.Loaded} (want Live, 4, 5)");
+            // a partial load stopped by LMB: fires at once
+            pumpGun.Reload(); yield return Wait(pumpGun.loadTime * 0.5f);
+            int sf = pumpGun.ShotsFired; pumpGun.Primary(); yield return Wait(0.2f);
+            Debug.Log($"[ShotgunShots] mossberg: LMB while loading: fired {pumpGun.ShotsFired - sf}, loading {pumpGun.Reloading} (want 1, False)");
+            while (pumpGun.Pumping) yield return null;
+            pumpGun.Primary(); yield return Wait(pumpGun.pumpTime + 0.1f);
+            // first person: hip, then the bead on the view's centre down the receiver
+            a.SetView(AstronautController.ViewMode.FirstPerson); a.scriptPitch = 0;
+            yield return StandAndAim(a, rd.parts.FirstOrDefault(p => p.kind == Damageable.Kind.Electronics) ?? rd.parts[0], fwd + body.right * 0.8f, 4f);
+            yield return Wait(0.3f);
+            yield return Grab(dir, "m5_fp_hip");
+            pumpGun.aiming = true; yield return Wait(0.5f);
+            var view = ViewCamera();
+            if (view != null)
+            {
+                Vector3 c = new Vector3(view.pixelWidth / 2f, view.pixelHeight / 2f, 0);
+                Vector3 rs = view.WorldToScreenPoint(pumpGun.RearSightTop) - c, fs = view.WorldToScreenPoint(pumpGun.FrontSightTop) - c;
+                Debug.Log($"[ShotgunShots] mossberg sights: aim {pumpGun.Aim:F2}, receiver top {rs.x:0.0},{rs.y:0.0} px, bead top {fs.x:0.0},{fs.y:0.0} px from the centre (depth {rs.z:F2} / {fs.z:F2} m)");
+            }
+            yield return Grab(dir, "m6_fp_aim");
+            AimAt(a, a.transform.position + a.transform.right * 3f + a.transform.forward * 2f); yield return Wait(0.3f);
+            pumpGun.Primary(); yield return Wait(0.06f);
+            yield return Grab(dir, "m7_fp_aim_recoil");
+            yield return Wait(0.3f);
+            pumpGun.Primary(); yield return Wait(pumpGun.pumpTime * 0.45f);
+            yield return Grab(dir, "m8_fp_aim_pump");
+            yield return Wait(pumpGun.pumpTime);
+            pumpGun.aiming = false;
+            Debug.Log($"[ShotgunShots] mossberg: {pumpGun.ShotsFired} shots, {pumpGun.Pumps} pumps, {pumpGun.ShellsEjected} cases out");
+            a.Hotbar.Select(a.Hotbar.items.IndexOf(gun));
+            a.thirdPersonOrbit = 0; a.thirdPersonDistance = 2.6f;
+            yield return Wait(0.5f);
+        }
 
         // 3. a drive motor
         var motor = rd.parts.FirstOrDefault(p => p.kind == Damageable.Kind.DriveMotor);

@@ -9,8 +9,9 @@ using TMPro;
 /// big letters (and READY / SENDING / SENT); it is held like a phone, screen to the eyes, and comes up closer for a moment
 /// whenever a button is pressed so it can be read. Not on ROS yet: subscribe to
 /// <see cref="Sent"/> (or publish from it) once the rover side has a topic for it.
-/// Typed codes: while the device is in hand, letters typed on the keyboard (at most <see cref="CodeKeyGap"/> s apart) are
-/// matched against codes registered with <see cref="AddCode"/>; a match flashes the screen and runs the code's action.
+/// Typed codes: while the device is in hand, letters and arrow keys (as ↑ ↓ ← →) pressed at most <see cref="CodeKeyGap"/> s apart
+/// are matched against codes registered with <see cref="AddCode"/>; a match flashes the screen and runs the code's action (the
+/// Konami code ↑↑↓↓←→←→BA opens the item menu, <c>Tools/SimMenuItemMenu.cs</c>).
 /// </summary>
 public class CommandDeviceItem : ActorItem
 {
@@ -23,9 +24,11 @@ public class CommandDeviceItem : ActorItem
     /// <summary>Most time between two keys of a typed code (s).</summary>
     public const float CodeKeyGap = 1.5f;
     static readonly Dictionary<string, Action<AstronautController>> codes = new Dictionary<string, Action<AstronautController>>();
-    /// <summary>Register a code (lower case letters/digits) typed with the device in hand.</summary>
+    /// <summary>Register a code (lower case letters/digits, arrows as ↑ ↓ ← →) typed with the device in hand.</summary>
     public static void AddCode(string code, Action<AstronautController> action) { codes[code.ToLowerInvariant()] = action; }
     string typed = "";
+    /// <summary>What the arrow keys type into codes.</summary>
+    public static readonly char[] Arrows = { '↑', '↓', '←', '→' };
     float lastKeyAt = -10f;
 
     /// <summary>One typed character (from <see cref="ActorHotbar"/>; tests call it too). 'now' in unscaled seconds.</summary>
@@ -33,7 +36,7 @@ public class CommandDeviceItem : ActorItem
     {
         if (now - lastKeyAt > CodeKeyGap) typed = "";
         lastKeyAt = now;
-        if (!char.IsLetterOrDigit(c)) { typed = ""; return; }
+        if (!char.IsLetterOrDigit(c) && Array.IndexOf(Arrows, c) < 0) { typed = ""; return; }
         typed += char.ToLowerInvariant(c);
         if (typed.Length > 32) typed = typed.Substring(typed.Length - 32);
         foreach (var kv in codes)
