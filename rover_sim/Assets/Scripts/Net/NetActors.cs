@@ -265,6 +265,8 @@ namespace SimFlake.Net
         public ActorHealth Health { get; private set; }
         /// <summary>A body: on the host its ragdoll moves it (not the snapshots any more); on a client the spawn said so.</summary>
         public bool Dead { get; private set; }
+        /// <summary>Posed from at least one snapshot (not standing in the prefab's rest pose).</summary>
+        public bool Shown => sampled;
         /// <summary>The sender's hotbar, item names in order (a runtime item, e.g. the shotgun, is shown from its kind).</summary>
         public string[] ItemLabels { get; private set; } = new string[0];
 

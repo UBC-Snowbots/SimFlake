@@ -247,6 +247,12 @@ joined), client `--net-test-expect-chat "text"` (another player's line containin
 reason and go back to the title). Both: `--net-test-traffic <seconds>` logs the traffic of each period by message id, on the
 wire and with IP/UDP headers (`NetTraffic`). `--net-discover` logs every address a host answered from.
 
+Phase 5 flags (more): `--net-test-menu` (the menu without a window: with `-batchmode` and graphics a client plays its
+astronaut and gets the death view; the iGPU renders at full speed, Xephyr's software GL at ~1 fps is too slow for timed checks),
+host `--net-test-control` (plays its own astronaut; when it dies its death view must follow the body down, pictures
+`host_death_view_*.jpg`); with a menu, `--net-test-expect-death` checks the client's death view the same way (`death_view_*.jpg`),
+and `--net-test-gun` checks that the cases our reload popped out lie on the ground.
+
 Phase 5 flags: client `--net-test-gun` (calls up the shotgun through the host, picks it up, shoots the host's astronaut (named by
 `--net-test-host-name`, default Rowan) in the shin (must live), then the chest (must die), another player in the head (must die),
 the rover; the bodies must lie: hips < 0.5 m above the ground), client `--net-test-expect-death` (must be told it died, lose its
@@ -335,6 +341,13 @@ Results 2026-12-05 (phase 5, dev laptop, all on one machine):
 - Single player: `--shotgun-shots` (headless now: its menu pictures are skipped in batchmode), `--hammer-test`,
   `--lander-test`; phase 3 regression (props, valve, hammer, debris, chat): PASS; SelfTest, CheckMissingRefs 0.
 
+Results 2026-12-05 (after the user's report: shells hung in the air on clients, the view should stay in a dead player's eyes):
+- Spent cases on a client fall by hand (`ShellFall`: gravity, rays, bounces, then on their side; physics doesn't run there): 2/2
+  on the ground (0.009-0.010 m above it) after a reload.
+- Death view: eyes above the ground at 0 / 0.5 / 1.5 / 3 s after death: host 1.65 / 1.49 / 0.40 / 0.11 m, client 1.64 / 1.31 /
+  0.24 / 0.14 m; pictures checked (falling, then lying on the side looking at the rover; own head hidden). Combat, props, shotgun,
+  hammer and lander tests, SelfTest, CheckMissingRefs: PASS / 0.
+
 ## Plan
 
 1. **Phase 1, spectators: done.** Not yet: a dedicated-host mode, a NETWORK test of the title/Esc UI with pictures,
@@ -349,7 +362,7 @@ Results 2026-12-05 (phase 5, dev laptop, all on one machine):
 4. **Phase 4, lobby polish: done** (above). Not done: ready flags (START FOR EVERYONE is enough so far), bans (a removed player
    can join again). Next if wanted: the bandwidth cuts above (still things at a few Hz, bones only when moving).
 5. **Phase 5, weapons, health, death: done** (above). Not done: other damage than weapons (the rover running someone over, falls),
-   the shotgun's own state (shells loaded) isn't the host's (each machine counts its own), a client's view of who it hit can
+   other players' spent cases aren't shown (only your own), the shotgun's own state (shells loaded) isn't the host's (each machine counts its own), a client's view of who it hit can
    differ a little from the host's (interpolation: the host decides), dead bodies stay for the whole world.
 5. Later if needed: our own UDP transport (another `INetTransport`), several rovers (needs ROS namespaces: one rover per scene
    today because rovers share topics).

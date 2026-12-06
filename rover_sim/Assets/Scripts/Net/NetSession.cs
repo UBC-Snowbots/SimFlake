@@ -514,7 +514,7 @@ namespace SimFlake.Net
             // our own astronaut: simulated here against the frozen world, sent to the host (OwnSpawn at the next refresh)
             OwnAstronaut = SpawnOwnAstronaut();
             nextOwnRefresh = 0;
-            if (OwnAstronaut != null && SimMenu.Instance != null && !Application.isBatchMode) SimMenu.Instance.NetControl(OwnAstronaut);
+            if (OwnAstronaut != null && SimMenu.Instance != null && (!Application.isBatchMode || Flag("--net-test-menu"))) SimMenu.Instance.NetControl(OwnAstronaut);
         }
 
         /// <summary>This client's astronaut (its saved look, the player's name), next to the rover's right side; each
@@ -561,6 +561,7 @@ namespace SimFlake.Net
 
         void ClientOwnRefresh()
         {
+            if (YouAreDead) return;                     // nothing of ours goes out any more (no respawn)
             gone.Clear(); changed.Clear();
             ownActors.Refresh(gone, changed);
             foreach (int id in gone) { NetActorsHost.WriteDespawn(w, clientSeq, id, NetProtocol.OwnDespawn); transport.Send(hostPeer, w.Data, w.Length, NetDelivery.Reliable); }

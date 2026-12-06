@@ -521,8 +521,15 @@ public class ShotgunItem : ActorItem
             head.transform.localRotation = Quaternion.Euler(90, 0, 0);
             var col = c.AddComponent<CapsuleCollider>(); col.direction = 2; col.radius = 0.0095f; col.height = 0.065f; col.center = new Vector3(0, 0, 0.01f);
             var rb = c.AddComponent<Rigidbody>(); rb.mass = 0.008f;
-            rb.velocity = (Owner != null ? Owner.Velocity : Vector3.zero) + gunRot * new Vector3(side * 0.6f + Random.Range(-0.15f, 0.15f), 2.2f, -1.6f + Random.Range(-0.2f, 0.2f));
-            rb.angularVelocity = Random.insideUnitSphere * 15f;
+            Vector3 v = (Owner != null ? Owner.Velocity : Vector3.zero) + gunRot * new Vector3(side * 0.6f + Random.Range(-0.15f, 0.15f), 2.2f, -1.6f + Random.Range(-0.2f, 0.2f));
+            Vector3 w = Random.insideUnitSphere * 15f;
+            if (SimFlake.Net.NetSession.IsClient)
+            {
+                // physics doesn't run on a network client: it falls by hand
+                rb.isKinematic = true;
+                var f = c.AddComponent<ShellFall>(); f.velocity = v; f.spin = w;
+            }
+            else { rb.velocity = v; rb.angularVelocity = w; }
             Destroy(c, 30f);
         }
     }

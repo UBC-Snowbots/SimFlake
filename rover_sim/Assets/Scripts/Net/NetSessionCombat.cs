@@ -300,20 +300,36 @@ namespace SimFlake.Net
             return false;
         }
 
+        /// <summary>Client: the head bone of our body (the host's puppet of it, dead, posed), or null until it is here.</summary>
+        Transform OwnBodyHead()
+        {
+            foreach (var p in puppets.Values)
+                if (p.Dead && p.Shown && p.Go != null && p.Name == PlayerName)
+                    foreach (var t in p.Go.GetComponentsInChildren<Transform>()) if (t.name == "Head") return t;
+            return null;
+        }
+
         void ClientDied(string cause)
         {
             if (YouAreDead) return;
             YouAreDead = true;
             var own = OwnAstronaut;
             OwnAstronaut = null;
+            bool view = false;
             if (own != null)
             {
-                if (own.IsControlled) own.Release();
-                Destroy(own.gameObject);                 // the host's ragdoll is our body now (it comes as an astronaut of its own)
+                bool controlled = own.IsControlled;
+                if (controlled) own.Release();
+                // our view stays in the eyes: on the host's body (it comes as an astronaut of its own a moment later) as it falls
+                if (controlled && SimMenu.Instance != null && own is AstronautController ac && ac.HeadBone != null)
+                {
+                    SimMenu.Instance.StartDeathView(ac.Look, ac.HeadBone, OwnBodyHead);
+                    view = true;
+                }
+                Destroy(own.gameObject);                 // the host's ragdoll is our body now
             }
             Debug.Log($"[Net] you died: {cause}");
-            SimMenu.NetToast("YOU DIED");
-            if (SimMenu.Instance != null) SimMenu.Instance.NetSpectate();
+            if (!view) { SimMenu.NetToast("YOU DIED"); if (SimMenu.Instance != null) SimMenu.Instance.NetSpectate(); }
         }
     }
 }

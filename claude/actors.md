@@ -21,8 +21,12 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   At 0: `AstronautController` lets go (control released, CharacterController, Animator and footprints off, hotbar off), items of a
   registered kind drop as pickups, and `Ragdoll.Make` turns the skeleton into 11 rigid bodies (pelvis on the topmost skinned bone,
   chest, head, upper / lower arms and legs; capsules from the bones; CharacterJoints; ~85 kg; parts don't collide with each other)
-  pushed by the pellets that killed. The body stays. Tab skips dead actors (`Actor.CanControl`). No respawn (a new world brings
-  everyone back). In multiplayer the host decides all of it (`claude/multiplayer.md`, phase 5).
+  pushed by the pellets that killed. The body stays. Tab skips dead actors (`Actor.CanControl`) and doesn't bring in a fresh
+  astronaut once someone has died (or on a network client). No respawn (a new world brings everyone back).
+  **Death view** (`Tools/SimMenuDeath.cs`): if you were playing the one who died, the view stays in their eyes as the body falls
+  (the eye's pose relative to the head bone at the moment of death, following that bone; the head and helmet hidden from this
+  camera only). On a network client it follows the host's body puppet once it arrives (the view holds still until then).
+  Tab or V leaves the body and follows the rover. In multiplayer the host decides all of it (`claude/multiplayer.md`, phase 5).
 - **Model:** Quaternius Ultimate Modular Men (CC0, `ThirdParty/Quaternius/UltimateModularMen`, 11 FBX from poly.pizza, 86 MB because each
   embeds the 24 clips; licence file next to them): Casual, Hoodie, Worker, Farmer, Beach, Punk, Adventurer, Business, Swat, King, SpaceSuit.
   All share one 62-bone skeleton (same bone order). Skeleton, Animator and clips come from `Spacesuit.fbx`; the others give meshes only.

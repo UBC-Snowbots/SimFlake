@@ -263,7 +263,7 @@ namespace SimFlake.Net
             var mc = root != null ? root.GetComponentInChildren<MotorController>() : null;
             if (mc == null) return;
             var menu = SimMenu.Instance;
-            float speed = menu != null ? menu.keyboardSpeed : 0.5f, rate = menu != null ? menu.keyboardTurnRate : 0.8f, boost = fast ? 2f : 1f;
+            float speed = menu != null ? menu.keyboardSpeed : 1.0f, rate = menu != null ? menu.keyboardTurnRate : 1.2f, boost = fast ? 2f : 1f;
             var twist = new geometry_msgs.msg.Twist();
             twist.linear.x = fwd * speed * boost;
             twist.angular.z = turn * rate * boost;

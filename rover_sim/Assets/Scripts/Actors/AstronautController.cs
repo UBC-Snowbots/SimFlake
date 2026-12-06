@@ -267,12 +267,20 @@ public partial class AstronautController : Actor
     /// <summary>Dead: the body is a ragdoll, nobody controls it, it doesn't come back.</summary>
     public bool Dead => Health != null && Health.Dead;
     public override bool CanControl => !Dead;
+    /// <summary>The head bone (death view, tests).</summary>
+    public Transform HeadBone => head;
 
     /// <summary>Just before the ragdoll: let go of the controls, stop animating and walking, drop what can lie in the world
     /// (the shotgun: someone else can pick it up), put the rest away.</summary>
     void OnDying()
     {
-        if (IsControlled) { Release(); SimMenu.NetToast("YOU DIED"); }
+        if (IsControlled)
+        {
+            Release();
+            // the view stays in the eyes as the body falls (the ragdoll is made right after this)
+            if (SimMenu.Instance != null && head != null) SimMenu.Instance.StartDeathView(Look, head, null);
+            else SimMenu.NetToast("YOU DIED");
+        }
         scripted = false;
         if (cc != null) cc.enabled = false;
         if (graph.IsValid()) graph.Stop();

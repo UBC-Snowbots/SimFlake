@@ -18,6 +18,7 @@ public partial class SimMenu
     {
         if (pendingRelease) { pendingRelease = false; ReleaseToRover(); }
         if (pendingControl != null) { var a = pendingControl; pendingControl = null; ControlActor(a); }
+        if (DeathViewKeys()) return;                        // dead: Tab / V leave the body, nothing else
         if (!open && !chatOpen && Input.GetKeyDown(controlKey)) CycleControl();
         UpdatePoseWheel();
     }
@@ -88,6 +89,9 @@ public partial class SimMenu
         {
             if (list.Count == 0)
             {
+                // nobody to play: a network client never gets a fresh one (the host gave it its own), nor does a world where
+                // someone died (no respawn)
+                if (SimFlake.Net.NetSession.IsClient || AnyoneDead()) { ReleaseToRover(); Toast(SimFlake.Net.NetSession.IsClient ? "YOUR ASTRONAUT IS DEAD" : "NOBODY LEFT TO PLAY"); return; }
                 var spawned = SpawnAstronaut();
                 if (spawned == null) { Toast("NO ASTRONAUT IN THIS BUILD"); return; }
                 list.Add(spawned);

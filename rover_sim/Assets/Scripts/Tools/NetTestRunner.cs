@@ -64,10 +64,11 @@ public class NetTestRunner : MonoBehaviour
         t.gun = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-gun") >= 0;
         t.expectDeath = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-expect-death") >= 0;
         t.hostName = Arg("--net-test-host-name") ?? "Rowan";
+        t.hostControl = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-control") >= 0;
     }
 
     // phase 5: weapons, health, death
-    bool gun, expectDeath;
+    bool gun, expectDeath, hostControl, hostControlled, hostViewChecked;
     string hostName;
 
     // phase 4: chat and kick
@@ -85,6 +86,30 @@ public class NetTestRunner : MonoBehaviour
     }
 
     void OnDestroy() { NetSession.ChatAdded -= OnChat; }
+
+    /// <summary>Host, windowed, <c>--net-test-control</c>: play its own astronaut once a player is in; when it dies, the death
+    /// view must follow its body down (host_death_view_*.jpg in the --net-test-log folder).</summary>
+    void HostControlTick()
+    {
+        var net = NetSession.Instance;
+        AstronautController mine = null;
+        foreach (var a in Actor.All) if (a is AstronautController ac) { mine = ac; break; }
+        if (mine == null) return;
+        if (!hostControlled && net.ClientCount > 0 && !mine.Dead) { hostControlled = true; SimMenu.Instance.NetControl(mine); Debug.Log("[NetTest] host plays its astronaut"); }
+        if (hostControlled && mine.Dead && !hostViewChecked)
+        {
+            hostViewChecked = true;
+            dir = Path.GetDirectoryName(Path.GetFullPath(hostLog));
+            StartCoroutine(HostView());
+        }
+    }
+
+    IEnumerator HostView()
+    {
+        var res = new bool[1];
+        yield return DeathViewCheck("host_death", res);
+        Debug.Log($"[NetTest] host death view: {(res[0] ? "PASS" : "FAIL")}");
+    }
 
     /// <summary>Host or client: say <c>--net-test-chat</c> once (a client 2 s after it is in the world, the host 4 s after the
     /// first player joined); host: kick <c>--net-test-kick-player name:seconds</c> that long after they joined.</summary>
@@ -187,6 +212,7 @@ public class NetTestRunner : MonoBehaviour
     {
         if (trafficPeriod > 0) TrafficTick();
         if (say != null || kickName != null) LobbyTick();
+        if (hostControl && NetSession.IsHost && SimMenu.Instance != null) HostControlTick();
         if ((walk || chase) && NetSession.IsClient && NetSession.Instance.OwnAstronaut is AstronautController own) WalkOwn(own);
         if (hostShots != null && NetSession.IsHost) HostShotsTick();
         if (NetSession.IsHost && hostLog != null) HostPhase3();
@@ -581,7 +607,22 @@ public class NetTestRunner : MonoBehaviour
         Debug.Log($"[NetTest] gun: after the chest shot the host's astronaut is {(hostA.Dead ? "dead" : "ALIVE")}");
         ok &= hostA.Dead;
         g.Reload();
-        yield return new WaitForSecondsRealtime(g.reloadTime + 0.3f);
+        yield return new WaitForSecondsRealtime(g.reloadTime + 2f);
+        // the cases that popped out fell to the ground here (physics doesn't run on a client: ShellFall)
+        int shells = 0, down = 0;
+        foreach (var c in FindObjectsOfType<CapsuleCollider>())
+        {
+            if (c.name != "Spent shell") continue;
+            shells++;
+            float above = float.PositiveInfinity;
+            foreach (var h in Physics.RaycastAll(c.transform.position + Vector3.up * 0.3f, Vector3.down, 2f, ~0, QueryTriggerInteraction.Ignore))
+                if (h.collider != c && !(h.collider is CharacterController)) above = Mathf.Min(above, c.transform.position.y - h.point.y);
+            bool ok2 = above < 0.04f && c.TryGetComponent(out ShellFall sf) && sf.Resting;
+            if (ok2) down++;
+            Debug.Log($"[NetTest] gun: spent shell at {c.transform.position:F2}, {above:0.000} m above the ground{(ok2 ? "" : " (NOT DOWN)")}");
+        }
+        Debug.Log($"[NetTest] gun: {down}/{shells} spent shells lie on the ground");
+        ok &= shells > 0 && down == shells;
 
         NetActorPuppet other = null;
         foreach (var p in net.Puppets.Values) if (p.Go != null && p.Name != hostName && !p.Dead) other = p;
@@ -641,31 +682,65 @@ public class NetTestRunner : MonoBehaviour
                     if (p.Go != null && p.HeldItem is ShotgunItem)
                     {
                         photographed = true;
-                        if (Actor.Current != null) Actor.Current.Release();
-                        var cam = Camera.main;
-                        if (cam == null) break;
-                        foreach (var b in cam.GetComponents<MonoBehaviour>()) if (b is FreeFlyCamera || b is CameraOrbit || b is FollowCamera) b.enabled = false;
+                        // a camera of its own: ours stays in our astronaut's eyes (the death view starts from there)
+                        var cam = new GameObject("test camera").AddComponent<Camera>();
+                        cam.enabled = false; cam.fieldOfView = 60;
                         var at = p.Go.transform;
-                        for (float t1 = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t1 < 0.6f;)
-                        {
-                            cam.transform.position = at.position + at.forward * 2.2f + at.right * 0.8f + Vector3.up * 1.5f;
-                            cam.transform.LookAt(at.position + Vector3.up * 1.1f);
-                            yield return null;
-                        }
+                        cam.transform.position = at.position + at.forward * 2.2f + at.right * 0.8f + Vector3.up * 1.5f;
+                        cam.transform.LookAt(at.position + Vector3.up * 1.1f);
                         Shot(cam, "net_gun_held");
+                        Destroy(cam.gameObject);
                         break;
                     }
             yield return null;
         }
         if (!net.YouAreDead) { Debug.Log("[NetTest] death: never died"); result[0] = false; yield break; }
         Debug.Log("[NetTest] death: the host says we died");
-        yield return new WaitForSecondsRealtime(5f);
+        bool viewOk = true;
+        if (SimMenu.Instance != null && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+        {
+            var res = new bool[1];
+            yield return DeathViewCheck("death", res);
+            viewOk = res[0];
+        }
+        yield return new WaitForSecondsRealtime(2f);
         bool gone = net.OwnAstronaut == null && Actor.Current == null;
         var body = PuppetNamed(net, NetSession.PlayerName);
         bool lying = body != null && body.Dead && Lying(body.Go, out float hh);
         Debug.Log($"[NetTest] death: own astronaut {(gone ? "gone" : "STILL HERE")}, body {(body == null ? "NOT SHOWN" : body.Dead ? "shown, dead" : "shown ALIVE")}" +
                   (body != null ? $", {(lying ? "lying" : "NOT LYING")}" : "") + $"; still in the session: {NetSession.IsClient}");
-        result[0] = gone && lying && NetSession.IsClient && net.YouAreDead;
+        result[0] = gone && lying && NetSession.IsClient && net.YouAreDead && viewOk;
+    }
+
+    /// <summary>Windowed: the view must stay in the dead person's eyes and go down with the body (eye height above the ground
+    /// from ~1.6 m to under 0.6 m in 3 s), pictures at 0, 0.5, 1.5 and 3 s.</summary>
+    IEnumerator DeathViewCheck(string tag, bool[] result)
+    {
+        var menu = SimMenu.Instance;
+        var cam = Camera.main;
+        float Height()
+        {
+            if (cam == null) return float.NaN;
+            var p = cam.transform.position;
+            // the nearest thing under the eyes that isn't a body (the ground, a rock)
+            float best = float.NaN;
+            foreach (var h in Physics.RaycastAll(p + Vector3.up * 0.5f, Vector3.down, 5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (h.collider.GetComponentInParent<ActorHealth>() == null && !(h.collider is CharacterController) && (float.IsNaN(best) || p.y - h.point.y < best)) best = p.y - h.point.y;
+            return best;
+        }
+        float h0 = Height(), t0 = Time.realtimeSinceStartup;
+        int f0 = Time.frameCount;
+        Debug.Log($"[NetTest] {tag}: death view {(menu.DeathView ? "on" : "OFF")}, eyes {h0:0.00} m above the ground");
+        foreach (float at in new[] { 0f, 0.5f, 1.5f, 3f })
+        {
+            while (Time.realtimeSinceStartup - t0 < at) yield return null;
+            if (cam != null) Shot(cam, $"{tag}_view_{at:0.0}s");
+            Debug.Log($"[NetTest] {tag}: +{at:0.0} s: eyes {Height():0.00} m above the ground, death view {(menu.DeathView ? "on" : "off")}");
+        }
+        float h3 = Height();
+        Debug.Log($"[NetTest] {tag}: {(Time.frameCount - f0) / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0):0} fps meanwhile");
+        result[0] = menu.DeathView && h3 < 0.6f;
+        Debug.Log($"[NetTest] {tag}: the view {(result[0] ? "followed the body down" : "DID NOT follow the body down")}");
     }
 
     /// <summary>Phase 3, client: press keys G and O on a keyboard through the host (the key must be seen moving here), borrow
