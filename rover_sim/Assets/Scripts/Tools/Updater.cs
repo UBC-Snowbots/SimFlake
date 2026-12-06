@@ -3,7 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
 using System.Text;
 using System.Threading;
 using UnityEngine;
@@ -54,6 +53,10 @@ public class Updater : MonoBehaviour
     static string current;
     /// <summary>A release build (its version starts with "v"): it can update itself.</summary>
     public static bool IsRelease => Current.StartsWith("v");
+    /// <summary>The SimFlake launcher that started this player (<c>--simflake-launcher path</c>, launcher/ in the repo): UPDATE
+    /// hands over to it (it installs the new version in its own folder and starts it), instead of this player replacing itself.</summary>
+    public static string LauncherPath => Arg("--simflake-launcher");
+    static bool ViaLauncher => !string.IsNullOrEmpty(LauncherPath) && (File.Exists(LauncherPath) || Directory.Exists(LauncherPath));
 
     string assetUrl, assetName;
     long assetSize;
@@ -86,7 +89,7 @@ public class Updater : MonoBehaviour
         for (int i = 1; i < a.Length; i++)
         {
             if (a[i] == "--update-now") continue;
-            if (a[i] == "--update-url") { i++; continue; }
+            if (a[i] == "--update-url" || a[i] == "--simflake-launcher") { i++; continue; }
             sb.Append(' ').Append(windows ? "\"" + a[i].Replace("\"", "") + "\"" : "'" + a[i].Replace("'", "'\\''") + "'");
         }
         return sb.ToString();
@@ -132,7 +135,7 @@ public class Updater : MonoBehaviour
             string tag = PlatformTag;
             if (rel.assets != null && tag != null)
                 foreach (var a in rel.assets)
-                    if (a != null && a.name != null && a.name.EndsWith("-" + tag + ".zip")) { assetUrl = a.browser_download_url; assetName = a.name; assetSize = a.size; }
+                    if (a != null && a.name != null && a.name.StartsWith("SimFlake-v") && a.name.EndsWith("-" + tag + ".zip")) { assetUrl = a.browser_download_url; assetName = a.name; assetSize = a.size; }
             bool newer = Compare(Latest, Current) > 0;
             Now = newer ? State.Available : State.UpToDate;
             Debug.Log($"[Updater] this is {Current}{(IsRelease ? "" : " (development build)")}, latest release {Latest}" +
@@ -174,6 +177,7 @@ public class Updater : MonoBehaviour
         why = null;
         if (assetUrl == null) { why = "the release has no zip for this computer"; return false; }
         if (Application.isEditor || PlatformTag == null) { why = "not a built player"; return false; }
+        if (ViaLauncher) return true;
         string root = InstallRoot;
         if (root == null) { why = "can't find this player's folder"; return false; }
         try { var probe = Path.Combine(root, ".simflake-write-test"); File.WriteAllText(probe, "x"); File.Delete(probe); }
@@ -206,7 +210,32 @@ public class Updater : MonoBehaviour
     {
         if (Now != State.Available) return;
         if (!CanInstall(out string why)) { Fail(why); return; }
+        if (ViaLauncher) { StartCoroutine(HandToLauncher()); return; }
         StartCoroutine(InstallRoutine());
+    }
+
+    /// <summary>Started by the launcher: start it again with --update (it waits for this player to quit, installs the latest
+    /// release and starts it with the same arguments) and quit.</summary>
+    IEnumerator HandToLauncher()
+    {
+        Now = State.Restarting;
+        bool win = Application.platform == RuntimePlatform.WindowsPlayer;
+        string url = Arg("--update-url");
+        string args = $"--update --wait-pid {Process.GetCurrentProcess().Id}";
+        if (url != null) args += win ? $" --update-url \"{url}\"" : $" --update-url '{url.Replace("'", "'\\''")}'";
+        args += RelaunchArgs(win);
+        Debug.Log($"[Updater] handing the update to {Latest} to the launcher: {LauncherPath} {args}");
+        yield return null;
+        try
+        {
+            var psi = Application.platform == RuntimePlatform.OSXPlayer
+                ? new ProcessStartInfo("/usr/bin/open", $"-n '{LauncherPath.Replace("'", "'\\''")}' --args {args}")
+                : new ProcessStartInfo(LauncherPath, args);
+            psi.UseShellExecute = false;
+            Process.Start(psi)?.Dispose();
+        }
+        catch (Exception e) { Fail("couldn't start the launcher: " + e.Message); yield break; }
+        Application.Quit();
     }
 
     IEnumerator InstallRoutine()
@@ -327,118 +356,5 @@ public class Updater : MonoBehaviour
         else
             psi = new ProcessStartInfo("/bin/sh", $"-c \"nohup /bin/sh '{script.Replace("'", "'\\''")}' >/dev/null 2>&1 &\"") { UseShellExecute = false };
         Process.Start(psi);
-    }
-
-    /// <summary>
-    /// A plain zip reader (central directory, stored or deflated entries, no zip64): what the release zips are. Keeps Unix modes
-    /// (executables to chmod) and symlinks (macOS app bundles) as lists for the install script; refuses paths that leave the
-    /// target folder.
-    /// </summary>
-    public static class ZipReader
-    {
-        public sealed class Result
-        {
-            public readonly List<string> Executable = new List<string>();
-            public readonly List<(string link, string target)> Symlinks = new List<(string, string)>();
-            public readonly HashSet<string> TopLevel = new HashSet<string>();
-            public int Files;
-        }
-
-        static int U16(byte[] b, int o) => b[o] | b[o + 1] << 8;
-        static uint U32(byte[] b, int o) => (uint)(b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24);
-
-        public static Result Extract(string zip, string dest, Action<float> progress)
-        {
-            var res = new Result();
-            using (var f = new FileStream(zip, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16))
-            {
-                // end of central directory: in the last 64 KB + 22
-                int tail = (int)Math.Min(f.Length, 65557);
-                var t = new byte[tail];
-                f.Position = f.Length - tail; ReadAll(f, t, tail);
-                int eocd = -1;
-                for (int i = tail - 22; i >= 0; i--) if (U32(t, i) == 0x06054b50) { eocd = i; break; }
-                if (eocd < 0) throw new Exception("not a zip");
-                int count = U16(t, eocd + 10);
-                long cdSize = U32(t, eocd + 12), cdOff = U32(t, eocd + 16);
-                if (count == 0xFFFF || cdOff == 0xFFFFFFFF) throw new Exception("zip64 isn't supported");
-                var cd = new byte[cdSize];
-                f.Position = cdOff; ReadAll(f, cd, (int)cdSize);
-                string full = Path.GetFullPath(dest).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-                Directory.CreateDirectory(full);
-                var buf = new byte[1 << 16];
-                int p = 0;
-                for (int k = 0; k < count; k++)
-                {
-                    if (U32(cd, p) != 0x02014b50) throw new Exception("bad central directory");
-                    int madeBy = U16(cd, p + 4) >> 8, method = U16(cd, p + 10);
-                    long csize = U32(cd, p + 20), usize = U32(cd, p + 24);
-                    int nlen = U16(cd, p + 28), xlen = U16(cd, p + 30), clen = U16(cd, p + 32);
-                    uint ext = U32(cd, p + 38); long loc = U32(cd, p + 42);
-                    string name = Encoding.UTF8.GetString(cd, p + 46, nlen).Replace('\\', '/');
-                    p += 46 + nlen + xlen + clen;
-                    if (name.StartsWith("./")) name = name.Substring(2);
-                    if (name.Length == 0 || name.StartsWith("/") || name.Contains("../") || name == "..") throw new Exception("unsafe path in zip: " + name);
-                    string target = Path.GetFullPath(Path.Combine(full, name));
-                    if (!target.StartsWith(full)) throw new Exception("unsafe path in zip: " + name);
-                    res.TopLevel.Add(name.Split('/')[0]);
-                    uint mode = madeBy == 3 ? ext >> 16 : 0;
-                    if (name.EndsWith("/")) { Directory.CreateDirectory(target); continue; }
-                    Directory.CreateDirectory(Path.GetDirectoryName(target));
-                    // local header: its own name / extra lengths
-                    var lh = new byte[30];
-                    f.Position = loc; ReadAll(f, lh, 30);
-                    if (U32(lh, 0) != 0x04034b50) throw new Exception("bad local header: " + name);
-                    f.Position = loc + 30 + U16(lh, 26) + U16(lh, 28);
-                    var data = new SubStream(f, csize);
-                    if ((mode & 0xF000) == 0xA000)
-                    {
-                        // a symlink: its data is the target path; made by the install script
-                        var ms = new MemoryStream();
-                        using (var src = method == 8 ? (Stream)new DeflateStream(data, CompressionMode.Decompress, true) : data) src.CopyTo(ms);
-                        res.Symlinks.Add((name, Encoding.UTF8.GetString(ms.ToArray())));
-                        continue;
-                    }
-                    using (var o = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
-                    using (var src = method == 8 ? (Stream)new DeflateStream(data, CompressionMode.Decompress, true) : method == 0 ? data : throw new Exception($"zip method {method} isn't supported"))
-                    {
-                        int n;
-                        while ((n = src.Read(buf, 0, buf.Length)) > 0) o.Write(buf, 0, n);
-                        if (o.Length != usize) throw new Exception("size mismatch: " + name);
-                    }
-                    if ((mode & 0x49) != 0) res.Executable.Add(name);       // any x bit
-                    res.Files++;
-                    progress?.Invoke((float)(k + 1) / count);
-                }
-            }
-            return res;
-        }
-
-        static void ReadAll(Stream s, byte[] b, int n)
-        {
-            int got = 0;
-            while (got < n) { int k = s.Read(b, got, n - got); if (k <= 0) throw new Exception("zip cut short"); got += k; }
-        }
-
-        /// <summary>The next <c>length</c> bytes of a stream.</summary>
-        sealed class SubStream : Stream
-        {
-            readonly Stream s; long left;
-            public SubStream(Stream s, long length) { this.s = s; left = length; }
-            public override int Read(byte[] b, int o, int c)
-            {
-                if (left <= 0) return 0;
-                int n = s.Read(b, o, (int)Math.Min(c, left));
-                left -= n;
-                return n;
-            }
-            public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false;
-            public override long Length => throw new NotSupportedException();
-            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-            public override void Flush() { }
-            public override long Seek(long o, SeekOrigin r) => throw new NotSupportedException();
-            public override void SetLength(long v) => throw new NotSupportedException();
-            public override void Write(byte[] b, int o, int c) => throw new NotSupportedException();
-        }
     }
 }

@@ -30,7 +30,7 @@ Design philosophy:
 Roadmap (wanted, not started; don't do these unless asked; more in `claude/TODO.md`):
 - RGBD camera that mimics the RealSense cameras (color + aligned depth + camera_info, RealSense topic names).
 - Standalone player members can open without Unity: started (title screen, Linux/Windows/macOS builds). Still wanted: more
-  settings on the title, a release/download of the player.
+  settings on the title.
 
 ## How it fits together
 
@@ -135,7 +135,9 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
 - **Sound** is synthesised from the physics (no audio files): `claude/sound-model.md`.
 - **Performance** (URC site is main-thread bound; F7 HUD, `--perf-bench`, detail knobs): `claude/perf-plan.md`.
 - **Windows / macOS players** (cross-built from Linux, untested on hardware; ROS processes are Linux only), **releases**
-  (`tools/release.sh vX.Y.Z [--publish]`: GitHub releases) and the **in-game updater** (title page UPDATE): `claude/players.md`.
+  (`tools/release.sh vX.Y.Z [--publish]`: GitHub releases), the **launcher** people download once (`launcher/`, its own small
+  Unity project: installs and updates the game and itself; bump `Launcher.Version` when it changes) and the in-game UPDATE
+  (hands over to the launcher): `claude/players.md`.
 - **Multiplayer** (LAN / ZeroTier, no external services): one host runs the world and talks to ROS, clients run the same build
   with physics frozen and show the host's rover and astronauts from snapshots. Own sync on LiteNetLib behind `INetTransport`
   (`Scripts/Net/`), UDP 9400, `--net-host` / `--net-join`, Esc > NETWORK. Phases 1-4 done (spectating; every client plays its own

@@ -136,7 +136,7 @@ public partial class SimMenu
                 if (GUILayout.Button("WHAT'S NEW", sSegOff, GUILayout.Width(130), GUILayout.Height(30))) Application.OpenURL(u.NotesUrl);
                 GUILayout.FlexibleSpace();
                 GUILayout.EndHorizontal();
-                if (!Updater.IsRelease) Hint("A development build doesn't replace itself: download the release from GitHub (WHAT'S NEW).");
+                if (!Updater.IsRelease) Hint("A development build doesn't update itself: use the SimFlake launcher from the releases page (WHAT'S NEW).");
                 else if (!can) Hint($"Can't update here: {why}. Download it from GitHub (WHAT'S NEW).");
                 break;
             }

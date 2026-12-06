@@ -3,6 +3,20 @@ Unity simulator for the UBC Snowbots rover. It works with the ROS 2 Jazzy stack 
 
 Workflow document (internal for rover members): https://docs.google.com/document/d/1W4p3Dt0q54WnVc1O408SYnV7q7jjMJXXKghRvAwRw5M/edit?tab=t.0
 
+## Just want to run it? Get the launcher (Linux, Windows, macOS)
+Download the launcher once: **[Linux](https://github.com/UBC-Snowbots/SimFlake/releases/latest/download/SimFlake-Launcher-linux.zip)** ·
+**[Windows](https://github.com/UBC-Snowbots/SimFlake/releases/latest/download/SimFlake-Launcher-windows.zip)** ·
+**[macOS](https://github.com/UBC-Snowbots/SimFlake/releases/latest/download/SimFlake-Launcher-macos.zip)**.
+Unzip it and start SimFlake from it (`SimFlake.x86_64` / `SimFlake.exe` / `SimFlake.app`). It downloads the latest release, keeps it
+up to date and starts it. You never download SimFlake again: when a new version is out, the launcher installs it when it opens
+(or press UPDATE AND RESTART on the title page). It also keeps the previous version (PLAY ... (previous)) in case a release is broken.
+- Linux: after the first start, SimFlake also shows up in the app list. Arguments after the launcher go to the sim
+  (`./SimFlake.x86_64 --rosbridge-url ws://127.0.0.1:9090`).
+- Windows: SmartScreen may say "Windows protected your PC": More info > Run anyway (once).
+- macOS: the app isn't notarized. In Terminal, `xattr -cr SimFlake.app` once (otherwise macOS calls it damaged), then open it.
+
+To work on the sim itself (Unity editor, ROS from the editor), set up the project instead:
+
 ## Setup (once)
 You need Ubuntu 24.04 with ROS 2 Jazzy (RoverFlake2's setup installs it).
 ```bash
@@ -35,12 +49,8 @@ Topics, conventions and how the ROS link works are documented in [CLAUDE.md](CLA
 The sim runs on Windows 10/11 (x64) and macOS 10.13+ (Intel and Apple Silicon) as a standalone player. ROS stays on Linux:
 the player connects to a rosbridge running somewhere else. Not tested on real Windows / Mac hardware yet: please report what you see.
 
-**Get the player:** download `SimFlake-vX.Y.Z-windows.zip` / `-macos.zip` / `-linux.zip` from the
-[GitHub releases](https://github.com/UBC-Snowbots/SimFlake/releases) and unzip it. When a newer release is out, the title page
-says so: UPDATE AND RESTART replaces your copy and starts the new one. (Or build your own: `tools/build_players.sh`, needs the
-editor's Windows and Mac Build Support (Mono) modules.)
-- Windows: run `SimFlake.exe`. SmartScreen may say "Windows protected your PC": More info > Run anyway.
-- macOS: the app isn't notarized. In Terminal, `xattr -cr SimFlake.app` once (otherwise macOS calls it damaged), then open it.
+**Get the player:** the launcher (top of this page). It keeps itself and the sim up to date. (Or build your own:
+`tools/build_players.sh`, needs the editor's Windows and Mac Build Support (Mono) modules.)
 
 **Connect ROS:** the sim can't start rosbridge or ROS nodes itself there (the Esc > ROS buttons only work on Linux). Run rosbridge
 where ROS 2 Jazzy is, together with RoverFlake2's nodes:
@@ -48,7 +58,8 @@ where ROS 2 Jazzy is, together with RoverFlake2's nodes:
 ros2 launch rosbridge_server rosbridge_websocket_launch.xml        # port 9090, all interfaces
 ```
 then start the player with `--rosbridge-url ws://<that machine's IP>:9090`:
-- **Windows + WSL2** (Ubuntu 24.04 with ROS Jazzy + `ros-jazzy-rosbridge-suite` inside WSL): `SimFlake.exe --rosbridge-url ws://localhost:9090`.
+- **Windows + WSL2** (Ubuntu 24.04 with ROS Jazzy + `ros-jazzy-rosbridge-suite` inside WSL): `SimFlake.exe --rosbridge-url ws://localhost:9090`
+  (the launcher passes its arguments on to the sim).
 - **Another Linux machine** on the network: its IP. Both on the same network, port 9090 open.
 - **macOS:** a Linux machine, or Docker (`docker run -it -p 9090:9090 ros:jazzy`, then `apt install ros-jazzy-rosbridge-suite` inside it).
   ROS nodes then run in that container (DDS discovery doesn't cross Docker Desktop's VM).
