@@ -314,11 +314,63 @@ public class TitleScreen : MonoBehaviour
         if (TruckCertified && PickupTruck.HitchToy != null && Time.frameCount != certifyFrame && Input.GetMouseButtonDown(0) && MouseOverToy)
             Poke();
         Jiggle(Mathf.Min(Time.unscaledDeltaTime, 0.05f));
+        UpdateRoverPick();
         // slow sway round the bed, and a little breathing up and down
         var q = Quaternion.AngleAxis(swayDegrees * Mathf.Sin(t * 2 * Mathf.PI / swayPeriod), Vector3.up);
-        viewCamera.transform.position = pivot + q * (camPos0 - pivot) + Vector3.up * 0.04f * Mathf.Sin(t * 2 * Mathf.PI / (swayPeriod * 0.61f));
-        viewCamera.transform.rotation = q * camRot0;
+        Vector3 pos = pivot + q * (camPos0 - pivot) + Vector3.up * 0.04f * Mathf.Sin(t * 2 * Mathf.PI / (swayPeriod * 0.61f));
+        Quaternion rot = q * camRot0;
+        // the rover page: closer, the rover framed right of the menu panel
+        focus = Mathf.MoveTowards(focus, FocusRover && display != null ? 1f : 0f, Time.unscaledDeltaTime / 0.7f);
+        if (focus > 0 && display != null)
+        {
+            var b = Bounds(display);
+            Vector3 away = Vector3.ProjectOnPlane(camPos0 - b.center, Vector3.up).normalized;
+            float dist = Mathf.Max(2.2f, b.size.magnitude * 1.6f);
+            Vector3 fp = b.center + Quaternion.AngleAxis(swayDegrees * 2 * Mathf.Sin(t * 2 * Mathf.PI / swayPeriod), Vector3.up) * away * dist + Vector3.up * dist * 0.45f;
+            Vector3 right = Vector3.Cross(Vector3.up, (b.center - fp).normalized);
+            Quaternion fr = Quaternion.LookRotation(b.center - right * dist * 0.28f - fp);    // the rover a little right of the middle
+            float k = Mathf.SmoothStep(0, 1, focus);
+            pos = Vector3.Lerp(pos, fp, k); rot = Quaternion.Slerp(rot, fr, k);
+        }
+        viewCamera.transform.SetPositionAndRotation(pos, rot);
     }
+
+    // ------------------------------------------------------------------ clicking the rover (its page in the menu)
+
+    /// <summary>The menu's rover page is open: the camera goes in close to the rover.</summary>
+    [NonSerialized] public bool FocusRover;
+    float focus;
+    /// <summary>0..1: the "CONFIGURE ROVER" tip by the mouse while it is on the rover (the menu draws it).</summary>
+    public float RoverHover { get; private set; }
+    /// <summary>The rover in the truck was clicked (the menu opens its rover page).</summary>
+    public static event Action RoverClicked;
+
+    /// <summary>The mouse (or testMouse) is on the rover in the bed: a ray from the camera through it meets the rover's box
+    /// (not while it is on the menu panel or a window of it).</summary>
+    public bool MouseOverRover
+    {
+        get
+        {
+            if (display == null || viewCamera == null) return false;
+            Vector2 mouse = testMouse ?? (Vector2)Input.mousePosition;
+            if (SimMenu.MouseOverTitlePanel(mouse)) return false;
+            // the rover's whole box (mast and arm included): easy to hit
+            return Bounds(display).IntersectRay(viewCamera.ScreenPointToRay(mouse));
+        }
+    }
+
+    void UpdateRoverPick()
+    {
+        bool over = !FocusRover && MouseOverRover;
+        RoverHover = Mathf.MoveTowards(RoverHover, over ? 1f : 0f, Time.unscaledDeltaTime / 0.15f);
+        if (over && Input.GetMouseButtonDown(0)) ClickRover();
+    }
+
+    /// <summary>The middle of the rover shown in the bed (tests aim the mouse there).</summary>
+    public Vector3 RoverCentre { get { if (display == null) return Vector3.zero; var b = Bounds(display); return b.center - Vector3.up * b.size.y * 0.2f; } }
+
+    /// <summary>As a click on the rover does (tests).</summary>
+    public void ClickRover() { RoverHover = 0; RoverClicked?.Invoke(); }
 
     // Easter egg: hold the mouse on the hitch receiver, a tooltip slowly asks "Certify Truck?", a click hangs the accessory on.
     void UpdateCertify()

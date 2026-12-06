@@ -307,6 +307,10 @@ public class NetTestRunner : MonoBehaviour
         foreach (var k in FindObjectsOfType<KeyboardProp>()) typed += $"'{k.Typed}' ";
         string hammers = "";
         foreach (var h in FindObjectsOfType<RockPickHammer>()) hammers += $"{h.name} {(h.Held ? "held" : "free")} at {h.transform.position:F2}; ";
+        int shellsHere = 0, shellsDown = 0;
+        foreach (var c in FindObjectsOfType<CapsuleCollider>())
+            if (c.name == "Spent shell") { shellsHere++; if (c.attachedRigidbody != null && c.attachedRigidbody.IsSleeping()) shellsDown++; }
+        Debug.Log($"[NetTest] host spent shells: {shellsHere} ({shellsDown} at rest)");
         Debug.Log($"[NetTest] host world: soil tiles sent {net.SoilTilesSent} ({net.SoilBytesSent / 1024} kB to each), bodies {net.BodiesTracked}, sounds {net.SoundsShared}, debris {net.DebrisShown}, " +
                   $"prints from clients {net.PrintsIn}, keyboards typed {typed}, hammers {hammers}");
     }

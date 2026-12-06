@@ -188,6 +188,7 @@ public partial class SimMenu : MonoBehaviour
         ArmBreakage.Broke += OnArmBroke;
         ChassisBreakage.Broke += OnChassisBroke;
         ActorHealth.Hurt += OnLocalHurt;
+        TitleScreen.RoverClicked += OnRoverClicked;
     }
 
     // Fullscreen below the desktop resolution ("downscaled viewport") on Linux: the mouse positions Unity reports don't
@@ -204,6 +205,7 @@ public partial class SimMenu : MonoBehaviour
     void OnDestroy()
     {
         ActorHealth.Hurt -= OnLocalHurt;
+        TitleScreen.RoverClicked -= OnRoverClicked;
         SceneManager.sceneLoaded -= OnSceneLoaded;
         ArmBreakage.Broke -= OnArmBroke;
         ChassisBreakage.Broke -= OnChassisBroke;

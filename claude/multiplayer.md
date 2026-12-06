@@ -348,6 +348,9 @@ Results 2026-12-05 (after the user's report: shells hung in the air on clients, 
   0.24 / 0.14 m; pictures checked (falling, then lying on the side looking at the rover; own head hidden). Combat, props, shotgun,
   hammer and lander tests, SelfTest, CheckMissingRefs: PASS / 0.
 
+- Spent cases are everyone's: `ShotgunItem.NetState` is its count of ejected cases; other players' copy of the gun pops the
+  same number out where it is (the host simulates them; clients drop them by hand). Host after bob's reload: 2 cases.
+
 ## Plan
 
 1. **Phase 1, spectators: done.** Not yet: a dedicated-host mode, a NETWORK test of the title/Esc UI with pictures,
@@ -362,7 +365,7 @@ Results 2026-12-05 (after the user's report: shells hung in the air on clients, 
 4. **Phase 4, lobby polish: done** (above). Not done: ready flags (START FOR EVERYONE is enough so far), bans (a removed player
    can join again). Next if wanted: the bandwidth cuts above (still things at a few Hz, bones only when moving).
 5. **Phase 5, weapons, health, death: done** (above). Not done: other damage than weapons (the rover running someone over, falls),
-   other players' spent cases aren't shown (only your own), the shotgun's own state (shells loaded) isn't the host's (each machine counts its own), a client's view of who it hit can
+   the shotgun's own state (shells loaded) isn't the host's (each machine counts its own), a client's view of who it hit can
    differ a little from the host's (interpolation: the host decides), dead bodies stay for the whole world.
 5. Later if needed: our own UDP transport (another `INetTransport`), several rovers (needs ROS namespaces: one rover per scene
    today because rovers share topics).

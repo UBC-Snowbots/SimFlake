@@ -25,9 +25,14 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
 - **UPDATE** (top of the page, only when GitHub has a newer release; `Tools/Updater.cs`, `claude/players.md`): UPDATE AND
   RESTART, WHAT'S NEW.
 - The menu is SimMenu's title page (`Tools/SimMenuTitle.cs`, same look as the Esc menu; Esc menu, keyboard drive and camera
-  keys are off there): WORLD (every scene in the build but the title; default UrcAutonomySite), ROVER (catalog; **default
-  CHASSIS 2026**, `TitleScreen.DefaultRover`), CONFIGURATION (NONE / ARM / ROVER LAB, like the Esc menu's: what the rover can't
-  carry is greyed out, the rover lab isn't modelled yet; the arm shows on the rover in the truck), TIME OF DAY (random at start-up or
+  keys are off there). Decluttered 2026-12-05 (the user's call): the main page has one WORLD row (the chosen world; a click opens
+  the SELECT WORLD window beside the panel: every scene in the build but the title, with blurbs; default UrcAutonomySite), one
+  ROVER row (kind and what it carries), TIME OF DAY, and MULTIPLAYER folded away (the button under START opens it; open while
+  in a session). **Click the rover in the truck** (a "CONFIGURE ROVER" tip by the mouse while it is on the rover's box,
+  `TitleScreen.MouseOverRover`) or the ROVER row: the panel becomes the rover page (BACK or Esc returns) and the camera moves in
+  close (`TitleScreen.FocusRover`): ROVER (catalog with blurbs; **default CHASSIS 2026**, `TitleScreen.DefaultRover`),
+  CONFIGURATION (NONE / ARM / ROVER LAB, like the Esc menu's: what the rover can't carry is greyed out, the rover lab isn't
+  modelled yet; the arm shows on the rover in the truck). TIME OF DAY (random at start-up or
   `--time-of-day`, then kept for the session; `TitleScreen.ChosenTime`, live on the title; START hands it to the world through
   `SkyEnvironment.Pending`, which the world's sky takes in Awake; WaypointTask and SampleScene have no sky), MULTIPLAYER (host, LAN host list, join by address:
   `claude/multiplayer.md`; while hosting START says START FOR EVERYONE, a client waits for the host instead), START (or Enter), QUIT.
@@ -39,6 +44,8 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
   first world (or `--audio-scene`), `--world <Scene> [--rover chassis2026|chassis2024|mini]` loads that world. Tools that start
   themselves on the first scene (PlayShots, AudioRecorder, ArmTestRunner) wait for the world (`TitleScreen.DeferIfTitle`) and
   for the rover swap. The Esc menu's world list includes TitleScreen (back to the title).
-- Pictures + a start test: `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --title-shots <dir>` (windowed):
-  the title, each rover in the truck, each time of day (`title_time_*.png`), then START into the first world at night (log
+- Pictures + a start test: `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --title-shots <dir>` (windowed;
+  in a nested X server (`Xephyr`, see `claude/multiplayer.md`) it runs at a few fps but the pictures come): the title, the world
+  window (`title_worlds`), the multiplayer section, the tip over the rover and its page after a click (`title_rover_hover`,
+  `title_rover_page`; log `[TitleShots] mouse on the rover: True, page after the click: Rover`), each rover in the truck, each time of day (`title_time_*.png`), then START into the first world at night (log
   `[TitleShots] started ..., rover ..., time of day Night (picked Night)`).

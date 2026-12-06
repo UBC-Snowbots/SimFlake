@@ -166,6 +166,26 @@ public class ShotgunItem : ActorItem
     float dryAt = -10f;
 
     public override void Reload() { if (!Reloading && Loaded < 2) StartReload(); }
+
+    /// <summary>Multiplayer: how many cases this gun has popped out. On other players' copy of it (no owner here) a rise pops the
+    /// same number out of the copy where it is now, so everyone sees (and the host simulates) the empties.</summary>
+    public override int NetState
+    {
+        get => ShellsEjected & 0xFFFF;
+        set
+        {
+            if (Owner != null) return;                         // ours: we pop them ourselves
+            if (netEjected < 0) { netEjected = value; return; }
+            int d = (value - netEjected) & 0xFFFF;
+            netEjected = value;
+            if (d > 0 && d <= 2 && model != null)
+            {
+                gunPos = model.transform.position; gunRot = model.transform.rotation;
+                Eject(d);
+            }
+        }
+    }
+    int netEjected = -1;
     public override void Held(bool primary, bool secondary) { aiming = secondary; }
     public override float Zoom => Mathf.Lerp(1f, aimZoom, Mathf.SmoothStep(0, 1, Aim));
     public override bool HidesCrosshair => Aim > 0.5f;
