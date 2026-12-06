@@ -64,27 +64,36 @@ namespace SimFlake.Net
 
         static readonly MemoryStream raw = new MemoryStream(), packed = new MemoryStream();
 
-        /// <summary>The change of tile <paramref name="t"/> since it was last sent (everyone ready has that state).</summary>
-        public void WriteChange(NetWriter w, int worldSeq, SoilField.Tile t)
+        /// <summary>The change of tile <paramref name="t"/> since it was last sent (everyone ready has that state); false (nothing
+        /// written) when it didn't change at the resolution sent: a wheel standing still re-marks its tiles every step.</summary>
+        public bool WriteChange(NetWriter w, int worldSeq, SoilField.Tile t)
         {
             long k = Key(t.tx, t.tz);
             if (!last.TryGetValue(k, out var l)) last[k] = l = new Last { tx = t.tx, tz = t.tz };
             raw.SetLength(0);
+            bool any = false;
             for (int i = 0; i < N; i++)
             {
                 short q = (short)Mathf.Clamp(Mathf.RoundToInt(t.d[i] * 10000f), -32768, 32767);
                 int diff = (short)(q - l.d[i]);
+                any |= diff != 0;
                 l.d[i] = q;
                 raw.WriteByte((byte)diff); raw.WriteByte((byte)(diff >> 8));
             }
             for (int i = 0; i < N; i++)
             {
                 byte q = (byte)Mathf.Clamp(Mathf.RoundToInt(t.mark[i] * 255f), 0, 255);
+                any |= q != l.m[i];
                 raw.WriteByte((byte)(q - l.m[i]));
                 l.m[i] = q;
             }
+            if (!any) { Unchanged++; return false; }
             Pack(w, worldSeq, t.tx, t.tz, false);
+            return true;
         }
+
+        /// <summary>Tiles marked changed that hadn't (not sent).</summary>
+        public int Unchanged { get; private set; }
 
         /// <summary>Every tile as last sent, whole: for a player who joins (changes after this come as differences).</summary>
         public IEnumerable<bool> WriteAll(NetWriter w, int worldSeq)

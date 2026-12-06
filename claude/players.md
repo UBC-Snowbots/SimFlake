@@ -14,3 +14,5 @@ in `SetMacUniversal` so the editor compiles without the Mac module), Metal, ad-h
 - `SimMenu.FixDownscaledFullscreen` is Linux players only.
 - Not checked on Windows / macOS: camera readback orientation (see Gotchas), `persistentDataPath` saves (should just work), the
   tessellated soil shader on Metal, performance.
+- A multiplayer host hands its own player to newcomers at `http://<host>:9400/` (zipped on demand), and any zips from
+  `tools/build_players.sh` put in a `downloads` folder next to the player: see `claude/multiplayer.md` (phase 4).

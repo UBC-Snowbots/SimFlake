@@ -51,6 +51,86 @@ public class NetTestRunner : MonoBehaviour
         if (float.TryParse(Arg("--net-test-break"), NumberStyles.Float, IC, out float br)) t.breakAt = br;
         if (float.TryParse(Arg("--net-test-kick"), NumberStyles.Float, IC, out float kk)) t.kickAt = kk;
         if (Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-mute") >= 0) AudioListener.volume = 0;   // sound runs, nobody hears it
+        if (float.TryParse(Arg("--net-test-traffic"), NumberStyles.Float, IC, out float tp)) t.trafficPeriod = tp;
+        // phase 4
+        t.say = Arg("--net-test-chat");
+        t.expectChat = Arg("--net-test-expect-chat");
+        t.expectKick = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-expect-kick") >= 0;
+        var kp = Arg("--net-test-kick-player");
+        if (kp != null && kp.LastIndexOf(':') > 0 && float.TryParse(kp.Substring(kp.LastIndexOf(':') + 1), NumberStyles.Float, IC, out float ka))
+        { t.kickName = kp.Substring(0, kp.LastIndexOf(':')); t.kickAfter = ka; }
+        NetSession.ChatAdded += t.OnChat;
+    }
+
+    // phase 4: chat and kick
+    string say, expectChat, kickName;
+    bool expectKick, said, heardChat, hostLobbyShot;
+    float kickAfter = -1, kickSeen = -1, sayAt = -1;
+
+    void OnChat(NetSession.ChatEntry e)
+    {
+        if (expectChat != null && !e.Notice && e.Name != NetSession.PlayerName && e.Text.Contains(expectChat))
+        {
+            heardChat = true;
+            Debug.Log($"[NetTest] chat: heard '{e.Text}' from {e.Name}");
+        }
+    }
+
+    void OnDestroy() { NetSession.ChatAdded -= OnChat; }
+
+    /// <summary>Host or client: say <c>--net-test-chat</c> once (a client 2 s after it is in the world, the host 4 s after the
+    /// first player joined); host: kick <c>--net-test-kick-player name:seconds</c> that long after they joined.</summary>
+    void LobbyTick()
+    {
+        var net = NetSession.Instance;
+        if (net == null) return;
+        bool ready = NetSession.IsHost ? net.ClientCount > 0 : net.ClientReady;
+        if (say != null && !said && ready)
+        {
+            if (sayAt < 0) sayAt = Time.realtimeSinceStartup + (NetSession.IsHost ? 4f : 2f);
+            else if (Time.realtimeSinceStartup > sayAt) { said = true; net.Say(say); Debug.Log($"[NetTest] said '{say}'"); }
+        }
+        // host with --net-test-host-shots: its chat line and NETWORK tab (players with KICK, downloads) 3 s after it spoke
+        if (said && !hostLobbyShot && NetSession.IsHost && hostShots != null && !Application.isBatchMode && SimMenu.Instance != null && Time.realtimeSinceStartup > sayAt + 3f)
+        {
+            hostLobbyShot = true;
+            Directory.CreateDirectory(hostShots);
+            StartCoroutine(SimMenu.Instance.NetLobbyShots(hostShots));
+        }
+        if (kickName != null && NetSession.IsHost)
+        {
+            foreach (var (id, name, _) in net.Clients)
+            {
+                if (name != kickName) continue;
+                if (kickSeen < 0) kickSeen = Time.realtimeSinceStartup;
+                else if (Time.realtimeSinceStartup - kickSeen > kickAfter) { Debug.Log($"[NetTest] host kicks {name}"); net.Kick(id); kickName = null; }
+                break;
+            }
+        }
+    }
+
+    // bandwidth: every trafficPeriod s, the traffic of the last period by message id and on the wire
+    float trafficPeriod = -1, trafficAt = -1;
+    NetTraffic trafficBefore;
+    (long bs, long br, long ps, long pr) wireBefore;
+
+    void TrafficTick()
+    {
+        var net = NetSession.Instance;
+        var tr = net != null ? net.Traffic : null;
+        if (tr == null || (NetSession.IsHost ? net.ClientCount == 0 : !net.ClientReady)) { trafficAt = -1; return; }
+        float now = Time.realtimeSinceStartup;
+        if (trafficAt < 0) { trafficAt = now; trafficBefore = tr.Copy(); wireBefore = net.Wire; return; }
+        float dt = now - trafficAt;
+        if (dt < trafficPeriod) return;
+        var w = net.Wire;
+        double bs = (w.bytesSent - wireBefore.bs) / dt, br = (w.bytesReceived - wireBefore.br) / dt;
+        double ps = (w.packetsSent - wireBefore.ps) / dt, pr = (w.packetsReceived - wireBefore.pr) / dt;
+        Debug.Log($"[NetTest] traffic over {dt:0.0} s as {(NetSession.IsHost ? $"host with {net.ClientCount} client(s)" : "client")}, " +
+                  $"{net.ActorCount} astronaut(s):\n{tr.Report(trafficBefore, dt)}" +
+                  $"  wire (LiteNetLib)   sent {bs,9:0} B/s ({ps:0}/s packets)  received {br,9:0} B/s ({pr:0}/s packets)\n" +
+                  $"  + IP/UDP 28 B/pkt   sent {bs + 28 * ps,9:0} B/s                received {br + 28 * pr,9:0} B/s");
+        trafficAt = now; trafficBefore = tr.Copy(); wireBefore = w;
     }
 
     // phase 3
@@ -74,7 +154,8 @@ public class NetTestRunner : MonoBehaviour
         var s = NetSession.Ensure();
         for (float t0 = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t0 < 6f;) { s.Browse(); yield return null; }
         foreach (var f in s.Discovered)
-            Debug.Log($"[NetTest] found host '{f.Host}' at {f.Address}:{f.Port}, world '{f.World}', {f.Players} in, protocol {f.Protocol}");
+            Debug.Log($"[NetTest] found host '{f.Host}' at {f.Address}:{f.Port} ({f.Kind}), world '{f.World}', {f.Players} in, protocol {f.Protocol}, " +
+                      $"session {f.Session:X8}, downloads {(f.DownloadUrl ?? "none")}; answered from {string.Join(", ", f.Via.ConvertAll(v => $"{v.addr} ({v.kind})"))}");
         Debug.Log($"[NetTest] discovery: {s.Discovered.Count} host(s) answered");
         Application.Quit(s.Discovered.Count > 0 ? 0 : 1);
     }
@@ -96,6 +177,8 @@ public class NetTestRunner : MonoBehaviour
 
     void Update()
     {
+        if (trafficPeriod > 0) TrafficTick();
+        if (say != null || kickName != null) LobbyTick();
         if ((walk || chase) && NetSession.IsClient && NetSession.Instance.OwnAstronaut is AstronautController own) WalkOwn(own);
         if (hostShots != null && NetSession.IsHost) HostShotsTick();
         if (NetSession.IsHost && hostLog != null) HostPhase3();
@@ -352,6 +435,21 @@ public class NetTestRunner : MonoBehaviour
             }
         }
         float dur = Time.realtimeSinceStartup - r0;
+        if (expectKick)
+        {
+            // the host removes us: we must be out, back on the title (in batchmode the title then loads a world by itself), with its reason
+            bool onTitle = false;
+            UnityEngine.Events.UnityAction<UnityEngine.SceneManagement.Scene, UnityEngine.SceneManagement.LoadSceneMode> seen = (sc, m) => { if (sc.buildIndex == 0) onTitle = true; };
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += seen;
+            for (float tk = Time.realtimeSinceStartup; NetSession.IsClient && Time.realtimeSinceStartup - tk < 20f;) yield return null;
+            yield return new WaitForSecondsRealtime(2f);
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded -= seen;
+            bool kicked = !NetSession.IsClient && (NetSession.LastError ?? "").Contains(NetSession.KickReason);
+            Debug.Log($"[NetTest] kick: {(kicked ? "removed by the host" : "not removed")} ('{NetSession.LastError}'), title page {(onTitle ? "shown" : "not shown")}");
+            Debug.Log($"[NetTest] {(kicked && onTitle ? "PASS" : "FAIL")}");
+            Application.Quit(kicked && onTitle ? 0 : 1);
+            yield break;
+        }
         File.WriteAllText(Path.Combine(dir, "client.csv"), csv.ToString());
         if (net.OwnAstronaut != null) File.WriteAllText(Path.Combine(dir, "own.csv"), ownCsv.ToString());
 
@@ -369,6 +467,19 @@ public class NetTestRunner : MonoBehaviour
                   $"links {rover.LinkCount - rover.Missing}/{rover.LinkCount}, moved {moved:F2} m; astronauts {astronauts}, bones not found {missingBones}");
 
         bool phase3 = true;
+        if (expectChat != null)
+        {
+            for (float tc = Time.realtimeSinceStartup; !heardChat && Time.realtimeSinceStartup - tc < 10f;) yield return null;
+            Debug.Log($"[NetTest] chat: {(heardChat ? "heard" : "never heard")} '{expectChat}'; this client's chat log has {net.Chat.Count} lines: " +
+                      string.Join(" | ", net.Chat.ConvertAll(e => e.Notice ? "* " + e.Text : $"<{e.Name}> {e.Text}")));
+            phase3 &= heardChat;
+            if (!Application.isBatchMode && SimMenu.Instance != null)
+            {
+                var g = SimMenu.Instance.NetLobbyShots(dir);
+                for (float t = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t < 6f && g.MoveNext();) yield return g.Current;
+                Debug.Log("[NetTest] pictures net_chat.png, net_menu.png");
+            }
+        }
         if (props) { var res = new bool[1]; yield return PropsTest(net, res); phase3 &= res[0]; }
         if (clientDrive) { var res = new bool[1]; yield return DriveTest(net, res); phase3 &= res[0]; }
         var sf = FindObjectOfType<StoneField>();

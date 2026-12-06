@@ -1,7 +1,7 @@
-# Multiplayer (LAN / ZeroTier): design, phases 1-3, tests, plan
+# Multiplayer (LAN / ZeroTier): design, phases 1-4, tests, plan
 
 Written 2026-12-04 (phase 1, spectators), phase 2 (everyone plays an astronaut) and phase 3 (the world: soil, props, stones,
-debris, sound, driving) 2026-12-05. Code `rover_sim/Assets/Scripts/Net/`, UI `Scripts/Tools/SimMenuNet.cs`, test `Scripts/Tools/NetTestRunner.cs` +
+debris, sound, driving) and phase 4 (lobby: chat, kick, one row per host, the host serving its build; bandwidth measured) 2026-12-05. Code `rover_sim/Assets/Scripts/Net/`, UI `Scripts/Tools/SimMenuNet.cs`, test `Scripts/Tools/NetTestRunner.cs` +
 `tools/net_compare.py`, library `Assets/ThirdParty/LiteNetLib` (2.1.5, MIT, see its README).
 
 ## Decisions (2026-12-04, with the team lead)
@@ -63,6 +63,19 @@ hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera o
   ping, bandwidth and what is shared; LEAVE goes back to the title.
 - Everyone needs the same SimFlake version: a different network protocol is refused; a different build of the same commit is
   allowed (logged). A world the client's build doesn't have ends the session with a message.
+- **Lobby (phase 4).** The title's MULTIPLAYER section and Esc > NETWORK show the players and a chat box. In a world **Enter opens
+  the chat line** (Enter sends, Esc cancels; game keys are off while typing); lines show bottom left for 12 s. Joins, leaves,
+  removals and PLAYERS MAY DRIVE changes appear as notices; a player who joins gets the last 20 lines. The host has **KICK** next
+  to each player (they go back to their title with "the host removed you from the session"; they may join again).
+- **Getting SimFlake from the host.** While hosting, SERVE DOWNLOADS (on by default, `--net-no-downloads` off) runs a small
+  web server on the host's port (TCP, same number as the game's UDP port): a newcomer opens `http://<host>:9400/` in a browser
+  and downloads the host's own player, zipped from its install the first time someone asks (~400 MB, ~25 s on the dev laptop,
+  cached per build in the temp folder), plus any `SimFlake-*.zip` in a `downloads` folder next to the player or in
+  `--net-downloads <dir>` (e.g. `Builds/Players` for the other platforms). A player refused for another version gets the link
+  (OPEN THE HOST'S DOWNLOAD PAGE); an OTHER VERSION host in the LAN list opens it when clicked. Nothing from the editor.
+- **The LAN list shows each host once.** A host answers on every network it shares with you (LAN, each ZeroTier network,
+  IPv6 link-local): rows are merged by the host's session id and joined by the best address (this computer, LAN, ZeroTier,
+  other IPv4, IPv6), with "+N more" for the rest.
 
 ## How it works
 
@@ -154,8 +167,35 @@ hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera o
   and holds the newest when late.
 - `NetProtocol`: message ids and layouts; bump `Version` on any change. `NetBuffer`: little-endian writer/reader + quantisers.
 - `RosConnection.SetOffline(true)` on a client: publishers and subscriptions still work, nothing is sent, rosbridge never launched.
-- Bandwidth: ~42 KB/s down per client with chassis_2026 + arm and one astronaut (~15 KB/s rover, ~28 KB/s per astronaut); each
-  more astronaut adds ~28 KB/s to every client, and each client sends ~28 KB/s up for its own.
+- Phase 4 (`NetSessionLobby.cs`, `NetDownloads.cs`): `Chat` (client -> host, rate limited 5 in a burst then 1/s, 200 chars, control
+  characters dropped; the UI breaks rich-text tags) and `ChatLine` (host -> all, kind bit 0 notice, bit 1 history); `Kick` =
+  transport disconnect with `KickReason`; the discovery answer ends with the host's session id u32 and its downloads port u16
+  (older clients stop reading before them). `NetDownloads` is a TcpListener with a thread per request (at most 6), serving `/`
+  and exact zip names only; its zip writer is our own (deflate, Unix modes so the Linux / macOS executables keep their x bit,
+  no zip64: < 4 GB), not `ZipArchive` (not referenced by Unity's profile by default).
+
+### Bandwidth (measured 2026-12-05, `--net-test-traffic 15`, URC site, chassis_2026 + arm, KB/s)
+
+Per client, by what travels (payload by message id on the host; LiteNetLib's own headers/acks/pings add ~0.5 %):
+
+| Phase | What | Down per client | Up per client |
+|---|---|---|---|
+| 1 | rover links (`RoverSnap`, 24 links, 30 Hz, ~500 B) | 14.8 | - |
+| 1 | the host's astronaut (`ActorSnap`, 62 bones, 30 Hz, ~950 B) | 28.5 | - |
+| 2 | your own astronaut (`OwnSnap`) | - | 28.5 |
+| 2 | every other player's astronaut (relayed) | +28.5 each | - |
+| 3 | sound (`SoundSnap`, 17 sources, 15 Hz while changing) | 8.6 parked / 26 driving | - |
+| 3 | soil (`SoilTile` differences) | 1.8 parked / 6-9 driving + walking | - |
+| 3 | prints, bodies, stones, debris, pokes, hammer | < 0.2 | < 0.1 |
+| 4 | players list, chat | ~0.01 | ~0 |
+| - | IP + UDP headers (28 B x ~100 packets/s) | ~3 | ~1 |
+| - | ZeroTier's own per-packet overhead (estimate ~55 B) | ~5 | ~2 |
+
+Totals measured: 1 client parked 56 down / 29 up; 1 client busy 79 / 30; 2 clients busy 111 down per client, host up 223.
+A joiner also gets one burst (soil marked so far, moved stones, debris: 50-150 kB). **Host upload grows with the square of
+the players** (each astronaut goes to every other client): ~4 busy clients is ~800 KB/s (6.4 Mbit/s) up, too much for many home
+uplinks over ZeroTier. Snapshots go at the full 30 Hz even when nothing moves (a parked rover and a standing astronaut are 43 KB/s
+of no news): sending still things at a few Hz and astronaut bones only when they move would cut that most.
 
 ## Testing (Claude can run all of this)
 
@@ -175,6 +215,14 @@ loose stones by the rover thrown up; their final poses logged), `--net-allow-dri
 carries it 2.5 s and puts it down: each checked here), `--net-test-client-drive --net-test-expect-drive yes|no`; both
 `--net-test-mute` (sound runs, volume 0: sound needs a window). The client logs what it got (tiles, bodies, sounds,
 debris, prints, the stones it heard of and where they are).
+
+Phase 4 flags: `--net-test-chat "text"` (say it: a client 2 s after it is in the world, the host 4 s after the first player
+joined), client `--net-test-expect-chat "text"` (another player's line containing it must arrive; windowed: pictures
+`net_chat.png` (the chat line over the world) and `net_menu.png` (Esc > NETWORK); the host takes them too with
+`--net-test-host-shots`), host `--net-test-kick-player name:seconds`, client `--net-test-expect-kick` (must be removed with the
+reason and go back to the title). Both: `--net-test-traffic <seconds>` logs the traffic of each period by message id, on the
+wire and with IP/UDP headers (`NetTraffic`). `--net-discover` logs every address a host answered from. The download server:
+`curl http://127.0.0.1:9400/` and the zip name it lists (503 while packing).
 
 Phase 2 flags: client `--net-test-walk` (its astronaut walks a circle holding the sign raised, tag 7; writes `own.csv`),
 `--net-test-chase` (runs at the rover), `--net-test-astronauts N` (must see N other astronauts at once); host
@@ -229,6 +277,16 @@ Results 2026-12-05 (phase 3, dev laptop, all on one machine):
 - Sound (both windowed, muted): the client built 17 copies of the host's sources, all audible while the rover drove.
 - Single player unchanged: `--hammer-test`, `--lander-test` PASS, SelfTest, CheckMissingRefs 0.
 
+Results 2026-12-05 (phase 4, dev laptop):
+- Discovery: one host found from 4 addresses (IPv6 link-local, LAN 192.168.1.77, two ZeroTier networks): one row, joined by the LAN.
+- Chat: host + alice + bob: every line reached everyone, notices for joins / leaves / the removal; a player joining 12 s later
+  got the earlier lines (history). Kick: alice removed after 8 s, back on the title with the reason, bob told. PASS.
+- Downloads: the host packed its player in 26 s (397 MB, 195 entries), served it at ~1.2 GB/s locally; `unzip -t` clean, the
+  executable and `UnityPlayer.so` kept 0755, the unpacked player ran.
+- Pictures checked by eye: the host's NETWORK tab (players with KICK, SERVE DOWNLOADS with the link, chat box), a client's, and
+  the chat line over the world. Phase 3 regression (props, valve, hammer, debris, driving lock yes/no): PASS; `--hammer-test`,
+  `--lander-test`, SelfTest, CheckMissingRefs 0.
+
 ## Plan
 
 1. **Phase 1, spectators: done.** Not yet: a dedicated-host mode, a NETWORK test of the title/Esc UI with pictures,
@@ -240,8 +298,9 @@ Results 2026-12-05 (phase 3, dev laptop, all on one machine):
    whatever the client's own copy shows (not synced); a client's soil quality is the host's (a weak client can't go lower);
    run-time things (shotgun shells, dropped items) aren't shared; the host's rover drives through other players' astronauts;
    the soil's carried pressure isn't sent (a client's own prints sink as on fresh ground until the host's tile comes).
-4. **Phase 4, lobby polish.** Player list on the title, kick, chat or ready flags if wanted, the host serving its build zip over
-   HTTP so newcomers download it from the host.
+4. **Phase 4, lobby polish: done** (above). Not done: ready flags (START FOR EVERYONE is enough so far), bans (a removed player
+   can join again), Windows / macOS hosts packing their own player (code written, untested; macOS symlinks in the .app aren't
+   kept), IPv6-only download links. Next if wanted: the bandwidth cuts above (still things at a few Hz, bones only when moving).
 5. Later if needed: our own UDP transport (another `INetTransport`), several rovers (needs ROS namespaces: one rover per scene
    today because rovers share topics).
 
@@ -262,6 +321,7 @@ Results 2026-12-05 (phase 3, dev laptop, all on one machine):
 - Found while testing (not network): `RoverSwap` puts the new rover where the old one was without checking for overlap; on the URC
   site next to the staged AR post the swapped-in mini rover lost its rockers / bogie to the depenetration (2026-12-04, three runs).
   The test drives the rover into the ChassisPlayground obstacles right after a world change, which also breaks parts: expected.
+- LAN discovery asks port 9400 only: a host on another port is found by address, not in the list.
 - Unreliable messages must fit one packet (~1160 B with LiteNetLib's default MTU): one snapshot per entity, never batched.
 - Clients must never simulate host-owned things: physics is frozen globally, and every script under the rover is off. Scripts
   added to the rover after Awake (sound emitters) are caught by a re-freeze every 2 s.

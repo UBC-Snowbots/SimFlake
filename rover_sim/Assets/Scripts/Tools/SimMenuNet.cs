@@ -33,6 +33,19 @@ public partial class SimMenu
     /// <summary>The view with the menu's overlay (name tags) into dir/name.png (net test; works in batchmode).</summary>
     public System.Collections.IEnumerator NetScreenShot(string dir, string name) => Grab(dir, name);
 
+    /// <summary>Net test (windowed): pictures of the chat line open over the world (net_chat) and of Esc > NETWORK (net_menu).</summary>
+    public System.Collections.IEnumerator NetLobbyShots(string dir)
+    {
+        chatOpen = true; chatFocus = true; chatText = "typing a reply..."; chatOpenedFrame = Time.frameCount;
+        yield return null; yield return null;
+        yield return Grab(dir, "net_chat");
+        CloseChat();
+        advanced = false; tab = NetworkTab; SetOpen(true);
+        yield return null; yield return null;
+        yield return Grab(dir, "net_menu");
+        SetOpen(false);
+    }
+
     /// <summary>Take control of the client's own astronaut (next frame, like Tab).</summary>
     public void NetControl(Actor a) { pendingControl = a; }
 
@@ -132,9 +145,15 @@ public partial class SimMenu
         foreach (var f in s.Discovered)
         {
             string world = string.IsNullOrEmpty(f.World) ? "ON THE TITLE" : f.World.ToUpperInvariant();
-            string other = f.Protocol != NetProtocol.Version ? "  <color=#ff6050>OTHER VERSION</color>" : "";
-            if (GUILayout.Button($"<b>{f.Host}</b>  ·  {world}  ·  {f.Players} IN  ·  {f.Address}:{f.Port}{other}", sWorldOffNet(), GUILayout.Height(32)))
-                s.Join($"{f.Address}:{f.Port}");
+            bool otherVersion = f.Protocol != NetProtocol.Version;
+            string other = !otherVersion ? "" : f.DownloadUrl != null ? "  <color=#ff6050>OTHER VERSION: CLICK FOR THE HOST'S</color>" : "  <color=#ff6050>OTHER VERSION</color>";
+            // one row per host: it may answer on the LAN, ZeroTier and IPv6 at once; we join by the best of those
+            string via = f.Kind != null ? $"  <color=#7a9499>({f.Kind}{(f.Via.Count > 1 ? $", +{f.Via.Count - 1} more" : "")})</color>" : "";
+            if (GUILayout.Button($"<b>{f.Host}</b>  ·  {world}  ·  {f.Players} IN  ·  {f.Address}:{f.Port}{via}{other}", sWorldOffNet(), GUILayout.Height(32)))
+            {
+                if (otherVersion && f.DownloadUrl != null) { Application.OpenURL(f.DownloadUrl); Toast("OPENING THE HOST'S DOWNLOAD PAGE"); }
+                else s.Join($"{f.Address}:{f.Port}");
+            }
         }
         GUILayout.BeginHorizontal();
         GUILayout.Label("ADDRESS", sLabel, GUILayout.Width(full ? 190 : 120));
@@ -145,6 +164,8 @@ public partial class SimMenu
         GUILayout.EndHorizontal();
         if (full) Hint("A host name or IP, optionally with :port (default " + NetProtocol.DefaultPort + "). ZeroTier hosts may not show up in the list: type their ZeroTier IP.");
         if (!string.IsNullOrEmpty(NetSession.LastError)) GUILayout.Label("<color=#ff6050>" + NetSession.LastError + "</color>", sDim);
+        if (NetSession.LastDownloadUrl != null && GUILayout.Button("OPEN THE HOST'S DOWNLOAD PAGE", sSegOff, GUILayout.Width(300), GUILayout.Height(28)))
+            Application.OpenURL(NetSession.LastDownloadUrl);
     }
 
     GUIStyle sNetWorld;
@@ -165,17 +186,50 @@ public partial class SimMenu
             Hint($"Others join {string.Join(" or ", NetSession.LocalAddresses())} (port {s.Port}), or pick you from their list. " +
                  (OnTitle ? "START loads a world for everyone." : "Changing world or rover here changes it for everyone."));
             Row("PLAYERS MAY DRIVE", full ? 190 : 150);
-            NetSession.PlayersMayDrive = Seg(NetSession.PlayersMayDrive ? 1 : 0, new[] { "NO", "YES" }) == 1;
+            bool mayDrive = Seg(NetSession.PlayersMayDrive ? 1 : 0, new[] { "NO", "YES" }) == 1;
+            if (mayDrive != NetSession.PlayersMayDrive)
+            {
+                NetSession.PlayersMayDrive = mayDrive;
+                s.Notice(mayDrive ? "the host lets players drive the rover (arrow keys)" : "only the host drives the rover now");
+            }
             EndRow();
             if (full) Hint("Off: players who join only control their own astronaut. On: their arrow keys drive the rover too (as yours do).");
+            Row("SERVE DOWNLOADS", full ? 190 : 150);
+            bool serve = Seg(NetSession.ServeDownloads ? 1 : 0, new[] { "NO", "YES" }) == 1;
+            if (serve != NetSession.ServeDownloads) s.SetServeDownloads(serve);
+            EndRow();
+            var dl = s.Downloads;
+            if (dl != null && full)
+                Hint($"Newcomers without SimFlake open http://{FirstAddress()}:{dl.Port}/ in a browser and download this version " +
+                     $"({dl.OwnState}; {dl.Served} downloads so far). Zips put in a 'downloads' folder next to the player are offered too.");
+            else if (serve && dl == null && full) Hint($"Couldn't serve downloads on TCP port {s.Port} (in use?).");
         }
         else Hint($"Host {s.HostName} at {s.HostAddress}, round trip {s.RoundTripMs} ms. You are an astronaut: Tab switches to " +
                   "following the rover and back. " + (s.HostLetsDrive ? "The host lets players drive: arrow keys." : "Only the host drives the rover.") +
                   " Props, the hammer and the soil are shared: the host runs them, you press, turn and pick up through it.");
         Section("PLAYERS");
-        foreach (var (name, isHost, rtt) in s.Players)
-            GUILayout.Label($"{(isHost ? "★" : "·")}  {name}" + (isHost ? "  <color=#7a9499>(host)</color>" : rtt >= 0 ? $"  <color=#7a9499>{rtt} ms</color>" : ""), sLabel);
-        if (s.Players.Count == 0) Hint(host ? "Nobody has joined yet." : "...");
+        if (host)
+        {
+            GUILayout.Label($"★  {NetSession.PlayerName}  <color=#7a9499>(you, host)</color>", sLabel);
+            int n = 0;
+            foreach (var (id, name, rtt) in s.Clients)
+            {
+                n++;
+                GUILayout.BeginHorizontal();
+                GUILayout.Label($"·  {name}" + (rtt >= 0 ? $"  <color=#7a9499>{rtt} ms</color>" : ""), sLabel, GUILayout.Width(full ? 320 : 220));
+                if (GUILayout.Button("KICK", sSegOff, GUILayout.Width(70), GUILayout.Height(24))) s.Kick(id);
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+            }
+            if (n == 0) Hint("Nobody has joined yet.");
+        }
+        else
+        {
+            foreach (var (name, isHost, rtt) in s.Players)
+                GUILayout.Label($"{(isHost ? "★" : "·")}  {name}" + (isHost ? "  <color=#7a9499>(host)</color>" : rtt >= 0 ? $"  <color=#7a9499>{rtt} ms</color>" : ""), sLabel);
+            if (s.Players.Count == 0) Hint("...");
+        }
+        DrawChatPanel(full ? 8 : 5);
         if (full)
         {
             Section("LINK");
@@ -188,6 +242,124 @@ public partial class SimMenu
         if (GUILayout.Button(host ? "STOP HOSTING" : "LEAVE", sSegOff, GUILayout.Width(180), GUILayout.Height(30))) s.Leave(true);
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
+    }
+
+    static string FirstAddress()
+    {
+        var a = NetSession.LocalAddresses();
+        if (a.Count == 0) return "this-computer";
+        string x = a[0]; int sp = x.IndexOf(' ');
+        return sp > 0 ? x.Substring(0, sp) : x;
+    }
+
+    // ---------------------------------------------------------------- chat
+
+    bool chatOpen; int chatOpenedFrame; bool chatFocus;
+    string chatText = "", chatPanelText = "";
+    GUIStyle sChat;
+    const float ChatShowSeconds = 12f;
+
+    bool NetChatWanted
+    {
+        get
+        {
+            var s = NetSession.Instance;
+            if (s == null || NetSession.CurrentRole == NetSession.Role.Off || shotsHideHud) return false;
+            if (chatOpen) return true;
+            return s.Chat.Count > 0 && Time.unscaledTime - s.Chat[s.Chat.Count - 1].Time < ChatShowSeconds;
+        }
+    }
+
+    /// <summary>In a world with a session: Enter opens the chat line, Enter sends it, Esc closes it. True when the key was the chat's.</summary>
+    bool NetChatKeys()
+    {
+        bool enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+        if (!chatOpen)
+        {
+            if (!enter || open || NetSession.CurrentRole == NetSession.Role.Off) return false;
+            chatOpen = true; chatFocus = true; chatText = ""; chatOpenedFrame = Time.frameCount;
+            Cursor.lockState = CursorLockMode.None;
+            return true;
+        }
+        if (NetSession.CurrentRole == NetSession.Role.Off) { CloseChat(); return false; }
+        if (Input.GetKeyDown(menuKey)) { CloseChat(); return true; }
+        if (enter && Time.frameCount != chatOpenedFrame) { NetSession.Instance.Say(chatText); CloseChat(); return true; }
+        return false;
+    }
+
+    void CloseChat()
+    {
+        chatOpen = false; chatText = "";
+        GUIUtility.keyboardControl = 0;
+        if (Actor.Current != null) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
+    }
+
+    static string ChatSafe(string t) => (t ?? "").Replace("<", "<\u200B");     // no rich text from other players
+
+    string ChatLine(NetSession.ChatEntry e) =>
+        e.Notice ? $"<color=#7a9499>* {ChatSafe(e.Text)}</color>" : $"<color=#5ddcf2><b>{ChatSafe(e.Name)}</b></color>  {ChatSafe(e.Text)}";
+
+    void ChatStyles()
+    {
+        NetStyles();
+        if (sChat == null) { sChat = new GUIStyle(sLabel) { richText = true, wordWrap = true, fontSize = 14 }; sChat.normal.textColor = Color.white; }
+    }
+
+    /// <summary>Bottom left of a world: recent lines (fading), all of the last few and the line being typed while open.</summary>
+    void DrawChatOverlay()
+    {
+        var s = NetSession.Instance;
+        if (s == null) return;
+        ChatStyles();
+        const float w = 520f;
+        float x = 16, y = viewH - 60;
+        if (chatOpen)
+        {
+            var field = new Rect(x, y, w, 28);
+            Fill(new Rect(x - 6, y - 4, w + 12, 36), new Color(0.02f, 0.07f, 0.10f, 0.85f));
+            GUI.SetNextControlName("netchat");
+            chatText = GUI.TextField(field, chatText, NetProtocol.ChatMax, sNetField);
+            if (chatFocus) { GUI.FocusControl("netchat"); chatFocus = false; }
+            y -= 8;
+        }
+        int shown = 0;
+        for (int i = s.Chat.Count - 1; i >= 0 && shown < (chatOpen ? 10 : 6); i--)
+        {
+            var e = s.Chat[i];
+            float age = Time.unscaledTime - e.Time;
+            if (!chatOpen && age > ChatShowSeconds) break;
+            float a = chatOpen ? 1f : Mathf.Clamp01((ChatShowSeconds - age) / 2f);
+            var c = new GUIContent(ChatLine(e));
+            float h = sChat.CalcHeight(c, w);
+            y -= h + 2;
+            Fill(new Rect(x - 6, y - 1, w + 12, h + 2), new Color(0.02f, 0.07f, 0.10f, 0.6f * a));
+            var old = GUI.color; GUI.color = new Color(1, 1, 1, a);
+            GUI.Label(new Rect(x, y, w, h), c, sChat);
+            GUI.color = old;
+            shown++;
+        }
+        if (chatOpen && shown == 0) { y -= 22; GUI.Label(new Rect(x, y, w, 20), "<color=#7a9499>Say something to everyone (Enter sends, Esc cancels)</color>", sChat); }
+    }
+
+    /// <summary>The NETWORK tab's / title page's chat: the last lines and a line to send (the lobby, before a world starts).</summary>
+    void DrawChatPanel(int lines)
+    {
+        var s = NetSession.Instance;
+        ChatStyles();
+        Section("CHAT");
+        int from = Mathf.Max(0, s.Chat.Count - lines);
+        for (int i = from; i < s.Chat.Count; i++) GUILayout.Label(ChatLine(s.Chat[i]), sChat);
+        if (s.Chat.Count == 0) Hint(OnTitle ? "Nothing yet. Type below; in a world, Enter opens the chat line." : "Nothing yet. Outside this menu, Enter opens the chat line.");
+        GUILayout.BeginHorizontal();
+        bool send = Event.current.type == EventType.KeyDown && (Event.current.keyCode == KeyCode.Return || Event.current.keyCode == KeyCode.KeypadEnter)
+                    && GUI.GetNameOfFocusedControl() == "netchatpanel";
+        GUI.SetNextControlName("netchatpanel");
+        chatPanelText = GUILayout.TextField(chatPanelText, NetProtocol.ChatMax, sNetField, GUILayout.Width(OnTitle ? 300 : 420), GUILayout.Height(28));
+        GUILayout.Space(6);
+        if (GUILayout.Button("SEND", sSegOff, GUILayout.Width(80), GUILayout.Height(28))) send = true;
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
+        if (send && chatPanelText.Trim() != "") { s.Say(chatPanelText); chatPanelText = ""; if (Event.current.type == EventType.KeyDown) Event.current.Use(); }
     }
 
     // ---------------------------------------------------------------- title page section

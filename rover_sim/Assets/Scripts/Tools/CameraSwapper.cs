@@ -15,7 +15,7 @@ public class CameraSwapper : MonoBehaviour
     void Update()
     {
         if (cam1 == null || cam2 == null) return;
-        if (Input.GetKeyDown(KeyCode.C))
+        if (!SimMenu.IsOpen && Input.GetKeyDown(KeyCode.C))
         {
             cam1.enabled = !cam1.enabled;
             cam2.enabled = !cam2.enabled;

@@ -32,6 +32,13 @@ namespace SimFlake.Net
         int RoundTripMs(int peer);
         long BytesSent { get; }
         long BytesReceived { get; }
+        /// <summary>Payload bytes and messages by message id (what our code sent and got).</summary>
+        NetTraffic Traffic { get; }
+        /// <summary>What went into / came out of UDP datagrams, the library's headers, acks, resends and pings included (not IP/UDP headers).</summary>
+        long WireBytesSent { get; }
+        long WireBytesReceived { get; }
+        long WirePacketsSent { get; }
+        long WirePacketsReceived { get; }
 
         /// <summary>Host side: (endpoint, hello bytes) of a client asking to join; return null to accept or a reason to refuse.</summary>
         Func<IPEndPoint, byte[], string> ConnectRequest { get; set; }

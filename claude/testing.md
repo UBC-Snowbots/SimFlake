@@ -40,4 +40,5 @@ Lifted, pinch-lift, sound; `--world UrcAutonomySite` tests it on the site's terr
 Multiplayer: a host with `--net-host --net-test-drive 1 [--net-test-swap 8] --net-test-log host.csv --net-quit-when-empty`, a client with
 `--net-join <addr> --net-test <dir> [--net-test-walk | --net-test-chase] [--net-test-astronauts N]` (PASS/FAIL, pictures with graphics),
 host `--net-test-host-shots <dir>`, `tools/net_compare.py [--own own.csv]`, `--net-discover`; phase 3: client `--net-test-props`,
-`--net-test-client-drive`, host `--net-test-break`, `--net-test-kick`, `--net-allow-drive`, both `--net-test-mute`: `claude/multiplayer.md`.
+`--net-test-client-drive`, host `--net-test-break`, `--net-test-kick`, `--net-allow-drive`, both `--net-test-mute`; phase 4: `--net-test-chat`,
+`--net-test-expect-chat`, host `--net-test-kick-player name:s`, client `--net-test-expect-kick`, both `--net-test-traffic <s>` (bandwidth by message): `claude/multiplayer.md`.

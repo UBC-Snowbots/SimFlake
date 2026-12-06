@@ -33,6 +33,7 @@ namespace SimFlake.Net
                 AutoRecycle = true,
                 DisconnectTimeout = 8000,     // a host loading a world can stall for a few seconds
                 UpdateTime = 10,
+                EnableStatistics = true,
             };
         }
 
@@ -45,6 +46,11 @@ namespace SimFlake.Net
 
         public long BytesSent { get; private set; }
         public long BytesReceived { get; private set; }
+        public NetTraffic Traffic { get; } = new NetTraffic();
+        public long WireBytesSent => manager.Statistics.BytesSent;
+        public long WireBytesReceived => manager.Statistics.BytesReceived;
+        public long WirePacketsSent => manager.Statistics.PacketsSent;
+        public long WirePacketsReceived => manager.Statistics.PacketsReceived;
 
         public int MaxUnreliable
         {
@@ -88,6 +94,7 @@ namespace SimFlake.Net
             if (!peers.TryGetValue(peer, out var p)) return;
             p.Send(data, 0, length, delivery == NetDelivery.Reliable ? DeliveryMethod.ReliableOrdered : DeliveryMethod.Unreliable);
             BytesSent += length;
+            if (length > 0) Traffic.Sent(data[0], length);
         }
 
         public void Disconnect(int peer, string reason)
@@ -168,6 +175,7 @@ namespace SimFlake.Net
             // copy out: the reader's buffer is recycled when this returns
             var buf = new byte[n];
             Buffer.BlockCopy(reader.RawData, reader.Position, buf, 0, n);
+            if (n > 0) Traffic.Received(buf[0], n);
             Received?.Invoke(peer.Id, buf, n);
         }
 

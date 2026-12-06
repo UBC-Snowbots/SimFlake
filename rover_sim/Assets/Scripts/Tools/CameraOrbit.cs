@@ -54,11 +54,11 @@ public class CameraOrbit : MonoBehaviour
             }
 
             // Zoom with Z and X keys
-            if (Input.GetKey(KeyCode.Z))
+            if (!SimMenu.IsOpen && Input.GetKey(KeyCode.Z))
             {
                 distance = Mathf.Clamp(distance - zoomSpeed * Time.deltaTime, minDistance, maxDistance);
             }
-            if (Input.GetKey(KeyCode.X))
+            if (!SimMenu.IsOpen && Input.GetKey(KeyCode.X))
             {
                 distance = Mathf.Clamp(distance + zoomSpeed * Time.deltaTime, minDistance, maxDistance);
             }

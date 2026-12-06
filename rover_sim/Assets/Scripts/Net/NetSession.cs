@@ -44,6 +44,10 @@ namespace SimFlake.Net
         public int Port { get; private set; }
         public long BytesSent => transport != null ? transport.BytesSent : 0;
         public long BytesReceived => transport != null ? transport.BytesReceived : 0;
+        /// <summary>Payload by message id, and what went on the wire (see <see cref="NetTraffic"/>); null when not in a session.</summary>
+        public NetTraffic Traffic => transport?.Traffic;
+        public (long bytesSent, long bytesReceived, long packetsSent, long packetsReceived) Wire =>
+            transport != null ? (transport.WireBytesSent, transport.WireBytesReceived, transport.WirePacketsSent, transport.WirePacketsReceived) : (0, 0, 0, 0);
         string pendingLeave;
 
         // ------------------------------------------------------------ host state
@@ -71,6 +75,7 @@ namespace SimFlake.Net
         public int ClientCount => peers.Count;
         public string WorldScene => worldScene;
         public NetRoverHost RoverHost => roverHost;
+        public int HostActorsLocal => actorsHost.LocalCount;
         public int ActorCount => role == Role.Host ? actorsHost.Count : puppets.Count + ownActors.Count;
         /// <summary>Other people's astronauts shown here (name tags): on a client everyone else's, on the host the clients'.</summary>
         public IEnumerable<NetActorPuppet> ShownAstronauts
@@ -115,7 +120,15 @@ namespace SimFlake.Net
         public readonly List<(string name, bool host, int rtt)> Players = new List<(string, bool, int)>();
 
         // ------------------------------------------------------------ LAN browsing (while not in a session)
-        public sealed class Found { public string Address, Host, World, Build; public int Port, Players, Protocol; public float Seen; }
+        public sealed class Found
+        {
+            public string Address, Host, World, Build, Kind; public int Port, Players, Protocol, DownloadsPort; public float Seen;
+            /// <summary>The host's session id (0: an older host): the same host found on several networks is one row.</summary>
+            public uint Session;
+            /// <summary>Every address it answered from lately; <see cref="Address"/> is the best (LAN, then ZeroTier, then IPv6).</summary>
+            public List<(string addr, string kind, int rank, float seen)> Via = new List<(string, string, int, float)>();
+            public string DownloadUrl => DownloadsPort > 0 ? $"http://{Address}:{DownloadsPort}/" : null;
+        }
         public readonly List<Found> Discovered = new List<Found>();
         INetTransport browser;
         float nextBrowse, browseUntil;
@@ -171,6 +184,17 @@ namespace SimFlake.Net
         static void SplitAddress(string address, out string host, out int port)
         {
             host = (address ?? "").Trim(); port = NetProtocol.DefaultPort;
+            if (host.StartsWith("["))                       // [IPv6]:port
+            {
+                int close = host.IndexOf(']');
+                if (close > 0)
+                {
+                    string rest = host.Substring(close + 1);
+                    if (rest.StartsWith(":") && int.TryParse(rest.Substring(1), out int pp)) port = pp;
+                    host = host.Substring(1, close - 1);
+                    return;
+                }
+            }
             int colon = host.LastIndexOf(':');
             if (colon > 0 && host.IndexOf(':') == colon && int.TryParse(host.Substring(colon + 1), out int p)) { port = p; host = host.Substring(0, colon); }
         }
@@ -198,6 +222,9 @@ namespace SimFlake.Net
                 return false;
             }
             transport = t; role = Role.Host; Port = port; LastError = null;
+            sessionId = (uint)UnityEngine.Random.Range(1, int.MaxValue);
+            Chat.Clear();
+            StartDownloads();
             Status = $"hosting on UDP port {port}";
             Debug.Log($"[Net] {Status} as '{PlayerName}', protocol {NetProtocol.Version}, build '{BuildId}'");
             if (SceneManager.GetActiveScene().isLoaded) hostWorld = StartCoroutine(HostWorld(SceneManager.GetActiveScene()));
@@ -211,8 +238,7 @@ namespace SimFlake.Net
                 r.Set(hello, hello.Length);
                 if (r.Str() != NetProtocol.HelloMagic) return "not a SimFlake client";
                 int protocol = r.U16();
-                if (protocol != NetProtocol.Version)
-                    return $"the host runs network protocol v{NetProtocol.Version}, you v{protocol}: use the same SimFlake version";
+                if (protocol != NetProtocol.Version) return VersionRefusal(protocol);
                 return null;
             }
             catch (FormatException) { return "bad hello"; }
@@ -230,6 +256,7 @@ namespace SimFlake.Net
             w.Reset();
             w.U16(NetProtocol.Version); w.Str(BuildId); w.Str(PlayerName);
             w.Str(worldReady ? worldScene : ""); w.U8((byte)Mathf.Min(peers.Count + 1, 255)); w.U16(Port);
+            w.U32(sessionId); w.U16(downloads != null ? downloads.Port : 0);       // v4: older clients stop reading before these
             return w.ToArray();
         }
 
@@ -420,7 +447,8 @@ namespace SimFlake.Net
                 Debug.LogWarning("[Net] " + Status);
                 return false;
             }
-            transport = t; role = Role.Client; HostAddress = $"{host}:{port}"; LastError = null;
+            transport = t; role = Role.Client; HostAddress = $"{host}:{port}"; LastError = null; LastDownloadUrl = null;
+            Chat.Clear();
             Status = $"connecting to {HostAddress}...";
             SimFlake.Ros.RosConnection.SetOffline(true);      // the host is the one that talks to ROS
             Debug.Log($"[Net] joining {HostAddress} as '{PlayerName}'");
@@ -607,6 +635,8 @@ namespace SimFlake.Net
                 Debug.Log($"[Net] {name} joined ({peers.Count} client{(peers.Count == 1 ? "" : "s")})");
                 SimMenu.NetToast($"{name.ToUpperInvariant()} JOINED");
                 SendWelcome(peer);
+                SendChatHistory(peer);
+                Notice($"{name} joined");
                 nextPlayers = 0;
             }
             else
@@ -624,14 +654,15 @@ namespace SimFlake.Net
                 if (peers.TryGetValue(peer, out var p))
                 {
                     Debug.Log($"[Net] {p.Name} left ({reason})");
-                    SimMenu.NetToast($"{p.Name.ToUpperInvariant()} LEFT");
+                    SimMenu.NetToast($"{p.Name.ToUpperInvariant()} {(p.Kicked ? "REMOVED" : "LEFT")}");
                     DropPeerWorld(p);
                     DropOwn(p);
                 }
                 peers.Remove(peer);
+                if (p != null && !p.Kicked) Notice($"{p.Name} left");
                 nextPlayers = 0;
             }
-            else pendingLeave = joined ? $"disconnected from {HostAddress}: {reason}" : $"couldn't join {HostAddress}: {reason}";
+            else pendingLeave = joined ? $"disconnected from {HostAddress}: {ClientRefusal(reason)}" : $"couldn't join {HostAddress}: {ClientRefusal(reason)}";
         }
 
         void OnReceived(int peer, byte[] data, int length)
@@ -650,6 +681,7 @@ namespace SimFlake.Net
         void HostReceive(int peer, byte id)
         {
             if (!peers.TryGetValue(peer, out var p)) return;
+            if (HostLobbyReceive(p, id)) return;
             if (id == NetProtocol.Ready)
             {
                 int seq = r.U16();
@@ -700,6 +732,7 @@ namespace SimFlake.Net
             switch (id)
             {
                 case NetProtocol.Welcome: ClientWelcome(); return;
+                case NetProtocol.ChatLine: ClientLobbyReceive(id); return;
                 case NetProtocol.Players:
                 {
                     int n = r.U8();
@@ -809,6 +842,7 @@ namespace SimFlake.Net
         {
             var was = role;
             if (transport != null) { transport.Stop(); transport.Dispose(); transport = null; }
+            StopDownloads();
             role = Role.Off;
             foreach (var p in peers.Values) { DropPeerWorld(p); DropOwn(p); }
             WorldReset();
@@ -858,9 +892,8 @@ namespace SimFlake.Net
             {
                 var rd = new NetReader(answer, answer.Length);
                 var f = new Found { Protocol = rd.U16(), Build = rd.Str(), Host = rd.Str(), World = rd.Str(), Players = rd.U8(), Port = rd.U16(), Seen = Time.unscaledTime };
-                f.Address = from.Address.ToString();
-                int i = Discovered.FindIndex(x => x.Address == f.Address && x.Port == f.Port);
-                if (i >= 0) Discovered[i] = f; else Discovered.Add(f);
+                if (rd.Remaining >= 6) { f.Session = rd.U32(); f.DownloadsPort = rd.U16(); }
+                AddFound(f, from.Address);
             }
             catch (FormatException) { }
         }

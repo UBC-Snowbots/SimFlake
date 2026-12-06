@@ -18,7 +18,7 @@ public partial class SimMenu
     {
         if (pendingRelease) { pendingRelease = false; ReleaseToRover(); }
         if (pendingControl != null) { var a = pendingControl; pendingControl = null; ControlActor(a); }
-        if (!open && Input.GetKeyDown(controlKey)) CycleControl();
+        if (!open && !chatOpen && Input.GetKeyDown(controlKey)) CycleControl();
         UpdatePoseWheel();
     }
 
@@ -32,7 +32,7 @@ public partial class SimMenu
     void UpdatePoseWheel()
     {
         var a = Actor.Current as AstronautController;
-        if (a == null || open || a.scripted) { if (wheelOpen && a != null) a.lookLocked = false; wheelOpen = false; return; }
+        if (a == null || open || chatOpen || a.scripted) { if (wheelOpen && a != null) a.lookLocked = false; wheelOpen = false; return; }
         if (Input.GetKeyDown(poseKey)) { wheelOpen = true; wheelVec = Vector2.zero; wheelSel = -1; a.lookLocked = true; }
         if (!wheelOpen) return;
         wheelVec = Vector2.ClampMagnitude(wheelVec + new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * 0.08f, 1.2f);

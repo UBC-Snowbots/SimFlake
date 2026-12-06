@@ -21,7 +21,8 @@ using UnityEngine.SceneManagement;
 public partial class SimMenu : MonoBehaviour
 {
     public static SimMenu Instance { get; private set; }
-    public static bool IsOpen => Instance != null && Instance.open;
+    /// <summary>The menu is open or the chat line is being typed in: game keys and the mouse are the menu's.</summary>
+    public static bool IsOpen => Instance != null && (Instance.open || Instance.chatOpen);
 
     public KeyCode menuKey = KeyCode.Escape;
     public KeyCode followKey = KeyCode.V;
@@ -274,7 +275,7 @@ public partial class SimMenu : MonoBehaviour
     void KeyboardDrive()
     {
         float fwd = 0, turn = 0;
-        if (keyboardDrive && !open)
+        if (keyboardDrive && !open && !chatOpen)
         {
             fwd = (Input.GetKey(KeyCode.UpArrow) ? 1 : 0) - (Input.GetKey(KeyCode.DownArrow) ? 1 : 0);
             turn = (Input.GetKey(KeyCode.LeftArrow) ? 1 : 0) - (Input.GetKey(KeyCode.RightArrow) ? 1 : 0);
@@ -395,7 +396,8 @@ public partial class SimMenu : MonoBehaviour
         UpdateRos();
         KeyboardDrive();
         UpdateActors();
-        if (Input.GetKeyDown(menuKey)) SetOpen(!open);
+        if (NetChatKeys()) { }                                  // Enter: chat line (multiplayer); Esc there closes it, not the menu
+        else if (Input.GetKeyDown(menuKey)) SetOpen(!open);
         if (open && GUIUtility.keyboardControl != 0) { } // typing into a field (advanced menu): no hotkeys
         else if (open)
         {
@@ -405,7 +407,7 @@ public partial class SimMenu : MonoBehaviour
             if (Input.GetKeyDown(KeyCode.E)) { t = (t + 1) % n; scroll = Vector2.zero; }
             for (int i = 0; i < n; i++) if (Input.GetKeyDown(KeyCode.Alpha1 + i)) { t = i; scroll = Vector2.zero; }
         }
-        else
+        else if (!chatOpen)
         {
             // while an actor is controlled, V / T are its keys (first / third person)
             if (Actor.Current == null && Input.GetKeyDown(followKey)) SetFollow(!following);
@@ -739,7 +741,8 @@ public partial class SimMenu : MonoBehaviour
         bool actorHud = !open && Actor.Current != null && !shotsHideHud;
         bool title = OnTitle;
         bool tags = !open && NetTagsWanted;
-        if (!open && !showToast && !actorHud && !title && !tags) { if (shot) EndShot(); return; }
+        bool chat = !open && !title && NetChatWanted;
+        if (!open && !showToast && !actorHud && !title && !tags && !chat) { if (shot) EndShot(); return; }
         if (!themeReady) BuildTheme();
 
         GUI.depth = -100;
@@ -752,6 +755,7 @@ public partial class SimMenu : MonoBehaviour
         else if (open) DrawMenu();
         if (tags && !title) DrawNameTags();
         if (actorHud && !title) DrawActorHud();
+        if (chat) DrawChatOverlay();
         if (showToast)
         {
             var c = new GUIContent(toast);
@@ -860,6 +864,7 @@ public partial class SimMenu : MonoBehaviour
                 new Hotkey { keys = "F8", action = "Drivetrain HUD (wheel torque, slip, sinkage)", available = hud != null },
                 new Hotkey { keys = "F7", action = "Performance HUD (frame time, CPU/GPU, physics steps, soil ms)", available = true },
                 new Hotkey { keys = soil != null ? Key(soil.cycleKey) : "F9", action = "Cycle soil quality (clears ruts)", available = soil != null },
+                new Hotkey { keys = "ENTER", action = "Chat to everyone (multiplayer; Enter sends, Esc cancels)", available = SimFlake.Net.NetSession.CurrentRole != SimFlake.Net.NetSession.Role.Off },
             }),
             ("FREE CAMERA", new List<Hotkey>
             {

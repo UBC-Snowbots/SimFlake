@@ -39,6 +39,8 @@ namespace SimFlake.Net
         /// <summary>The entry of an Actor (this machine's) or a NetActorPuppet (a client's, host side), or null.</summary>
         public Entry EntryOf(object key) => key != null && entries.TryGetValue(key, out var e) ? e : null;
         public int Count => entries.Count;
+        /// <summary>Astronauts of this machine's own (not other players' relayed through it).</summary>
+        public int LocalCount { get { int n = 0; foreach (var e in entries.Values) if (e.Remote == null) n++; return n; } }
 
         public void Clear()
         {
@@ -144,7 +146,11 @@ namespace SimFlake.Net
                 foreach (var n in names) w.Str(n);
                 return;
             }
-            w.Str(e.Actor.displayName);
+            // the host's own astronauts carry the host player's name (its tag on the clients), as clients' carry theirs
+            string name = e.Actor.displayName;
+            if (NetSession.IsHost && NetSession.Instance != null)
+                name = NetSession.Instance.HostActorsLocal > 1 ? $"{NetSession.PlayerName} ({name})" : NetSession.PlayerName;
+            w.Str(name);
             w.Str(JsonUtility.ToJson(e.Look.Get()));
             int count = Mathf.Min(e.Bones.Length, 255);
             w.U8((byte)count);

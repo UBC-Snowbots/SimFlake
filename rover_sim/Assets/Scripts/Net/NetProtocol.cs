@@ -7,7 +7,7 @@ namespace SimFlake.Net
     /// </summary>
     public static class NetProtocol
     {
-        public const int Version = 3;
+        public const int Version = 4;
         public const int DefaultPort = 9400;
         public const string HelloMagic = "SIMFLAKE";
 
@@ -54,7 +54,14 @@ namespace SimFlake.Net
         /// <summary>world seq u16, body id u32, active u8 (a carried hammer put away)</summary>
         public const byte BodyActive = 19;
 
+        /// <summary>kind u8 (bit 0: a notice from the host (joined, left, removed), else a player's line; bit 1: history, said
+        /// before you joined: a joiner gets the last 20), name, text: a chat line for everyone (the sender's own comes back too)</summary>
+        public const byte ChatLine = 27;
+
         // ---- reliable, client -> host
+        /// <summary>text (at most <see cref="ChatMax"/> characters): a chat line; the host sends it to everyone as ChatLine</summary>
+        public const byte Chat = 34;
+        public const int ChatMax = 200;
         /// <summary>world seq u16: the client has loaded that world and wants its state</summary>
         public const byte Ready = 2;
         /// <summary>world seq u16, the client's own actor id u16, then as ActorSpawn from layout on: an astronaut the client plays</summary>

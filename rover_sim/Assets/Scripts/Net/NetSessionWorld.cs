@@ -219,7 +219,7 @@ namespace SimFlake.Net
         {
             if (!worldReady) return;
             soilHost.Hook();
-            foreach (var t in soilHost.Due(Time.unscaledTime)) { soilHost.WriteChange(w, worldSeq, t); SendToReady(NetDelivery.Reliable); }
+            foreach (var t in soilHost.Due(Time.unscaledTime)) if (soilHost.WriteChange(w, worldSeq, t)) SendToReady(NetDelivery.Reliable);
             HostDrive();
             foreach (var p in peers.Values)
             {
