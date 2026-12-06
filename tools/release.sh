@@ -10,9 +10,17 @@ V=${1:-}; PUBLISH=${2:-}
 [[ "$V" =~ ^v[0-9]+(\.[0-9]+)*$ ]] || { echo "usage: tools/release.sh vX.Y.Z [--publish]" >&2; exit 2; }
 git diff --quiet HEAD || { echo "commit your changes first (the release is built from HEAD)" >&2; exit 1; }
 OUT=Builds/Release/$V
-tools/build_players.sh --out "$OUT" --version "$V"
+HEAD=$(git rev-parse HEAD)
+# built already from this commit (e.g. built, then pushed, then --publish): reuse the zips
+if [ "$(cat "$OUT/commit.txt" 2>/dev/null)" = "$HEAD" ] && ls "$OUT"/SimFlake-"$V"-{linux,windows,macos}.zip >/dev/null 2>&1; then
+  echo "reusing the zips built from $HEAD in $OUT"
+else
+  tools/build_players.sh --out "$OUT" --version "$V"
+  echo "$HEAD" > "$OUT/commit.txt"
+fi
 ls -la "$OUT"/SimFlake-"$V"-*.zip
 if [ "$PUBLISH" = "--publish" ]; then
+  git branch -r --contains "$HEAD" | grep -q . || { echo "push this commit first (the release's tag points at it)" >&2; exit 1; }
   gh release create "$V" "$OUT"/SimFlake-"$V"-linux.zip "$OUT"/SimFlake-"$V"-windows.zip "$OUT"/SimFlake-"$V"-macos.zip \
      --target "$(git rev-parse HEAD)" --title "SimFlake $V" --generate-notes
 else
