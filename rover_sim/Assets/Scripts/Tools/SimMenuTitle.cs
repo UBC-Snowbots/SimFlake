@@ -173,7 +173,7 @@ public partial class SimMenu
 
         float x0 = panel.x + 28, cw = panel.width - 56;
         GUI.Label(new Rect(x0 - 2, panel.y + 18, cw, 72), "SIMFLAKE", sBig);
-        GUI.Label(new Rect(x0, panel.y + 90, cw, 18), "UBC SNOWBOTS  //  ROVER SIMULATOR", sSub);
+        GUI.Label(new Rect(x0, panel.y + 90, cw, 18), "UBC SNOWBOTS  //  ROVER SIMULATOR  //  " + (Updater.IsRelease ? Updater.Current : "DEV BUILD"), sSub);
         var stripes = new Rect(x0, panel.y + 114, cw, 10);
         GUI.DrawTextureWithTexCoords(stripes, texStripes, new Rect(0, 0, stripes.width / 16f, 1));
         bool blink = Mathf.Repeat(Time.unscaledTime, 1.2f) < 0.8f;
