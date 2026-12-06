@@ -39,9 +39,9 @@ public partial class SimMenu : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Create()
     {
-        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots"), gunShots = Arg("--shotgun-shots"), titleShots = Arg("--title-shots"), charShots = Arg("--character-shots"), parkourShots = Arg("--parkour-shots"), itemShots = Arg("--item-shots"), hammerShots = Arg("--hammer-item-shots");
+        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots"), gunShots = Arg("--shotgun-shots"), titleShots = Arg("--title-shots"), charShots = Arg("--character-shots"), parkourShots = Arg("--parkour-shots"), itemShots = Arg("--item-shots"), hammerShots = Arg("--hammer-item-shots"), animShots = Arg("--gun-anim-shots");
         bool netTestMenu = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-menu") >= 0;   // the net test's death view without a window
-        if ((Application.isBatchMode && !netTestMenu && shots == null && actorShots == null && gunShots == null && titleShots == null && charShots == null && parkourShots == null && itemShots == null && hammerShots == null) || Instance != null) return;
+        if ((Application.isBatchMode && !netTestMenu && shots == null && actorShots == null && gunShots == null && titleShots == null && charShots == null && parkourShots == null && itemShots == null && hammerShots == null && animShots == null) || Instance != null) return;
         var go = new GameObject("SimFlake Menu");
         DontDestroyOnLoad(go);
         var menu = go.AddComponent<SimMenu>();
@@ -53,6 +53,7 @@ public partial class SimMenu : MonoBehaviour
         else if (parkourShots != null) menu.StartCoroutine(menu.ParkourShots(parkourShots));
         else if (itemShots != null) menu.StartCoroutine(menu.ItemShots(itemShots));
         else if (hammerShots != null) menu.StartCoroutine(menu.HammerItemShots(hammerShots));
+        else if (animShots != null) menu.StartCoroutine(menu.GunAnimShots(animShots));
     }
 
     static string Arg(string n) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
@@ -128,6 +129,8 @@ public partial class SimMenu : MonoBehaviour
 
     // A batchmode player's backbuffer can't be read back, so for shots OnGUI draws the view camera and the menu into a texture.
     string shotPath;
+    /// <summary>Tests: render pictures from this camera instead of the view camera.</summary>
+    Camera shotCamera;
     System.Collections.IEnumerator Grab(string dir, string name)
     {
         // IMGUI (and so the usual picture, menus drawn on it) only runs in a window: in -batchmode with a GPU the camera alone
@@ -148,7 +151,7 @@ public partial class SimMenu : MonoBehaviour
     void BeginShot()
     {
         var rt = RenderTexture.GetTemporary(Screen.width, Screen.height, 24);
-        var cam = ViewCamera();
+        var cam = shotCamera != null ? shotCamera : ViewCamera();
         if (cam != null) { cam.targetTexture = rt; cam.Render(); cam.targetTexture = null; }
         RenderTexture.active = rt;
     }

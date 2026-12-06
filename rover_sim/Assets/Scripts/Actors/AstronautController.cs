@@ -703,7 +703,9 @@ public partial class AstronautController : Actor
         if (view == ViewMode.FirstPerson)
         {
             // in the body's head (Look follows the head bone): the walk, crouch and landings move the view
-            cam.transform.SetPositionAndRotation(Look.position, Look.rotation);
+            // (an item may tip it down to watch its hands: the shotguns' reloads)
+            float dip = Pose == null && Hotbar != null && Hotbar.Current != null ? Hotbar.Current.ViewDip : 0f;
+            cam.transform.SetPositionAndRotation(Look.position, dip != 0 ? Look.rotation * Quaternion.Euler(dip, 0, 0) : Look.rotation);
         }
         else
         {

@@ -16,6 +16,12 @@ Empty texels are filled from their neighbours (no dark seams at UV edges with mi
     python3 -s tools/shotgun/prepare_shotgun.py --repair rover_sim/Assets/ThirdParty/OpenGameArt/DoubleBarrelShotgun/doubleBarrel.obj
 
 repairs an OBJ written by an older version of this script in place (see repair: it scrambled the receiver and stock).
+
+    python3 -s tools/shotgun/prepare_shotgun.py --groups rover_sim/Assets/ThirdParty/OpenGameArt/DoubleBarrelShotgun/doubleBarrel.obj
+
+names the OBJ's three objects as groups in place (write_obj does it too): Unity's importer ignores "o" and puts everything
+in one mesh "default", but makes a child per "g". ShotgunItem hinges the "Barrels" child (barrels + forend) on the pin to
+break the gun open; "Frame" is the action, stock and guard, "Triggers" the two triggers.
 """
 import os
 import shutil
@@ -141,6 +147,26 @@ def repair(path):
     print(f"took out {fixed} fan centres, re-triangulated their polygons")
 
 
+# the pack's objects -> group names (ShotgunItem finds "Barrels" by name)
+GROUPS = {"Cylinder": "Barrels", "Cylinder.007_Cylinder.008": "Triggers", "Circle.004_Circle.001": "Frame"}
+
+
+def add_groups(path):
+    """Put a "g <name>" line (GROUPS) after each "o" line of an OBJ, in place; running it again changes nothing."""
+    lines = open(path).read().split("\n")
+    out, added = [], 0
+    for i, line in enumerate(lines):
+        if line.startswith("g "):
+            continue
+        out.append(line)
+        if line.startswith("o "):
+            name = line[2:].strip()
+            out.append("g " + GROUPS.get(name, name))
+            added += 1
+    open(path, "w").write("\n".join(out))
+    print(f"named {added} groups: {', '.join(GROUPS.values())}")
+
+
 def write_obj(src, dst):
     """Copy the OBJ; polygons of more than 4 sides (the muzzle and stock caps) are ear-clipped into triangles:
     Unity's importer drops them as "self-intersecting"."""
@@ -163,6 +189,7 @@ def write_obj(src, dst):
                     fo.write("f %s\n" % " ".join(corners[k] for k in t))
                 continue
             fo.write(line)
+    add_groups(dst)
 
 
 def main(src, dst):
@@ -223,5 +250,7 @@ def main(src, dst):
 if __name__ == "__main__":
     if sys.argv[1] == "--repair":
         repair(sys.argv[2])
+    elif sys.argv[1] == "--groups":
+        add_groups(sys.argv[2])
     else:
         main(sys.argv[1], sys.argv[2])

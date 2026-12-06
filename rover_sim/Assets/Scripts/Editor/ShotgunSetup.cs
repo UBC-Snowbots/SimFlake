@@ -11,7 +11,8 @@ namespace SimFlake.EditorTools
     ///   - import settings for ThirdParty/OpenGameArt/DoubleBarrelShotgun (CC0; maps made by tools/shotgun/prepare_shotgun.py);
     ///   - materials Actors/Items/Shotgun_Wood + Shotgun_Steel (Standard: albedo, metallic + smoothness, occlusion), one per OBJ material;
     ///   - prefab Resources/Actors/Shotgun.prefab: origin = where the right hand grips the wrist of the stock, +z = out of
-    ///     the muzzle, children Muzzle (between the barrels' ends) and Forend (left hand), 0.66 m long;
+    ///     the muzzle, children Muzzle (between the barrels' ends) and Forend (left hand), 0.66 m long; Model/Barrels, Frame,
+    ///     Triggers = the OBJ's groups (prepare_shotgun.py names them; ShotgunItem hinges Barrels to break the gun open);
     ///   - Resources/Effects/ParticleAdditive + ParticleAlpha (legacy particle shaders, kept in player builds by Resources);
     ///   - removes a ShotgunItem an older setup put in the astronaut prefab (the gun is dropped at runtime: ShotgunItem.DropFor).
     /// Menu: SimFlake > Actors > Set Up Shotgun. Headless: -executeMethod SimFlake.EditorTools.ShotgunSetup.SetUpFromCommandLine

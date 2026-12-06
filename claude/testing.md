@@ -21,7 +21,7 @@ tools/drive_bench.sh                         # drivetrain test bench (no ROS), s
                                              # gets speed made good + ride roughness, <dir> gets pictures (Tools/PlayShots.cs):
                                              # 0a-0c = close-ups of the rover before it drives, then the drive and terrain views
 ```
-SimMenu picture tests (`--shotgun-shots`, `--actor-shots`, ...) in `-batchmode` with graphics (no `-nographics`) save camera-only
+SimMenu picture tests (`--shotgun-shots`, `--gun-anim-shots`, `--actor-shots`, ...) in `-batchmode` with graphics (no `-nographics`) save camera-only
 pictures (no menus or HUD: IMGUI needs a window), 640x480, on the GPU at full speed; windowed runs keep the menus. A nested X server
 (Xephyr, software GL, ~1 fps) is too slow for tests with timing checks (the Konami code's 1.5 s key gap fails there).
 For automated tests, use an isolated ROS graph so you don't publish onto the team's domain:

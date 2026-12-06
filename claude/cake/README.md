@@ -7,7 +7,7 @@ someone who is just looking around.
 | File | What |
 |---|---|
 | this README | the shotgun: how you get it, robot damage (moved here from CLAUDE.md) |
-| [shotgun.md](shotgun.md) | 2026-11-28: R reload, iron sights, the shard-model fix, spread, no auto-reload; the keyboard bug (keep it) |
+| [shotgun.md](shotgun.md) | 2026-11-28: R reload, iron sights, the shard-model fix, spread, no auto-reload; the keyboard bug (keep it); 2026-12-06: animations (the double breaks open on a hinge, shells by hand, tube loading, recoil, first-person view dip) and reload sounds |
 | [parkour.md](parkour.md) | astronaut parkour mode: secret gesture, sprint, mantle, `--parkour-shots` |
 | [truck.md](truck.md) | truck certification on the title screen (hitch accessory, jiggle physics) |
 

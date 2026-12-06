@@ -24,6 +24,7 @@ public class ShellFall : MonoBehaviour
         if (len > 1e-6f && Cast(transform.position, step / len, len + Radius, out var h))
         {
             transform.position = h.point + h.normal * Radius;
+            GunSounds.CaseLand(transform.position, velocity.magnitude);
             Vector3 v = Vector3.Reflect(velocity, h.normal) * 0.3f;
             Vector3 vn = Vector3.Project(v, h.normal);
             velocity = vn + (v - vn) * 0.5f;

@@ -26,9 +26,14 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   estimates). 5 in the tube + 1 chambered, 9 pellets of 00 buck in a 0.8 deg cone (cylinder bore; the sawn-off double is 2.2 deg).
   LMB fires a live chambered shell; with a fired case or nothing chambered LMB pumps (0.42 s: the forend, action bars and bolt slide
   back, the case flies out of the port on the right, forward chambers the next from the tube); empty, it clicks. R loads the tube
-  one shell per 0.6 s through the loading port until full (left hand to the port, gun rolled); LMB stops loading. RMB: along the
-  receiver's flat top to the brass bead. `NetState` = cases ejected, so other players' copies pump and drop the same cases.
-  Test: `--shotgun-shots` (Konami code timing, menu, both guns; pictures `0a_item_menu`, `m1`..`m8`).
+  one shell per 0.7 s through the loading port until full (gun rolled right side down under the arm; the left hand fetches each
+  shell from the belt and thumbs it in); LMB stops loading. RMB: along the receiver's flat top to the brass bead. `NetState` =
+  cases ejected + a reloading bit, so other players' copies pump, break open, load and drop the same cases (with the sounds).
+  The double's R really breaks it open (barrels on a hinge, 2.0 s, cases thrown over the shoulder, shells from the belt into
+  the chambers). Animations, sounds (`GunSounds`, synthesised) and how they were checked: `claude/cake/shotgun.md`.
+  Tests: `--shotgun-shots` (Konami code timing, menu, both guns; pictures `0a_item_menu`, `m1`..`m8`); `--gun-anim-shots <dir>`
+  (frame sequences of fire, reload, pump and tube loading at 30 fps game time, third person from the side and first person, plus
+  the sounds as WAVs; `tools/gun_anim_sheet.sh <dir>` makes contact sheets).
 - **Health, damage and death** (`ActorHealth`, `Ragdoll`; 2026-12-05): every astronaut (AstronautController adds it) and network
   puppet has hidden health, 100, back to full from nothing in 60 s. Weapons hit body parts: capsules between bones (ray maths,
   no colliders, so lidar / footing / pointing rays don't change), each with its damage per 00-buckshot pellet at full power:

@@ -6,16 +6,16 @@ How you get the gun and the robot damage model: [README.md](README.md). This fil
 | Input | Does |
 |---|---|
 | LMB | fire one barrel. Empty: the hammer clicks (`DamageEffects.Click`, the tink clip at 2x pitch, quiet), a tiny kick, status flashes `EMPTY: [R] RELOAD` |
-| R | break open and reload (`reloadTime` 1.8 s). **The only way to reload**: no auto-reload when empty (user's call) |
+| R | break open and reload (`reloadTime` 2.0 s, was 1.8; see Animations below). **The only way to reload**: no auto-reload when empty (user's call) |
 | RMB (hold) | aim down the iron sights |
 
 ## Reload and ejection
-- Only the fired cases pop out: 2 after two shots, 1 after one shot and R. The count is taken when the reload starts
-  (`StartReload`: `spentAtReload = 2 - Loaded`) and they are ejected 30 % into the reload, when the gun is broken open.
+- Only the fired cases pop out: 2 after two shots, 1 after one shot and R. Each chamber has a state (`Barrel(i)`: Live / Fired /
+  Empty; 0 = right, fires first); the fired ones are counted when the reload starts and thrown out at `DEject` (see Animations).
 - Old bug (fixed): the count was sampled in `ShotgunItem.Update`, which runs before `ActorHotbar.Update` (execution order 40).
   The old auto-reload started in the same frame as the second shot, so the sample still said 1 loaded, and only 1 case came out.
-- Cases spawn at the breech (gun frame `(±0.012, 0.06, 0.055)`), are thrown up and back (`2.2 m/s` up, `1.6` back, a bit
-  sideways), 8 g Rigidbodies, destroyed after 30 s. With one fired barrel the case comes out of the right one.
+- Cases leave from the chambers of the open barrels, thrown back along the bore at 2.4-3 m/s plus ~1 m/s up (over the
+  shoulder: the ejectors), 8 g Rigidbodies with a `SpentCase` (ticks when they land), destroyed after 30 s.
 
 ## Iron sights (RMB)
 - **Sights are ours:** the model only has a plain rib. `ShotgunItem.AddSights` adds a black rear notch (two 3.5 mm blades,
@@ -98,3 +98,58 @@ just for fun. **Don't fix it**, and check it still happens after changing anythi
 **Settings that probably make it happen** (change with care; if one of them changes, shoot a keyboard to check):
 - `KeyboardKey.Init`: the key mass, solver iterations, projection, `maxDepenetrationVelocity`, the limit's `contactDistance`;
 - `ShotgunItem.pelletImpulse`.
+
+## Animations and sounds (2026-12-06)
+
+The user: "very scuffed", "don't need to be perfect", "add some sound to the reloads". Before: the double's "reload" tipped the
+whole gun forward (the model was one mesh, nothing opened); the Mossberg's tube loading had no shell; in first person the reload
+happened below the view (you saw nothing); recoil held its peak for a few frames, then eased back (floaty).
+
+**How it was looked at:** `--gun-anim-shots <dir>` (`Tools/SimMenuGunAnim.cs`) gives both guns, fires, reloads, pumps and loads,
+grabbing frames at a fixed 30 fps of game time (`Time.captureDeltaTime`; a grab can take more than a frame, so frames are taken by
+game time, not counted) from a side camera of its own (`SimMenu.shotCamera`) and in first person, and writes the reload sounds as
+WAVs. `tools/gun_anim_sheet.sh <dir>` makes a contact sheet per sequence. Run it in `-batchmode` with a GPU (camera-only pictures),
+any rover scene, e.g. `-screen-width 800 -screen-height 450 --rosbridge-url ws://192.0.2.1:9 --gun-anim-shots <dir>`.
+
+**The double breaks open for real.** `tools/shotgun/prepare_shotgun.py --groups` (and `write_obj`) names the OBJ's three objects as
+groups (`Barrels` = barrels + forend, `Frame`, `Triggers`): Unity's OBJ import ignores `o` and made one mesh "default", but makes a
+child per `g`. After `ShotgunSetup` the prefab has `Model/Barrels`; `ShotgunItem.SetUpHinge` moves it, the `Muzzle` and `Forend`
+markers and the front bead onto a `Hinge` at the pin. The OBJ's origin is the pin (seen as a circle on the action's side), so the
+pivot is `Model`'s local position (its x is the gun's side face: use 0). Chambers from the OBJ: bores 0.1 either side of the centre
+line, 0.255 above the pin, breech face at x -0.664 (gun frame: ±14.7 mm, 65 mm up, 139 mm ahead of the grip). Opens 42 deg. A
+prefab from before the split still works (warning, nothing moves).
+
+**Double reload timeline** (`DLowered` ... `DEnd`, s of a 2 s reload, scaled to `reloadTime`): gun down in front of the belly in a
+pose of the body frame (turns with the body, not the look: `DoubleLoadPos/Rot`), barrels fall open 0.14-0.30 with a ~5 % bounce off
+the stop, fired cases out at 0.34, left hand to a belt pouch (front left, `Pouch`), shells appear at 0.68, up behind the breech by
+1.04, pushed in by 1.2 (chambers Live), hand back to the forend by 1.42, barrels swung shut 1.42-1.52 (loaded), gun back up by 2.0.
+Shells in the chambers are visible when it is open (`chamberShells`, heads flush with the breech face).
+- The hand holds shells from their **left side, palm on them, fingers towards the eyes** (`HoldShells`): held from below in the
+  barrels' frame, the hand ended up between the eyes and the shells (open barrels' "up" faces forward) and hid them; held from
+  above, the forearm came up in front of the face. It holds them 45 mm from the base while carrying (rims show) and slides back to
+  the rims as it pushes them in.
+- Cases thrown in the shell frame's "up" went straight up and fell in front; they now go back along the bore + world up.
+- The first loading pose had the gun 32 deg muzzle down; with the barrels open the bores hung nearly vertical. Now 14 deg.
+
+**Mossberg:** racking pulls the gun 15 mm into the body, muzzle down 3 deg, canted 4 deg; tube loading in a body-frame pose
+(rolled 55 deg right side down under the arm, `PumpLoadPos/Rot`), each shell (`loadTime` 0.7 s, was 0.6): hand from the port to
+the pouch, a shell from it to under the loading port, up into it, thumbed forward into the tube (`LoadAtPouch` ... `LoadUp`).
+
+**Both:** recoil is `(1 - e^(-t/8 ms)) e^(-t/90 ms)` (peak at ~20 ms, gone by ~0.3 s) instead of a linear decay through a
+smoothstep. First person: `ActorItem.ViewDip` tips only the camera down while loading (up to 24 deg, less if already looking down;
+`AstronautController.PlaceViewCamera`), so the breech / loading port is in view; the aim (`Look`) doesn't move. The left elbow
+drops while loading. Other players: `NetState` bit 16 = reloading; their copy plays the same timeline (barrels, tube loading,
+sounds; no shells in the hand: they need the body's frame).
+
+**Sounds** (`Actors/GunSounds.cs`, synthesised once, played like the shot through `DamageEffects.Play`): break open (top-lever click,
+barrels onto the stop), cases ejected, shell seated, break closed (barrels ring + latch), rack back / forward (slide friction noise,
+receiver + barrel ring at each stop), shell into the tube (carrier, shell stop, spring), case landing (`SpentCase`, and
+`ShellFall` on clients). Parts ring at their bending modes: free-free steel tube f = (bL)^2 / (2 pi L^2) sqrt(EI / rho A): the
+sawn-off's 0.36 m barrels ~1.0 / 2.75 / 5.4 kHz, the Mossberg's 0.47 m ~0.56 / 1.55 / 3.0 kHz; small steel parts 3.3-7.9 kHz; the
+aluminium receiver 2.2-6.3 kHz (estimates). Hits are Hertz half-sine contact pulses (steel 0.1-0.2 ms, brass/plastic 0.3-0.5 ms).
+The first version used white-noise clicks: spectral centroids ~8 kHz (hiss); with contact pulses 1.1-4.5 kHz (power-weighted).
+Levels relative (0.3-0.6 of the shot clip's): nothing measured. Not heard by Claude: judged from the WAVs only.
+
+**Checked (2026-12-06, ChassisPlayground):** `--gun-anim-shots` sheets; `--shotgun-shots` all as wanted (reload ejected 2 / 1,
+iron sights 0.0,0.0 px for both guns, Mossberg pump/tube counts).
+

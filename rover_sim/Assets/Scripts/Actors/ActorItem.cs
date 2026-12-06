@@ -46,6 +46,8 @@ public abstract class ActorItem : MonoBehaviour
     public virtual void Held(bool primary, bool secondary) { }
     /// <summary>First-person view magnification wanted by the item (1 = none; iron sights). Mouse look slows down by the same factor.</summary>
     public virtual float Zoom => 1f;
+    /// <summary>First person: degrees the view tips down for the item (to watch a reload); the aim (Look) stays put.</summary>
+    public virtual float ViewDip => 0f;
     /// <summary>The item draws its own aim (iron sights): no HUD crosshair.</summary>
     public virtual bool HidesCrosshair => false;
 
