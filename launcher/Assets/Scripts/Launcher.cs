@@ -26,7 +26,7 @@ public class Launcher : MonoBehaviour
 {
     /// <summary>This launcher's version. Bump it whenever anything in launcher/ changes: each release publishes it as the
     /// asset launcher-version.txt, and older launchers replace themselves with SimFlake-Launcher-&lt;os&gt;.zip.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
     const string Repo = "UBC-Snowbots/SimFlake";
     static string ApiUrl => Arg("--update-url") ?? $"https://api.github.com/repos/{Repo}/releases/latest";
     const string ReleasesPage = "https://github.com/" + Repo + "/releases";
@@ -711,7 +711,7 @@ public class Launcher : MonoBehaviour
 
         GUILayout.BeginHorizontal();
         if (GUILayout.Button(AutoUpdate ? "AUTO-UPDATE: ON" : "AUTO-UPDATE: OFF", sBtn, GUILayout.Height(24))) AutoUpdate = !AutoUpdate;
-        GUILayout.Label(AutoUpdate ? " new versions install when the launcher opens" : " new versions wait for UPDATE", sSmall);
+        GUILayout.Label(AutoUpdate ? " installs new versions on start" : " new versions wait for UPDATE", sSmall, GUILayout.ExpandWidth(false));
         GUILayout.FlexibleSpace();
         string prev = installed.FirstOrDefault(v => current != null && Compare(v, current) < 0);
         if (idle && prev != null && GUILayout.Button($"PLAY {prev} (previous)", sBtn, GUILayout.Height(24))) Play(prev);

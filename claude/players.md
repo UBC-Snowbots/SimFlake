@@ -65,7 +65,8 @@ Goal (user, 2026-12-06): people download once, ever; every later change arrives 
   **Real GitHub, melontop (Ubuntu 24.04, over ZeroTier), 2026-12-06:** launcher zip from the `releases/latest/download` link ->
   first run installed v0.1.0 (398 MB, digest checked) and started it; v0.1.0's title showed UPDATE AND RESTART for v0.1.1, a real
   click (XTest) -> launcher -> v0.1.1 installed and started, v0.1.0 kept. v0.1.2 carried launcher 2 (fix: no clicks while
-  still checking; Windows rename retries for virus scanners); see the next line for its self-update.
+  still checking; Windows rename retries for virus scanners): melontop's launcher 1 replaced itself with launcher 2 on open,
+  installed v0.1.2, removed v0.1.0, kept v0.1.1 as previous; PLAY (real click) started v0.1.2.
   Windows / macOS: built, **not run** (no hardware); the launcher's code is shared C# except the self-update script
   (cmd + robocopy / sh), process start (`open -n` on macOS) and the paths above.
 
