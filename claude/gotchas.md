@@ -59,3 +59,10 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
 - TextMesh labels must not use `font.material`: its GUI/Text Shader doesn't depth-test, so labels drew through walls and props in
   camera images. Builders use `WorldText.Material(font)` (Resources/WorldText.mat, shader SimFlake/WorldText). Scenes built
   before that are fixed when they load (`WorldText.FixLabels`, logs `[WorldText] n labels moved`).
+- `Unity -version` is the editor's own flag (prints its version and quits, no log, no build): our build flag is
+  `-simflake-version`. Setting `PlayerSettings` in a build script makes Unity re-save ProjectSettings.asset (new default fields):
+  write build-time data into the built player instead (`StreamingAssets/simflake-version.txt`).
+- Unity's `Input` doesn't see keys while an IMGUI text field has the keyboard (Linux player), and a key that opens a text field
+  arrives as an IMGUI event a frame later: text entry (the chat line) must use IMGUI key events only.
+- `pkill -f <pattern>` / `pgrep -f` match the shell running them when the pattern appears anywhere in the command (also later in
+  the same command line): stop test players by PID.

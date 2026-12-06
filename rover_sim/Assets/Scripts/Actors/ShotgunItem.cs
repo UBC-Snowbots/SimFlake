@@ -21,23 +21,45 @@ public class ShotgunItem : ActorItem
     // Not carried from the start: typing the code with the command device in hand drops one in front of the actor
     // (ItemPickup, E picks it up).
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-    static void RegisterCode() => CommandDeviceItem.AddCode("shotgun", a => DropFor(a));
-
-    /// <summary>Drop a shotgun 1.1 m in front of the actor, lying on its side, unless it already has one.</summary>
-    public static ItemPickup DropFor(AstronautController a)
+    static void RegisterCode()
     {
-        if (a == null || a.GetComponentInChildren<ShotgunItem>(true) != null) return null;
-        foreach (var old in ItemPickup.All.ToArray()) if (old != null && old.label == "SHOTGUN") Destroy(old.gameObject);
+        CommandDeviceItem.AddCode("shotgun", a => DropFor(a));
+        // a kind of item that lies in the world: dropped where its holder dies, shown on other players, copied to clients
+        ItemPickup.RegisterKind(Label, Give, Model, 2.7f);
+    }
+
+    public const string Label = "SHOTGUN";
+
+    static GameObject Model()
+    {
         var prefab = Resources.Load<GameObject>("Actors/Shotgun");
         if (prefab == null) { Debug.LogError("[Shotgun] Resources/Actors/Shotgun missing"); return null; }
         var model = Instantiate(prefab);
         model.name = "Shotgun";
-        var t = a.transform;
+        return model;
+    }
+
+    /// <summary>Drop a shotgun 1.1 m in front of the actor, lying on its side, unless it already has one. On a network client
+    /// the host drops it (everyone sees the same one).</summary>
+    public static ItemPickup DropFor(AstronautController a)
+    {
+        if (a == null || a.GetComponentInChildren<ShotgunItem>(true) != null) return null;
+        if (SimFlake.Net.NetSession.IsClient) { SimFlake.Net.NetSession.Instance.RequestItemDrop(Label); return null; }
+        return DropAt(a.transform, a.displayName);
+    }
+
+    /// <summary>Drop one in front of <paramref name="t"/> for <paramref name="forWhom"/> (the one dropped for them before goes).</summary>
+    public static ItemPickup DropAt(Transform t, string forWhom)
+    {
+        foreach (var old in ItemPickup.All.ToArray()) if (old != null && old.label == Label && old.DroppedFor == forWhom) Destroy(old.gameObject);
+        var model = Model();
+        if (model == null) return null;
         Vector3 p = t.position + t.forward * 1.1f + Vector3.up * 0.9f;
         var rot = Quaternion.LookRotation(t.right, Vector3.up) * Quaternion.Euler(0, 0, 90);   // across the path, on its side
-        var k = ItemPickup.Drop(model, "SHOTGUN", Give, p, rot, 2.7f);
+        var k = ItemPickup.Drop(model, Label, Give, p, rot, 2.7f);
+        k.DroppedFor = forWhom;
         k.GetComponent<Rigidbody>().angularVelocity = t.up * 1.5f;
-        Debug.Log($"[Shotgun] dropped for {a.displayName} at {p:F2}");
+        Debug.Log($"[Shotgun] dropped for {forWhom} at {p:F2}");
         return k;
     }
 
@@ -295,33 +317,72 @@ public class ShotgunItem : ActorItem
 
     // ------------------------------------------------------------------ firing
 
-    bool FirstHit(Ray ray, float maxDist, out RaycastHit best)
+    /// <summary>What one shell does: the gun's numbers, sent with a shot so the host (and every screen) runs the same pellets.</summary>
+    public struct BlastSpec
+    {
+        public int pellets; public float spreadDeg, pelletDamage, fullDamageRange, range, pelletImpulse;
+        public float DamageAt(float d) => pelletDamage * (d <= fullDamageRange ? 1f : Mathf.Clamp01(1 - (d - fullDamageRange) / (3 * fullDamageRange)));
+        /// <summary>Fraction of full power at distance d (body parts' damage is per pellet at full power).</summary>
+        public float PowerAt(float d) => pelletDamage > 0 ? DamageAt(d) / pelletDamage : 0;
+    }
+
+    public BlastSpec Spec => new BlastSpec { pellets = pelletsPerShell, spreadDeg = spreadDeg, pelletDamage = pelletDamage, fullDamageRange = fullDamageRange, range = range, pelletImpulse = pelletImpulse };
+
+    /// <summary>The nearest thing a ray meets, not the shooter, not a person's controller capsule (people are hit by their
+    /// body parts: ActorHealth) and not the lidar-only capsule of a network puppet.</summary>
+    static bool FirstHit(Ray ray, float maxDist, Transform shooter, out RaycastHit best)
     {
         best = default;
         int n = Physics.RaycastNonAlloc(ray, hitBuf, maxDist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
         float bd = float.PositiveInfinity; bool any = false;
+        int puppetLayer = LayerMask.NameToLayer("NetPuppet");
         for (int i = 0; i < n; i++)
         {
             var h = hitBuf[i];
             if (h.collider == null || h.distance >= bd) continue;
-            if (Owner != null && h.collider.transform.IsChildOf(Owner.transform)) continue;
+            if (shooter != null && h.collider.transform.IsChildOf(shooter)) continue;
+            if (h.collider is CharacterController || h.collider.gameObject.layer == puppetLayer) continue;
             best = h; bd = h.distance; any = true;
         }
         return any;
     }
+    bool FirstHit(Ray ray, float maxDist, out RaycastHit best)
+    {
+        bool w = FirstHit(ray, maxDist, Owner != null ? Owner.transform : null, out best);
+        // a person in the way of the eye's line counts too (the gun converges on them)
+        var hp = NearestPerson(ray, w ? best.distance : maxDist, Owner != null ? Owner.transform : null, out _, out float pd);
+        if (hp != null) { best.point = ray.GetPoint(pd); best.distance = pd; return true; }
+        return w;
+    }
     static readonly RaycastHit[] hitBuf = new RaycastHit[64];
 
-    float DamageAt(float d) => pelletDamage * (d <= fullDamageRange ? 1f : Mathf.Clamp01(1 - (d - fullDamageRange) / (3 * fullDamageRange)));
+    /// <summary>The first living person (body part) along the ray, not the shooter.</summary>
+    static ActorHealth NearestPerson(Ray ray, float maxDist, Transform shooter, out int part, out float dist)
+    {
+        ActorHealth best = null; part = -1; dist = maxDist;
+        foreach (var h in ActorHealth.All)
+        {
+            if (h == null || h.Dead || (shooter != null && (h.transform == shooter || h.transform.IsChildOf(shooter)))) continue;
+            int p = h.Raycast(ray, dist, out float d);
+            if (p >= 0 && d < dist) { best = h; part = p; dist = d; }
+        }
+        return best;
+    }
+
+    float DamageAt(float d) => Spec.DamageAt(d);
 
     /// <summary>Fire one barrel now.</summary>
-    public void Fire()
+    public void Fire() => FireAt(null);
+
+    /// <summary>Fire one barrel at a point (tests), or where the eyes look (null).</summary>
+    public void FireAt(Vector3? target)
     {
         if (Owner == null || model == null) return;
         RobotDamage.EnsureAll();
         ComputePose(Owner); PoseWorld(Owner);
         Loaded--; ShotsFired++;
         Vector3 m = muzzle != null ? muzzle.position : gunPos + gunRot * Vector3.forward * 0.55f;
-        Vector3 aim = AimPoint(Owner, out _);
+        Vector3 aim = target ?? AimPoint(Owner, out _);
         Vector3 dir0 = (aim - m).sqrMagnitude > 0.01f ? (aim - m).normalized : gunRot * Vector3.forward;
         // the barrels can't bend: never more than 8 deg off the bore
         Vector3 bore = gunRot * Vector3.forward;
@@ -329,28 +390,51 @@ public class ShotgunItem : ActorItem
         recoil = 1f;
         DamageEffects.Muzzle(m, dir0);
         DamageEffects.Shot(m);
+        int seed = Random.Range(int.MinValue, int.MaxValue);
+        var net = SimFlake.Net.NetSession.Instance;
+        if (SimFlake.Net.NetSession.IsClient)
+        {
+            // the host runs the pellets (damage to the rover and to people is its); here only what they hit, to see
+            LastReport = Blast(m, dir0, seed, Spec, Owner.transform, Owner.displayName, false);
+            net.SendFire(m, dir0, seed, Spec);
+        }
+        else
+        {
+            LastReport = Blast(m, dir0, seed, Spec, Owner.transform, Owner.displayName, true);
+            if (SimFlake.Net.NetSession.IsHost) net.HostShot(Owner, m, dir0, seed, Spec);
+        }
+        Debug.Log($"[Shotgun] shot {ShotsFired} from {m:F2} towards {aim:F2} ({Vector3.Distance(m, aim):0.0} m): {LastReport}");
+    }
 
+    /// <summary>
+    /// One shell's pellets from <paramref name="origin"/> along <paramref name="dir0"/>: the directions come from
+    /// <paramref name="seed"/>, so every machine traces the same ones. Where <paramref name="authoritative"/> (single player,
+    /// the multiplayer host) they do damage (rover parts, people) and push things; elsewhere only the effects (sparks, dust).
+    /// Returns what was hit, for the log.
+    /// </summary>
+    public static string Blast(Vector3 origin, Vector3 dir0, int seed, BlastSpec spec, Transform shooter, string shooterName, bool authoritative)
+    {
+        var rng = new System.Random(seed);
         var tally = new Dictionary<string, int>();
         Quaternion q = Quaternion.LookRotation(dir0);
-        for (int i = 0; i < pelletsPerShell; i++)
+        for (int i = 0; i < spec.pellets; i++)
         {
             // uniform over the cone's disc
-            float a = Random.value * Mathf.PI * 2, rr = Mathf.Sqrt(Random.value) * Mathf.Tan(spreadDeg * Mathf.Deg2Rad);
+            float a = (float)rng.NextDouble() * Mathf.PI * 2, rr = Mathf.Sqrt((float)rng.NextDouble()) * Mathf.Tan(spec.spreadDeg * Mathf.Deg2Rad);
             Vector3 d = (q * new Vector3(Mathf.Cos(a) * rr, Mathf.Sin(a) * rr, 1f)).normalized;
-            string what = Pellet(new Ray(m, d));
+            string what = Pellet(new Ray(origin, d), spec, shooter, shooterName, authoritative);
             tally[what] = tally.TryGetValue(what, out int c) ? c + 1 : 1;
         }
         var sb = new StringBuilder();
         foreach (var kv in tally) sb.Append(sb.Length > 0 ? ", " : "").Append(kv.Value).Append(" x ").Append(kv.Key);
-        LastReport = sb.ToString();
-        Debug.Log($"[Shotgun] shot {ShotsFired} from {m:F2} towards {aim:F2} ({Vector3.Distance(m, aim):0.0} m): {LastReport}");
+        return sb.ToString();
     }
 
-    // One pellet: the nearest of (world collider, part hit box). Returns what it hit, for the log.
-    string Pellet(Ray ray)
+    // One pellet: the nearest of (world collider, part hit box, person). Returns what it hit, for the log.
+    static string Pellet(Ray ray, BlastSpec spec, Transform shooter, string shooterName, bool auth)
     {
-        bool hitWorld = FirstHit(ray, range, out var hit);
-        float maxD = hitWorld ? hit.distance + 0.03f : range;
+        bool hitWorld = FirstHit(ray, spec.range, shooter, out var hit);
+        float maxD = hitWorld ? hit.distance + 0.03f : spec.range;
         Damageable boxPart = null; float boxD = float.PositiveInfinity;
         foreach (var d in Damageable.All)
         {
@@ -358,47 +442,67 @@ public class ShotgunItem : ActorItem
             float t = d.RayBox(ray, maxD);
             if (t < boxD) { boxD = t; boxPart = d; }
         }
+        // a person before anything else?
+        var person = NearestPerson(ray, Mathf.Min(maxD, boxD), shooter, out int part, out float pd);
+        if (person != null)
+        {
+            Vector3 p = ray.GetPoint(pd);
+            if (auth) person.Damage(part, spec.PowerAt(pd), p, ray.direction * spec.pelletImpulse, shooterName);
+            DamageEffects.Dust(p, -ray.direction, new Color(0.85f, 0.85f, 0.82f));     // suit fabric
+            return $"{person.Name} ({ActorHealth.Parts[part].name})" + (auth ? (person.Dead ? " (dead)" : $" ({person.Health:0} hp)") : "");
+        }
         if (boxPart != null)
         {
             Vector3 p = ray.GetPoint(boxD);
-            boxPart.Hit(DamageAt(boxD), p, ray.direction, -ray.direction, boxPart.transform);
-            Push(boxPart.GetComponentInParent<ArticulationBody>(), null, ray.direction, p);
-            return boxPart.label + (boxPart.Destroyed ? " (destroyed)" : $" ({boxPart.health:0} hp)");
+            if (auth)
+            {
+                boxPart.Hit(spec.DamageAt(boxD), p, ray.direction, -ray.direction, boxPart.transform);
+                Push(boxPart.GetComponentInParent<ArticulationBody>(), null, ray.direction, p, spec);
+                return boxPart.label + (boxPart.Destroyed ? " (destroyed)" : $" ({boxPart.health:0} hp)");
+            }
+            DamageEffects.Sparks(p, Vector3.Reflect(ray.direction, -ray.direction), 10);
+            return boxPart.label;
         }
         if (!hitWorld) return "nothing";
-        Push(hit.articulationBody, hit.rigidbody, ray.direction, hit.point);
+        if (auth) Push(hit.articulationBody, hit.rigidbody, ray.direction, hit.point, spec);
         var near = hit.collider.GetComponentInParent<Damageable>();
-        if (near != null)
+        if (near != null && auth)
         {
             // every part on that object (a wheel = its motor and its mount on the motor shaft)
             var hitBody = hit.collider.attachedArticulationBody;
             Damageable first = null;
-            foreach (var part in near.GetComponents<Damageable>())
+            foreach (var part2 in near.GetComponents<Damageable>())
             {
-                if (part.onlyBody != null && hitBody != part.onlyBody) continue;
-                part.Hit(DamageAt(hit.distance), hit.point, ray.direction, hit.normal, hit.collider.transform, showEffects: first == null);
-                if (first == null) first = part;
+                if (part2.onlyBody != null && hitBody != part2.onlyBody) continue;
+                part2.Hit(spec.DamageAt(hit.distance), hit.point, ray.direction, hit.normal, hit.collider.transform, showEffects: first == null);
+                if (first == null) first = part2;
             }
             if (first != null)
                 return string.Join(" + ", near.GetComponents<Damageable>().Where(p => p.onlyBody == null || hitBody == p.onlyBody)
                                              .Select(p => p.label + (p.Destroyed ? " (destroyed)" : $" ({p.health:0} hp)")));
         }
-        if (hit.collider.attachedArticulationBody != null || hit.collider.GetComponentInParent<RobotDamage>() != null)
+        if (near != null || hit.collider.attachedArticulationBody != null || hit.collider.GetComponentInParent<RobotDamage>() != null
+            || hit.collider.GetComponentInParent<SimFlake.Net.NetPuppetTag>() != null && hit.collider.GetComponentInParent<ActorHealth>() == null)
         {
             // structure (rocker, bogie, frame): sparks and a dent, nothing stops working
             DamageEffects.Sparks(hit.point, Vector3.Reflect(ray.direction, hit.normal), 10);
             DamageEffects.Mark(hit.point, hit.normal, hit.collider.transform);
             return "structure " + hit.collider.attachedArticulationBody?.name;
         }
+        if (hit.collider.GetComponentInParent<ActorHealth>() != null)
+        {
+            DamageEffects.Dust(hit.point, hit.normal, new Color(0.85f, 0.85f, 0.82f));     // a body (ragdoll)
+            return "a body";
+        }
         DamageEffects.Dust(hit.point, hit.normal, new Color(0.62f, 0.52f, 0.4f));
         return hit.collider is TerrainCollider ? "ground" : hit.collider.name;
     }
 
-    void Push(ArticulationBody ab, Rigidbody rb, Vector3 dir, Vector3 p)
+    static void Push(ArticulationBody ab, Rigidbody rb, Vector3 dir, Vector3 p, BlastSpec spec)
     {
         // forces are applied over the next physics step: impulse / dt
-        if (ab != null) ab.AddForceAtPosition(dir * pelletImpulse / Time.fixedDeltaTime, p);
-        else if (rb != null && !rb.isKinematic) rb.AddForceAtPosition(dir * pelletImpulse, p, ForceMode.Impulse);
+        if (ab != null) ab.AddForceAtPosition(dir * spec.pelletImpulse / Time.fixedDeltaTime, p);
+        else if (rb != null && !rb.isKinematic) rb.AddForceAtPosition(dir * spec.pelletImpulse, p, ForceMode.Impulse);
     }
 
     // Spent cases: physical, they bounce off the ground and lie there for a while.

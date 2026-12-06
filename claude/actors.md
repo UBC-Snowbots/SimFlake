@@ -10,7 +10,19 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   V/T are the actor's while it is controlled. New kinds of actor (judge, setup crew): subclass `Actor`.
 - **Multiplayer** (`claude/multiplayer.md`): every joined player gets an astronaut of their own, simulated on their machine and shown
   elsewhere as a stripped puppet posed from bone snapshots. An item that other players must see in a particular state overrides
-  `ActorItem.NetState` (sign: tag id; command device: command + flash); `ActorItem.WorldModel` is the model in hand.
+  `ActorItem.NetState` (sign: tag id; command device: command + flash); `ActorItem.WorldModel` is the model in hand. Items that
+  can lie in the world (the shotgun) register with `ItemPickup.RegisterKind` (give, model, mass): dropped where their holder dies,
+  made on other players' astronauts, copied to clients.
+- **Health, damage and death** (`ActorHealth`, `Ragdoll`; 2026-12-05): every astronaut (AstronautController adds it) and network
+  puppet has hidden health, 100, back to full from nothing in 60 s. Weapons hit body parts: capsules between bones (ray maths,
+  no colliders, so lidar / footing / pointing rays don't change), each with its damage per 00-buckshot pellet at full power:
+  head and neck 100 (one pellet kills), chest 40 (a blast kills), belly 25, hips 20, thigh 14, upper arm 10, shin 9, forearm 7,
+  hand and foot 5; the shotgun's range fall-off scales it (full to 10 m, nothing at 40 m). Being hit flashes the screen red.
+  At 0: `AstronautController` lets go (control released, CharacterController, Animator and footprints off, hotbar off), items of a
+  registered kind drop as pickups, and `Ragdoll.Make` turns the skeleton into 11 rigid bodies (pelvis on the topmost skinned bone,
+  chest, head, upper / lower arms and legs; capsules from the bones; CharacterJoints; ~85 kg; parts don't collide with each other)
+  pushed by the pellets that killed. The body stays. Tab skips dead actors (`Actor.CanControl`). No respawn (a new world brings
+  everyone back). In multiplayer the host decides all of it (`claude/multiplayer.md`, phase 5).
 - **Model:** Quaternius Ultimate Modular Men (CC0, `ThirdParty/Quaternius/UltimateModularMen`, 11 FBX from poly.pizza, 86 MB because each
   embeds the 24 clips; licence file next to them): Casual, Hoodie, Worker, Farmer, Beach, Punk, Adventurer, Business, Swat, King, SpaceSuit.
   All share one 62-bone skeleton (same bone order). Skeleton, Animator and clips come from `Spacesuit.fbx`; the others give meshes only.

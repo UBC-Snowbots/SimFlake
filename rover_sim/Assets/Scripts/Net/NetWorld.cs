@@ -64,6 +64,9 @@ namespace SimFlake.Net
             if (rb == null || rb.gameObject.scene != SceneManager.GetActiveScene()) return false;
             var t = rb.transform;
             if (rover != null && t.IsChildOf(rover)) return false;
+            // things made at run time (dropped items: NetItems shares those; spent shells: only here) have no path the clients know
+            if (rb.TryGetComponent(out ItemPickup k) && k.Runtime) return false;
+            if (rb.name == "Spent shell") return false;
             return rb.GetComponentInParent<Actor>(true) == null && rb.GetComponentInParent<NetPuppetTag>(true) == null
                    && rb.GetComponentInParent<StoneField>(true) == null && rb.GetComponentInParent<ArticulationBody>(true) == null;
         }

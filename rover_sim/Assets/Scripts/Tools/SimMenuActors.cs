@@ -75,7 +75,7 @@ public partial class SimMenu
     List<Actor> Actors()
     {
         var l = new List<Actor>();
-        foreach (var a in Actor.All) if (a != null && a.isActiveAndEnabled) l.Add(a);
+        foreach (var a in Actor.All) if (a != null && a.isActiveAndEnabled && a.CanControl) l.Add(a);
         return l;
     }
 

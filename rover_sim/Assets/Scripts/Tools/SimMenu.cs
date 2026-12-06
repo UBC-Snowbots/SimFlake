@@ -129,6 +129,8 @@ public partial class SimMenu : MonoBehaviour
     string shotPath;
     System.Collections.IEnumerator Grab(string dir, string name)
     {
+        // IMGUI (and so this picture) only runs in a window: in -batchmode it would wait forever
+        if (Application.isBatchMode) { Debug.Log($"[SimMenu] picture {name} skipped (batchmode: no IMGUI)"); yield break; }
         shotPath = System.IO.Path.Combine(dir, name + ".png");
         while (shotPath != null) yield return null;
     }
@@ -184,6 +186,7 @@ public partial class SimMenu : MonoBehaviour
         RoverSwap.Snapshot();
         ArmBreakage.Broke += OnArmBroke;
         ChassisBreakage.Broke += OnChassisBroke;
+        ActorHealth.Hurt += OnLocalHurt;
     }
 
     // Fullscreen below the desktop resolution ("downscaled viewport") on Linux: the mouse positions Unity reports don't
@@ -199,6 +202,7 @@ public partial class SimMenu : MonoBehaviour
 
     void OnDestroy()
     {
+        ActorHealth.Hurt -= OnLocalHurt;
         SceneManager.sceneLoaded -= OnSceneLoaded;
         ArmBreakage.Broke -= OnArmBroke;
         ChassisBreakage.Broke -= OnChassisBroke;
@@ -742,7 +746,10 @@ public partial class SimMenu : MonoBehaviour
         bool title = OnTitle;
         bool tags = !open && NetTagsWanted;
         bool chat = !open && !title && NetChatWanted;
-        if (!open && !showToast && !actorHud && !title && !tags && !chat) { if (shot) EndShot(); return; }
+        bool hurt = !title && HurtShowing;
+        if (!open && !title && SimFlake.Net.NetSession.CurrentRole != SimFlake.Net.NetSession.Role.Off) NetChatEvents();
+        chat = !open && !title && NetChatWanted;
+        if (!open && !showToast && !actorHud && !title && !tags && !chat && !hurt) { if (shot) EndShot(); return; }
         if (!themeReady) BuildTheme();
 
         GUI.depth = -100;
@@ -751,6 +758,7 @@ public partial class SimMenu : MonoBehaviour
         var oldMatrix = GUI.matrix;
         GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1));
 
+        if (hurt) DrawHurt();
         if (title) { DrawTitle(); DrawCertifyTip(); }
         else if (open) DrawMenu();
         if (tags && !title) DrawNameTags();

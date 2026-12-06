@@ -82,8 +82,8 @@ namespace SimFlake.Net
         {
             get
             {
-                if (role == Role.Client) foreach (var p in puppets.Values) yield return p;
-                else if (role == Role.Host) foreach (var peer in peers.Values) foreach (var p in peer.Own.Values) yield return p;
+                if (role == Role.Client) { foreach (var p in puppets.Values) if (!p.Dead) yield return p; }
+                else if (role == Role.Host) foreach (var peer in peers.Values) foreach (var p in peer.Own.Values) if (!p.Dead) yield return p;
             }
         }
         /// <summary>Host: the astronauts clients play, as shown here (tests).</summary>
@@ -122,12 +122,11 @@ namespace SimFlake.Net
         // ------------------------------------------------------------ LAN browsing (while not in a session)
         public sealed class Found
         {
-            public string Address, Host, World, Build, Kind; public int Port, Players, Protocol, DownloadsPort; public float Seen;
+            public string Address, Host, World, Build, Kind, Version = "?"; public int Port, Players, Protocol; public float Seen;
             /// <summary>The host's session id (0: an older host): the same host found on several networks is one row.</summary>
             public uint Session;
             /// <summary>Every address it answered from lately; <see cref="Address"/> is the best (LAN, then ZeroTier, then IPv6).</summary>
             public List<(string addr, string kind, int rank, float seen)> Via = new List<(string, string, int, float)>();
-            public string DownloadUrl => DownloadsPort > 0 ? $"http://{Address}:{DownloadsPort}/" : null;
         }
         public readonly List<Found> Discovered = new List<Found>();
         INetTransport browser;
@@ -164,12 +163,14 @@ namespace SimFlake.Net
             Instance = this;
             SceneManager.sceneLoaded += OnSceneLoaded;
             Footprints.Stamped += OnStamped;
+            CombatHook(true);
         }
 
         void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
             Footprints.Stamped -= OnStamped;
+            CombatHook(false);
             StopBrowsing();
             if (transport != null) { transport.Dispose(); transport = null; }
             if (Instance == this) Instance = null;
@@ -224,7 +225,6 @@ namespace SimFlake.Net
             transport = t; role = Role.Host; Port = port; LastError = null;
             sessionId = (uint)UnityEngine.Random.Range(1, int.MaxValue);
             Chat.Clear();
-            StartDownloads();
             Status = $"hosting on UDP port {port}";
             Debug.Log($"[Net] {Status} as '{PlayerName}', protocol {NetProtocol.Version}, build '{BuildId}'");
             if (SceneManager.GetActiveScene().isLoaded) hostWorld = StartCoroutine(HostWorld(SceneManager.GetActiveScene()));
@@ -256,7 +256,7 @@ namespace SimFlake.Net
             w.Reset();
             w.U16(NetProtocol.Version); w.Str(BuildId); w.Str(PlayerName);
             w.Str(worldReady ? worldScene : ""); w.U8((byte)Mathf.Min(peers.Count + 1, 255)); w.U16(Port);
-            w.U32(sessionId); w.U16(downloads != null ? downloads.Port : 0);       // v4: older clients stop reading before these
+            w.U32(sessionId); w.Str(Updater.Current);       // v4+: older clients stop reading before these
             return w.ToArray();
         }
 
@@ -447,7 +447,7 @@ namespace SimFlake.Net
                 Debug.LogWarning("[Net] " + Status);
                 return false;
             }
-            transport = t; role = Role.Client; HostAddress = $"{host}:{port}"; LastError = null; LastDownloadUrl = null;
+            transport = t; role = Role.Client; HostAddress = $"{host}:{port}"; LastError = null;
             Chat.Clear();
             Status = $"connecting to {HostAddress}...";
             SimFlake.Ros.RosConnection.SetOffline(true);      // the host is the one that talks to ROS
@@ -662,7 +662,7 @@ namespace SimFlake.Net
                 if (p != null && !p.Kicked) Notice($"{p.Name} left");
                 nextPlayers = 0;
             }
-            else pendingLeave = joined ? $"disconnected from {HostAddress}: {ClientRefusal(reason)}" : $"couldn't join {HostAddress}: {ClientRefusal(reason)}";
+            else pendingLeave = joined ? $"disconnected from {HostAddress}: {reason}" : $"couldn't join {HostAddress}: {reason}";
         }
 
         void OnReceived(int peer, byte[] data, int length)
@@ -765,9 +765,10 @@ namespace SimFlake.Net
                 case NetProtocol.ActorSpawn:
                 {
                     if (r.U16() != clientSeq) return;
-                    int aid = r.U16(), owner = r.U16();
+                    int aid = r.U16(), owner = r.U16(), flags = r.U8();
                     if (owner == myPeerId) return;                      // ours (the host doesn't send these)
                     if (!puppets.TryGetValue(aid, out var p)) puppets[aid] = p = new NetActorPuppet(aid);
+                    p.SpawnFlags(flags);
                     p.Spawn(r);
                     Debug.Log($"[Net] astronaut #{aid} '{p.Name}': {(p.Go != null ? p.Go.name : "not built")}" +
                               (p.MissingBones > 0 ? $", {p.MissingBones} bones not found" : ""));
@@ -842,7 +843,6 @@ namespace SimFlake.Net
         {
             var was = role;
             if (transport != null) { transport.Stop(); transport.Dispose(); transport = null; }
-            StopDownloads();
             role = Role.Off;
             foreach (var p in peers.Values) { DropPeerWorld(p); DropOwn(p); }
             WorldReset();
@@ -892,7 +892,7 @@ namespace SimFlake.Net
             {
                 var rd = new NetReader(answer, answer.Length);
                 var f = new Found { Protocol = rd.U16(), Build = rd.Str(), Host = rd.Str(), World = rd.Str(), Players = rd.U8(), Port = rd.U16(), Seen = Time.unscaledTime };
-                if (rd.Remaining >= 6) { f.Session = rd.U32(); f.DownloadsPort = rd.U16(); }
+                if (rd.Remaining >= 4) { f.Session = rd.U32(); if (rd.Remaining > 0) f.Version = rd.Str(); }
                 AddFound(f, from.Address);
             }
             catch (FormatException) { }

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using SimFlake.Net;
 using UnityEngine;
@@ -48,6 +49,28 @@ public partial class SimMenu
 
     /// <summary>Take control of the client's own astronaut (next frame, like Tab).</summary>
     public void NetControl(Actor a) { pendingControl = a; }
+
+    /// <summary>Our astronaut died (multiplayer client): follow the rover; V / C / free camera as usual.</summary>
+    public void NetSpectate() { pendingControl = null; ReleaseToRover(); }
+
+    // ---------------------------------------------------------------- being hit (health is hidden: a red flash, stronger for more)
+
+    static float hurtAt = -10, hurtStrength;
+    /// <summary>The controlled astronaut was hit for <paramref name="damage"/> points.</summary>
+    public static void HurtFlash(float damage)
+    {
+        hurtAt = Time.unscaledTime;
+        hurtStrength = Mathf.Clamp01(0.25f + damage / 60f);
+    }
+    static bool HurtShowing => Time.unscaledTime - hurtAt < 0.7f;
+    void OnLocalHurt(ActorHealth h, float dmg) { if (Actor.Current != null && h != null && h.gameObject == Actor.Current.gameObject) HurtFlash(dmg); }
+
+    void DrawHurt()
+    {
+        float a = hurtStrength * (1f - (Time.unscaledTime - hurtAt) / 0.7f);
+        if (a <= 0) return;
+        Fill(new Rect(0, 0, viewW, viewH), new Color(0.6f, 0.02f, 0.01f, 0.45f * a));
+    }
 
     // ---------------------------------------------------------------- name tags
 
@@ -146,14 +169,11 @@ public partial class SimMenu
         {
             string world = string.IsNullOrEmpty(f.World) ? "ON THE TITLE" : f.World.ToUpperInvariant();
             bool otherVersion = f.Protocol != NetProtocol.Version;
-            string other = !otherVersion ? "" : f.DownloadUrl != null ? "  <color=#ff6050>OTHER VERSION: CLICK FOR THE HOST'S</color>" : "  <color=#ff6050>OTHER VERSION</color>";
+            string other = !otherVersion ? "" : $"  <color=#ff6050>OTHER VERSION ({f.Version})</color>";
             // one row per host: it may answer on the LAN, ZeroTier and IPv6 at once; we join by the best of those
             string via = f.Kind != null ? $"  <color=#7a9499>({f.Kind}{(f.Via.Count > 1 ? $", +{f.Via.Count - 1} more" : "")})</color>" : "";
             if (GUILayout.Button($"<b>{f.Host}</b>  ·  {world}  ·  {f.Players} IN  ·  {f.Address}:{f.Port}{via}{other}", sWorldOffNet(), GUILayout.Height(32)))
-            {
-                if (otherVersion && f.DownloadUrl != null) { Application.OpenURL(f.DownloadUrl); Toast("OPENING THE HOST'S DOWNLOAD PAGE"); }
-                else s.Join($"{f.Address}:{f.Port}");
-            }
+                s.Join($"{f.Address}:{f.Port}");
         }
         GUILayout.BeginHorizontal();
         GUILayout.Label("ADDRESS", sLabel, GUILayout.Width(full ? 190 : 120));
@@ -164,8 +184,6 @@ public partial class SimMenu
         GUILayout.EndHorizontal();
         if (full) Hint("A host name or IP, optionally with :port (default " + NetProtocol.DefaultPort + "). ZeroTier hosts may not show up in the list: type their ZeroTier IP.");
         if (!string.IsNullOrEmpty(NetSession.LastError)) GUILayout.Label("<color=#ff6050>" + NetSession.LastError + "</color>", sDim);
-        if (NetSession.LastDownloadUrl != null && GUILayout.Button("OPEN THE HOST'S DOWNLOAD PAGE", sSegOff, GUILayout.Width(300), GUILayout.Height(28)))
-            Application.OpenURL(NetSession.LastDownloadUrl);
     }
 
     GUIStyle sNetWorld;
@@ -194,15 +212,6 @@ public partial class SimMenu
             }
             EndRow();
             if (full) Hint("Off: players who join only control their own astronaut. On: their arrow keys drive the rover too (as yours do).");
-            Row("SERVE DOWNLOADS", full ? 190 : 150);
-            bool serve = Seg(NetSession.ServeDownloads ? 1 : 0, new[] { "NO", "YES" }) == 1;
-            if (serve != NetSession.ServeDownloads) s.SetServeDownloads(serve);
-            EndRow();
-            var dl = s.Downloads;
-            if (dl != null && full)
-                Hint($"Newcomers without SimFlake open http://{FirstAddress()}:{dl.Port}/ in a browser and download this version " +
-                     $"({dl.OwnState}; {dl.Served} downloads so far). Zips put in a 'downloads' folder next to the player are offered too.");
-            else if (serve && dl == null && full) Hint($"Couldn't serve downloads on TCP port {s.Port} (in use?).");
         }
         else Hint($"Host {s.HostName} at {s.HostAddress}, round trip {s.RoundTripMs} ms. You are an astronaut: Tab switches to " +
                   "following the rover and back. " + (s.HostLetsDrive ? "The host lets players drive: arrow keys." : "Only the host drives the rover.") +
@@ -244,18 +253,11 @@ public partial class SimMenu
         GUILayout.EndHorizontal();
     }
 
-    static string FirstAddress()
-    {
-        var a = NetSession.LocalAddresses();
-        if (a.Count == 0) return "this-computer";
-        string x = a[0]; int sp = x.IndexOf(' ');
-        return sp > 0 ? x.Substring(0, sp) : x;
-    }
-
     // ---------------------------------------------------------------- chat
 
     bool chatOpen; int chatOpenedFrame; bool chatFocus;
     string chatText = "", chatPanelText = "";
+    bool chatPanelFocused;
     GUIStyle sChat;
     const float ChatShowSeconds = 12f;
 
@@ -270,26 +272,51 @@ public partial class SimMenu
         }
     }
 
-    /// <summary>In a world with a session: Enter opens the chat line, Enter sends it, Esc closes it. True when the key was the chat's.</summary>
+    /// <summary>Update: true while the chat line is open or was closed a moment ago (its keys aren't the game's: Esc that
+    /// closed it must not open the menu).</summary>
     bool NetChatKeys()
     {
-        bool enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+        if (chatOpen && NetSession.CurrentRole == NetSession.Role.Off) CloseChat();
+        return chatOpen || Time.unscaledTime - chatClosedAt < 0.25f;
+    }
+    float chatClosedAt = -10;
+
+    /// <summary>OnGUI, in a world with a session: Enter opens the chat line, Enter sends it, Esc closes it. All three as IMGUI
+    /// key events: on the Linux player Unity's Input doesn't see keys while a text field has the keyboard, and the Enter that
+    /// opened the line arrives as an event a frame later (it closed the line again when opening went by Input, 2026-12-05).</summary>
+    void NetChatEvents()
+    {
+        if (!KeyEvent(out bool enter)) return;
+        // one key press can come as two events (key, then its character): the second must not close what the first opened
+        if (chatOpen && Time.frameCount == chatOpenedFrame) { Event.current.Use(); return; }
         if (!chatOpen)
         {
-            if (!enter || open || NetSession.CurrentRole == NetSession.Role.Off) return false;
+            if (!enter || open || NetSession.CurrentRole == NetSession.Role.Off || Time.unscaledTime - chatClosedAt < 0.25f) return;
+            Event.current.Use();
             chatOpen = true; chatFocus = true; chatText = ""; chatOpenedFrame = Time.frameCount;
             Cursor.lockState = CursorLockMode.None;
-            return true;
+            return;
         }
-        if (NetSession.CurrentRole == NetSession.Role.Off) { CloseChat(); return false; }
-        if (Input.GetKeyDown(menuKey)) { CloseChat(); return true; }
-        if (enter && Time.frameCount != chatOpenedFrame) { NetSession.Instance.Say(chatText); CloseChat(); return true; }
-        return false;
+        Event.current.Use();
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "--debug-keys") >= 0) Debug.Log($"[SimMenu] chat line {(enter ? "sent" : "cancelled")}: '{chatText}'");
+        if (enter) NetSession.Instance.Say(chatText);
+        CloseChat();
+    }
+
+    /// <summary>Enter or Esc as a key event of the IMGUI pass now (the text field has the keyboard): true for Enter / Esc.</summary>
+    static bool KeyEvent(out bool enter)
+    {
+        var e = Event.current;
+        enter = false;
+        if (e == null || e.type != EventType.KeyDown) return false;
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "--debug-keys") >= 0) Debug.Log($"[SimMenu] key event {e.keyCode} char {(int)e.character}");
+        enter = e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter || e.character == '\n' || e.character == '\r';
+        return enter || e.keyCode == KeyCode.Escape || e.character == (char)27;
     }
 
     void CloseChat()
     {
-        chatOpen = false; chatText = "";
+        chatOpen = false; chatText = ""; chatClosedAt = Time.unscaledTime;
         GUIUtility.keyboardControl = 0;
         if (Actor.Current != null) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
     }
@@ -319,7 +346,8 @@ public partial class SimMenu
             Fill(new Rect(x - 6, y - 4, w + 12, 36), new Color(0.02f, 0.07f, 0.10f, 0.85f));
             GUI.SetNextControlName("netchat");
             chatText = GUI.TextField(field, chatText, NetProtocol.ChatMax, sNetField);
-            if (chatFocus) { GUI.FocusControl("netchat"); chatFocus = false; }
+            // ask until it has it: a request made in the pass of the key event that opened the line doesn't always stick
+            if (chatFocus) { GUI.FocusControl("netchat"); if (Event.current.type == EventType.Repaint && GUI.GetNameOfFocusedControl() == "netchat") chatFocus = false; }
             y -= 8;
         }
         int shown = 0;
@@ -351,10 +379,11 @@ public partial class SimMenu
         for (int i = from; i < s.Chat.Count; i++) GUILayout.Label(ChatLine(s.Chat[i]), sChat);
         if (s.Chat.Count == 0) Hint(OnTitle ? "Nothing yet. Type below; in a world, Enter opens the chat line." : "Nothing yet. Outside this menu, Enter opens the chat line.");
         GUILayout.BeginHorizontal();
-        bool send = Event.current.type == EventType.KeyDown && (Event.current.keyCode == KeyCode.Return || Event.current.keyCode == KeyCode.KeypadEnter)
-                    && GUI.GetNameOfFocusedControl() == "netchatpanel";
+        // focus as found after the field in the previous IMGUI pass (a name is only known once its control is drawn)
+        bool send = chatPanelFocused && KeyEvent(out bool enter) && enter;
         GUI.SetNextControlName("netchatpanel");
         chatPanelText = GUILayout.TextField(chatPanelText, NetProtocol.ChatMax, sNetField, GUILayout.Width(OnTitle ? 300 : 420), GUILayout.Height(28));
+        chatPanelFocused = GUI.GetNameOfFocusedControl() == "netchatpanel";
         GUILayout.Space(6);
         if (GUILayout.Button("SEND", sSegOff, GUILayout.Width(80), GUILayout.Height(28))) send = true;
         GUILayout.FlexibleSpace();

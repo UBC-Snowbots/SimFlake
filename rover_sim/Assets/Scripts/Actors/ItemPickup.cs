@@ -24,6 +24,32 @@ public class ItemPickup : MonoBehaviour
     /// <summary>If set, called after the item was given instead of destroying this object (a real thing that is carried,
     /// e.g. the rock pick hammer: the item holds the object itself).</summary>
     public Action<AstronautController> taken;
+    /// <summary>Made at run time by <see cref="Drop"/> (not built with the world): multiplayer shares it by id (NetItems).</summary>
+    public bool Runtime;
+    /// <summary>Network client: the host's id of the thing this is a copy of (E asks the host for it); 0 otherwise.</summary>
+    [NonSerialized] public int NetId;
+    /// <summary>Who it was dropped for (a player's name), so typing the code again replaces only that one.</summary>
+    [NonSerialized] public string DroppedFor;
+
+    /// <summary>A kind of item that can lie in the world and be carried (the shotgun; more weapons later): how to give it to
+    /// an actor, its model, its mass. Registered by the item's class; used to drop one where a person dies, to show it on
+    /// other players' astronauts, and to make the copies a network client sees.</summary>
+    public sealed class Kind { public string Label; public Func<Transform, ActorItem> Make; public Func<GameObject> Model; public float Mass = 2f; }
+    public static readonly Dictionary<string, Kind> Kinds = new Dictionary<string, Kind>();
+    public static void RegisterKind(string label, Func<Transform, ActorItem> make, Func<GameObject> model, float mass)
+        => Kinds[label] = new Kind { Label = label, Make = make, Model = model, Mass = mass };
+
+    /// <summary>Drop an item of a registered kind into the world (a person died holding it); null if it isn't one.</summary>
+    public static ItemPickup DropKind(string label, Vector3 position, Quaternion rotation, Vector3 velocity)
+    {
+        if (string.IsNullOrEmpty(label) || !Kinds.TryGetValue(label, out var k)) return null;
+        var model = k.Model();
+        if (model == null) return null;
+        var p = Drop(model, label, k.Make, position, rotation, k.Mass);
+        if (p.TryGetComponent(out Rigidbody rb)) rb.velocity = velocity;
+        Debug.Log($"[ItemPickup] {label} dropped at {position:F2}");
+        return p;
+    }
 
     void OnEnable() { All.Add(this); }
     void OnDisable() { All.Remove(this); }
@@ -113,7 +139,7 @@ public class ItemPickup : MonoBehaviour
         rb.mass = mass;
         rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
         var k = go.AddComponent<ItemPickup>();
-        k.label = label; k.make = make;
+        k.label = label; k.make = make; k.Runtime = true;
         return k;
     }
 }

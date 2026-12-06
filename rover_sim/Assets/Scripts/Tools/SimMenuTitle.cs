@@ -110,6 +110,50 @@ public partial class SimMenu
         sWorldOn = new GUIStyle(sSegOn) { alignment = TextAnchor.MiddleLeft, richText = true, padding = new RectOffset(14, 10, 6, 6), wordWrap = true };
     }
 
+    /// <summary>The title's update line (<see cref="Updater"/>): a newer release on GitHub, UPDATE, progress.</summary>
+    void DrawUpdateBox(float width)
+    {
+        var u = Updater.Instance;
+        if (u == null || u.Now == Updater.State.Off) return;
+        u.Check();
+        string version = Updater.IsRelease ? Updater.Current : "development build";
+        switch (u.Now)
+        {
+            case Updater.State.Available:
+            {
+                Section("UPDATE");
+                GUILayout.Label($"<color=#ffad2e>SimFlake {u.Latest} is out</color>  <color=#7a9499>(you have {version})</color>", sLabel);
+                GUILayout.BeginHorizontal();
+                bool can = u.CanInstall(out string why);
+                if (Updater.IsRelease && can && GUILayout.Button("UPDATE AND RESTART", sSegOff, GUILayout.Width(220), GUILayout.Height(30))) u.Install();
+                if (GUILayout.Button("WHAT'S NEW", sSegOff, GUILayout.Width(130), GUILayout.Height(30))) Application.OpenURL(u.NotesUrl);
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+                if (!Updater.IsRelease) Hint("A development build doesn't replace itself: download the release from GitHub (WHAT'S NEW).");
+                else if (!can) Hint($"Can't update here: {why}. Download it from GitHub (WHAT'S NEW).");
+                break;
+            }
+            case Updater.State.Downloading:
+                Section("UPDATE");
+                GUILayout.Label($"DOWNLOADING {u.Latest}  {u.Progress * 100:0} %", sLabel);
+                break;
+            case Updater.State.Unpacking:
+                Section("UPDATE");
+                GUILayout.Label($"UNPACKING {u.Latest}  {u.Progress * 100:0} %", sLabel);
+                break;
+            case Updater.State.Restarting:
+                Section("UPDATE");
+                GUILayout.Label($"INSTALLING {u.Latest}: SIMFLAKE RESTARTS BY ITSELF", sLabel);
+                break;
+            case Updater.State.Failed:
+                if (u.Latest == "") return;            // couldn't ask GitHub (offline): say nothing
+                Section("UPDATE");
+                GUILayout.Label($"<color=#ff6050>Update failed: {u.Error}</color>", sDim);
+                if (GUILayout.Button("OPEN THE RELEASES PAGE", sSegOff, GUILayout.Width(240), GUILayout.Height(28))) Application.OpenURL(u.NotesUrl);
+                break;
+        }
+    }
+
     void DrawTitle()
     {
         if (sBig == null) BuildTitleStyles();
@@ -135,6 +179,7 @@ public partial class SimMenu
         var area = new Rect(x0, panel.y + 168, cw, startY - (panel.y + 168) - 10);
         GUILayout.BeginArea(area);
         titleScroll = GUILayout.BeginScrollView(titleScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar);
+        DrawUpdateBox(cw - 24);
         Section("WORLD");
         if (worlds.Count == 0) Hint(Application.isEditor ? "Play a world scene directly in the editor; a player build lists them here." : "This build has no worlds.");
         foreach (int i in worlds)

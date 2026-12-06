@@ -14,5 +14,27 @@ in `SetMacUniversal` so the editor compiles without the Mac module), Metal, ad-h
 - `SimMenu.FixDownscaledFullscreen` is Linux players only.
 - Not checked on Windows / macOS: camera readback orientation (see Gotchas), `persistentDataPath` saves (should just work), the
   tessellated soil shader on Metal, performance.
-- A multiplayer host hands its own player to newcomers at `http://<host>:9400/` (zipped on demand), and any zips from
-  `tools/build_players.sh` put in a `downloads` folder next to the player: see `claude/multiplayer.md` (phase 4).
+
+## Releases and updates (2026-12-05)
+
+- **Make a release:** `tools/release.sh vX.Y.Z` builds Linux, Windows and macOS into `Builds/Release/vX.Y.Z` with that version
+  and zips them as `SimFlake-vX.Y.Z-{linux,windows,macos}.zip`; `tools/release.sh vX.Y.Z --publish` also creates the GitHub
+  release (tag on HEAD, needs `gh` logged in, the tree clean and the commit pushed). Versions start with "v" and must grow
+  (compared number by number).
+- **The version in a build:** `-simflake-version vX.Y.Z` (editor build methods; `build_players.sh --version`) writes
+  `StreamingAssets/simflake-version.txt` into the built player after the build (not `-version`: that is the Unity editor's own flag,
+  it prints the editor version and quits; and not `PlayerSettings.bundleVersion`: setting it makes Unity re-save
+  ProjectSettings.asset). No file = a development build ("dev").
+- **In-game updates** (`Tools/Updater.cs`): on the title page a player asks
+  `https://api.github.com/repos/UBC-Snowbots/SimFlake/releases/latest` once (the repo is public: no login). A newer release shows
+  UPDATE: SimFlake vX is out, UPDATE AND RESTART, WHAT'S NEW. Install: download the release's zip for this platform to the temp
+  folder, unpack it (our own zip reader: Unix modes and symlinks kept for the script) into `<install>/.simflake-update`, write a
+  script that waits for this player to quit, deletes the player's own files (executable, `_Data`, Unity runtime files; the
+  `.app` on macOS; nothing else in the folder), copies the new ones in, restores x bits and symlinks, deletes the download and
+  itself and starts the new player with the same arguments (log: `<temp>/update.log`). Development builds only show the
+  release (no button); a folder we can't write (e.g. installed as root) says so and links the release page.
+  Flags: `--no-update-check`, `--update-url <json>` (another releases/latest answer: tests), `--update-now` (check and install
+  at start, no title page).
+- **Tested 2026-12-05 (Linux):** a v0.0.1 release build with `--update-url` pointing at a local `latest.json` + a v0.0.2 zip:
+  it downloaded 398 MB, swapped itself and came back as v0.0.2 (same arguments), staging folder and zip gone. The title's UPDATE
+  box checked in a picture. Windows (`.cmd` with robocopy) and macOS (`.app` swap, `xattr -cr`, `open`) scripts: written, not run.

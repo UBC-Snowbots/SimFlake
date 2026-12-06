@@ -1,7 +1,8 @@
-# Multiplayer (LAN / ZeroTier): design, phases 1-4, tests, plan
+# Multiplayer (LAN / ZeroTier): design, phases 1-5, tests, plan
 
 Written 2026-12-04 (phase 1, spectators), phase 2 (everyone plays an astronaut) and phase 3 (the world: soil, props, stones,
-debris, sound, driving) and phase 4 (lobby: chat, kick, one row per host, the host serving its build; bandwidth measured) 2026-12-05. Code `rover_sim/Assets/Scripts/Net/`, UI `Scripts/Tools/SimMenuNet.cs`, test `Scripts/Tools/NetTestRunner.cs` +
+debris, sound, driving) phase 4 (lobby: chat, kick, one row per host; bandwidth measured) and phase 5 (items made at run time, the shotgun for everyone,
+health, ragdolls, no respawn) 2026-12-05. Code `rover_sim/Assets/Scripts/Net/`, UI `Scripts/Tools/SimMenuNet.cs`, test `Scripts/Tools/NetTestRunner.cs` +
 `tools/net_compare.py`, library `Assets/ThirdParty/LiteNetLib` (2.1.5, MIT, see its README).
 
 ## Decisions (2026-12-04, with the team lead)
@@ -67,15 +68,23 @@ hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera o
   the chat line** (Enter sends, Esc cancels; game keys are off while typing); lines show bottom left for 12 s. Joins, leaves,
   removals and PLAYERS MAY DRIVE changes appear as notices; a player who joins gets the last 20 lines. The host has **KICK** next
   to each player (they go back to their title with "the host removed you from the session"; they may join again).
-- **Getting SimFlake from the host.** While hosting, SERVE DOWNLOADS (on by default, `--net-no-downloads` off) runs a small
-  web server on the host's port (TCP, same number as the game's UDP port): a newcomer opens `http://<host>:9400/` in a browser
-  and downloads the host's own player, zipped from its install the first time someone asks (~400 MB, ~25 s on the dev laptop,
-  cached per build in the temp folder), plus any `SimFlake-*.zip` in a `downloads` folder next to the player or in
-  `--net-downloads <dir>` (e.g. `Builds/Players` for the other platforms). A player refused for another version gets the link
-  (OPEN THE HOST'S DOWNLOAD PAGE); an OTHER VERSION host in the LAN list opens it when clicked. Nothing from the editor.
+- **Getting the same version:** releases are on GitHub; the title page offers UPDATE AND RESTART when a newer release is out
+  (`Tools/Updater.cs`, `claude/players.md`). A host with another network protocol refuses a client with its version in the
+  message. (Phase 4 first had the host serve its own build over HTTP; dropped 2026-12-05 for the GitHub releases + updater.)
 - **The LAN list shows each host once.** A host answers on every network it shares with you (LAN, each ZeroTier network,
   IPv6 link-local): rows are merged by the host's session id and joined by the best address (this computer, LAN, ZeroTier,
   other IPv4, IPv6), with "+N more" for the rest.
+- **Items and weapons (phase 5).** Things made at run time are shared: the shotgun (command device code `shotgun`: on a client
+  the host drops it in front of you, everyone sees it), and one dropped where its holder died. E picks it up (the host hands it
+  over); what you carry shows in your hands on everyone's screen. Firing: your machine shows the shot at once, the host runs the
+  same pellets (seeded) and does the damage: to the rover (cameras, motors, electronics, parts off, as in single player) and to
+  people. Everyone sees and hears every shot.
+- **Health and death.** Everyone has hidden health (`ActorHealth`, `claude/actors.md`): 100, back to full in 60 s; damage per
+  pellet by body part (head 100 = one pellet kills, chest 40, belly 25, hips 20, thigh 14, arm 10, shin 9, forearm 7, hand / foot 5;
+  less beyond 10 m). Being hit flashes the screen red. At 0 the astronaut drops what lies in the world (the shotgun), goes limp
+  (a ragdoll the host simulates, sent to everyone as bones) and the player is told YOU DIED and follows the rover from then on
+  (chat, cameras; no props, no driving, no pickups). **No respawn**: rejoining doesn't bring you back; only a new world (the
+  host loads one) does. The host's own astronaut can die too (the host can still drive the rover and run ROS).
 
 ## How it works
 
@@ -167,12 +176,27 @@ hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera o
   and holds the newest when late.
 - `NetProtocol`: message ids and layouts; bump `Version` on any change. `NetBuffer`: little-endian writer/reader + quantisers.
 - `RosConnection.SetOffline(true)` on a client: publishers and subscriptions still work, nothing is sent, rosbridge never launched.
-- Phase 4 (`NetSessionLobby.cs`, `NetDownloads.cs`): `Chat` (client -> host, rate limited 5 in a burst then 1/s, 200 chars, control
-  characters dropped; the UI breaks rich-text tags) and `ChatLine` (host -> all, kind bit 0 notice, bit 1 history); `Kick` =
-  transport disconnect with `KickReason`; the discovery answer ends with the host's session id u32 and its downloads port u16
-  (older clients stop reading before them). `NetDownloads` is a TcpListener with a thread per request (at most 6), serving `/`
-  and exact zip names only; its zip writer is our own (deflate, Unix modes so the Linux / macOS executables keep their x bit,
-  no zip64: < 4 GB), not `ZipArchive` (not referenced by Unity's profile by default).
+- Phase 4 (`NetSessionLobby.cs`): `Chat` (client -> host, rate limited 5 in a burst then 1/s, 200 chars, control characters
+  dropped; the UI breaks rich-text tags) and `ChatLine` (host -> all, kind bit 0 notice, bit 1 history); `Kick` = transport
+  disconnect with `KickReason`; the discovery answer ends with the host's session id u32 and its SimFlake version (older clients
+  stop reading before them). Chat keys are IMGUI events (`SimMenu.NetChatEvents`), see Gotchas.
+- Phase 5 (`NetSessionCombat.cs`, `NetItems.cs`, protocol v5):
+  - Run-time items: `ItemPickup.Runtime` (made by `ItemPickup.Drop`) of a kind registered with `ItemPickup.RegisterKind`
+    (label, how to give it, model, mass; the shotgun registers itself). `NetItemsHost` gives each an id: `ItemSpawn` / `ItemSnap`
+    (while moving) / `ItemDespawn`; clients make kinematic copies (`NetItemsClient`, `ItemPickup.NetId`). E on a copy sends
+    `ItemTake`, the host destroys its own and answers `ItemGranted`, the client picks up its copy. `ItemDropRequest`: the
+    command device's code on a client. Runtime pickups and spent shells are left out of the body sync (no path clients know).
+  - Carried items: spawns carry the hotbar's item names; a puppet makes the registered ones (`NetActorPuppet.SetupItems`: a real
+    ShotgunItem nobody holds, posed from the snapshot's item slot).
+  - Shots: `ShotgunItem.Blast(origin, dir, seed, spec, shooter, name, authoritative)` traces the pellets from a seed. A client's
+    `Fire` -> the host blasts with authority (damage, pushes) and sends `Shot` to the others; the host's own shots send `Shot`
+    too; receivers blast without authority (effects only). People are hit by ray maths against body-part capsules
+    (`ActorHealth.Raycast`), not colliders; pellets ignore CharacterControllers and the NetPuppet lidar capsule.
+  - Health is the host's: `ActorHealth.Authoritative` is false on clients. `Hurt` tells a player they were hit; at death
+    (`ActorHealth.Died`) the host moves the puppet out of the player's own into `bodies`, sets its entry's owner to the host
+    (`ActorSpawn` flags bit 0 = dead, so it now goes to that player too), sends `Died`; a dead player's `OwnSpawn`, drive input,
+    pokes, pickups and shots are ignored (`deadNames`, per world). The host's puppet of a dead player relays its ragdoll's bones
+    (`NetActorPuppet.WriteBody`).
 
 ### Bandwidth (measured 2026-12-05, `--net-test-traffic 15`, URC site, chassis_2026 + arm, KB/s)
 
@@ -221,8 +245,17 @@ joined), client `--net-test-expect-chat "text"` (another player's line containin
 `net_chat.png` (the chat line over the world) and `net_menu.png` (Esc > NETWORK); the host takes them too with
 `--net-test-host-shots`), host `--net-test-kick-player name:seconds`, client `--net-test-expect-kick` (must be removed with the
 reason and go back to the title). Both: `--net-test-traffic <seconds>` logs the traffic of each period by message id, on the
-wire and with IP/UDP headers (`NetTraffic`). `--net-discover` logs every address a host answered from. The download server:
-`curl http://127.0.0.1:9400/` and the zip name it lists (503 while packing).
+wire and with IP/UDP headers (`NetTraffic`). `--net-discover` logs every address a host answered from.
+
+Phase 5 flags: client `--net-test-gun` (calls up the shotgun through the host, picks it up, shoots the host's astronaut (named by
+`--net-test-host-name`, default Rowan) in the shin (must live), then the chest (must die), another player in the head (must die),
+the rover; the bodies must lie: hips < 0.5 m above the ground), client `--net-test-expect-death` (must be told it died, lose its
+astronaut, still be in the session and see its own body lying; windowed: picture `net_gun_held.jpg` of whoever carries the gun).
+
+Testing keys for real (chat): `tools/xkeys.py` sends key presses to the sim's window. Not on the user's desktop while they
+work (focus moves to their apps; the script stops then): run the player inside a nested X server instead,
+`Xephyr :99 -screen 1000x600 -ac -nolisten tcp &` then `DISPLAY=:99 <player> -screen-fullscreen 0 ...` (llvmpipe, a few fps;
+no window manager: give the window the input focus yourself). `--debug-keys` logs the key events the chat sees.
 
 Phase 2 flags: client `--net-test-walk` (its astronaut walks a circle holding the sign raised, tag 7; writes `own.csv`),
 `--net-test-chase` (runs at the rover), `--net-test-astronauts N` (must see N other astronauts at once); host
@@ -281,11 +314,26 @@ Results 2026-12-05 (phase 4, dev laptop):
 - Discovery: one host found from 4 addresses (IPv6 link-local, LAN 192.168.1.77, two ZeroTier networks): one row, joined by the LAN.
 - Chat: host + alice + bob: every line reached everyone, notices for joins / leaves / the removal; a player joining 12 s later
   got the earlier lines (history). Kick: alice removed after 8 s, back on the title with the reason, bob told. PASS.
-- Downloads: the host packed its player in 26 s (397 MB, 195 entries), served it at ~1.2 GB/s locally; `unzip -t` clean, the
-  executable and `UnityPlayer.so` kept 0755, the unpacked player ran.
-- Pictures checked by eye: the host's NETWORK tab (players with KICK, SERVE DOWNLOADS with the link, chat box), a client's, and
+- Pictures checked by eye: the host's NETWORK tab (players with KICK, chat box), a client's, and
   the chat line over the world. Phase 3 regression (props, valve, hammer, debris, driving lock yes/no): PASS; `--hammer-test`,
   `--lander-test`, SelfTest, CheckMissingRefs 0.
+
+- The user found chat didn't send (Enter did nothing): Unity's `Input` sees no keys while an IMGUI text field has the keyboard
+  (Linux player), and the Enter that opens the line arrives as an IMGUI event a frame later (it closed the line it had just
+  opened). Fixed: open, send and Esc are all IMGUI key events, the field asks for focus until it has it. Checked with real key
+  presses in a nested X server: sent, cancelled with Esc, sent while controlling the astronaut.
+
+Results 2026-12-05 (phase 5, dev laptop, all on one machine):
+- Host (URC site, its astronaut standing) + alice + bob (`--net-test-gun`): bob's code made the host drop a shotgun 1.2 m in
+  front of him, he took it (#1). Shin shot from 4 m: the host counted 5 pellets in the thigh (70 points), its astronaut lived at 30.
+  Chest shot: the first pellet killed, the other 8 hit the ragdoll. Alice, head shot: 3 head + 5 chest pellets, dead; she was
+  told, lost her astronaut, still in the session, saw her body. Rover shot: 6 pellets in the electronics bay (on the host).
+  Both bodies lie with the hips 0.11-0.16 m above the ground on bob's screen. PASS both clients (headless and windowed).
+- Pictures: bob holding the shotgun as alice sees him; the bodies lying. First ragdolls had a spike of the shirt pointing up
+  to where the person stood (vertices on the "Body" bone above the hips, left standing): the pelvis body now goes on the
+  topmost skinned bone.
+- Single player: `--shotgun-shots` (headless now: its menu pictures are skipped in batchmode), `--hammer-test`,
+  `--lander-test`; phase 3 regression (props, valve, hammer, debris, chat): PASS; SelfTest, CheckMissingRefs 0.
 
 ## Plan
 
@@ -299,8 +347,10 @@ Results 2026-12-05 (phase 4, dev laptop):
    run-time things (shotgun shells, dropped items) aren't shared; the host's rover drives through other players' astronauts;
    the soil's carried pressure isn't sent (a client's own prints sink as on fresh ground until the host's tile comes).
 4. **Phase 4, lobby polish: done** (above). Not done: ready flags (START FOR EVERYONE is enough so far), bans (a removed player
-   can join again), Windows / macOS hosts packing their own player (code written, untested; macOS symlinks in the .app aren't
-   kept), IPv6-only download links. Next if wanted: the bandwidth cuts above (still things at a few Hz, bones only when moving).
+   can join again). Next if wanted: the bandwidth cuts above (still things at a few Hz, bones only when moving).
+5. **Phase 5, weapons, health, death: done** (above). Not done: other damage than weapons (the rover running someone over, falls),
+   the shotgun's own state (shells loaded) isn't the host's (each machine counts its own), a client's view of who it hit can
+   differ a little from the host's (interpolation: the host decides), dead bodies stay for the whole world.
 5. Later if needed: our own UDP transport (another `INetTransport`), several rovers (needs ROS namespaces: one rover per scene
    today because rovers share topics).
 
@@ -322,6 +372,8 @@ Results 2026-12-05 (phase 4, dev laptop):
   site next to the staged AR post the swapped-in mini rover lost its rockers / bogie to the depenetration (2026-12-04, three runs).
   The test drives the rover into the ChassisPlayground obstacles right after a world change, which also breaks parts: expected.
 - LAN discovery asks port 9400 only: a host on another port is found by address, not in the list.
+- **Unity's `Input` doesn't see keys while an IMGUI text field has the keyboard** (Linux player), and a key that opens a text
+  field arrives as an IMGUI event a frame later: do text entry entirely with IMGUI events (see the chat).
 - Unreliable messages must fit one packet (~1160 B with LiteNetLib's default MTU): one snapshot per entity, never batched.
 - Clients must never simulate host-owned things: physics is frozen globally, and every script under the rover is off. Scripts
   added to the rover after Awake (sound emitters) are caught by a re-freeze every 2 s.

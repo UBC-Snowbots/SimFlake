@@ -29,6 +29,7 @@ public abstract class Actor : MonoBehaviour
     public static void Control(Actor a, Camera cam)
     {
         if (Current == a) return;
+        if (a != null && !a.CanControl) return;            // the dead stay dead
         if (Current != null) Current.Release();
         if (a == null || cam == null) return;
         Current = a;
@@ -49,6 +50,9 @@ public abstract class Actor : MonoBehaviour
     /// <summary>The actor now owns <paramref name="cam"/> (other camera scripts are already disabled).</summary>
     protected abstract void OnControlled(Camera cam);
     protected abstract void OnReleased();
+
+    /// <summary>Can someone take control of this actor (false once it is dead)?</summary>
+    public virtual bool CanControl => true;
 
     /// <summary>Where a follow / overview camera should look.</summary>
     public virtual Vector3 Focus => transform.position + Vector3.up;

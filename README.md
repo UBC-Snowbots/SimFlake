@@ -35,8 +35,10 @@ Topics, conventions and how the ROS link works are documented in [CLAUDE.md](CLA
 The sim runs on Windows 10/11 (x64) and macOS 10.13+ (Intel and Apple Silicon) as a standalone player. ROS stays on Linux:
 the player connects to a rosbridge running somewhere else. Not tested on real Windows / Mac hardware yet: please report what you see.
 
-**Get the player:** someone on Linux runs `tools/build_players.sh` (needs the editor's Windows and Mac Build Support
-(Mono) modules) and shares `Builds/Players/SimFlake-<commit>-windows.zip` / `-macos.zip`. Unzip it.
+**Get the player:** download `SimFlake-vX.Y.Z-windows.zip` / `-macos.zip` / `-linux.zip` from the
+[GitHub releases](https://github.com/UBC-Snowbots/SimFlake/releases) and unzip it. When a newer release is out, the title page
+says so: UPDATE AND RESTART replaces your copy and starts the new one. (Or build your own: `tools/build_players.sh`, needs the
+editor's Windows and Mac Build Support (Mono) modules.)
 - Windows: run `SimFlake.exe`. SmartScreen may say "Windows protected your PC": More info > Run anyway.
 - macOS: the app isn't notarized. In Terminal, `xattr -cr SimFlake.app` once (otherwise macOS calls it damaged), then open it.
 

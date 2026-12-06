@@ -138,6 +138,9 @@ public partial class AstronautController : Actor
         Look.SetParent(transform, false);
         Look.localPosition = new Vector3(0, eyeHeight, 0.1f);
         Hotbar = GetComponent<ActorHotbar>();
+        Health = GetComponent<ActorHealth>() ?? gameObject.AddComponent<ActorHealth>();
+        Health.Name = displayName;
+        Health.Dying += OnDying;
         FindRig();
         if (TryGetComponent(out CharacterLook look)) look.Changed += LookChanged;
 
@@ -257,6 +260,48 @@ public partial class AstronautController : Actor
         graph.Play();
     }
 
+    // ---------------------------------------------------------------- health and death
+
+    /// <summary>Hidden health (ActorHealth): hits from weapons, regeneration, death.</summary>
+    public ActorHealth Health { get; private set; }
+    /// <summary>Dead: the body is a ragdoll, nobody controls it, it doesn't come back.</summary>
+    public bool Dead => Health != null && Health.Dead;
+    public override bool CanControl => !Dead;
+
+    /// <summary>Just before the ragdoll: let go of the controls, stop animating and walking, drop what can lie in the world
+    /// (the shotgun: someone else can pick it up), put the rest away.</summary>
+    void OnDying()
+    {
+        if (IsControlled) { Release(); SimMenu.NetToast("YOU DIED"); }
+        scripted = false;
+        if (cc != null) cc.enabled = false;
+        if (graph.IsValid()) graph.Stop();
+        if (animator != null) animator.enabled = false;
+        if (TryGetComponent(out Footprints fp)) fp.enabled = false;
+        if (Hotbar != null)
+        {
+            var it = Hotbar.Current;
+            if (it != null) it.SetSelected(false);
+            Vector3 at = (chest != null ? chest.position : transform.position + Vector3.up) + transform.forward * 0.3f;
+            foreach (var item in Hotbar.items.ToArray())
+                if (item != null && ItemPickup.DropKind(item.itemName, at, transform.rotation * Quaternion.Euler(0, 90, 90), Velocity) != null)
+                    Destroy(item.gameObject);
+            Hotbar.enabled = false;
+        }
+        Velocity = Vector3.zero;
+    }
+
+    /// <summary>Tests: look at a point now (yaw and pitch), as the mouse would.</summary>
+    public void FaceTowards(Vector3 p)
+    {
+        Vector3 d = p - (Look != null ? Look.position : transform.position + Vector3.up * eyeHeight);
+        if (d.sqrMagnitude < 1e-6f) return;
+        yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+        pitch = -Mathf.Atan2(d.y, new Vector2(d.x, d.z).magnitude) * Mathf.Rad2Deg;
+        transform.rotation = Quaternion.Euler(0, yaw, 0);
+        if (Look != null) Look.localRotation = Quaternion.Euler(pitch, 0, 0);
+    }
+
     // ---------------------------------------------------------------- control
 
     protected override void OnControlled(Camera cam)
@@ -312,6 +357,7 @@ public partial class AstronautController : Actor
 
     void Update()
     {
+        if (Dead) return;
         bool input = HasInput && !scripted;
         if (HasInput && Cursor.lockState != CursorLockMode.Locked) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
 
@@ -445,6 +491,7 @@ public partial class AstronautController : Actor
     // After the Animator: crouch, feet on the ground, jumping legs, arms for items, head follows the look.
     void LateUpdate()
     {
+        if (Dead) return;
         if (bodyBone != null && legL.upper != null)
         {
             Vector3 up = transform.up;

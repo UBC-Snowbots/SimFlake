@@ -7,7 +7,7 @@ namespace SimFlake.Net
     /// </summary>
     public static class NetProtocol
     {
-        public const int Version = 4;
+        public const int Version = 5;
         public const int DefaultPort = 9400;
         public const string HelloMagic = "SIMFLAKE";
 
@@ -24,8 +24,9 @@ namespace SimFlake.Net
         public const byte RoverLayout = 3;
         /// <summary>time of day u8, weather u8</summary>
         public const byte Sky = 4;
-        /// <summary>world seq u16, actor id u16, owner u16 (a client's peer id, 0xFFFF the host's own), layout u8, name,
-        /// look JSON, bone count u8, bone names. Clients don't get spawns of their own astronauts.</summary>
+        /// <summary>world seq u16, actor id u16, owner u16 (a client's peer id, 0xFFFF the host's own), flags u8 (1: dead, a body),
+        /// layout u8, name, look JSON, bone count u8, bone names, hotbar item names ('|'-joined). Clients don't get spawns of
+        /// their own living astronauts (a dead one's body is the host's: owner 0xFFFF).</summary>
         public const byte ActorSpawn = 5;
         /// <summary>world seq u16, actor id u16</summary>
         public const byte ActorDespawn = 6;
@@ -58,7 +59,28 @@ namespace SimFlake.Net
         /// before you joined: a joiner gets the last 20), name, text: a chat line for everyone (the sender's own comes back too)</summary>
         public const byte ChatLine = 27;
 
+        // ---- phase 5: items made at run time, weapons, health (reliable, host -> client)
+        /// <summary>world seq u16, item id u16, kind (ItemPickup label: "SHOTGUN"), position, rotation: a thing lying in the world</summary>
+        public const byte ItemSpawn = 40;
+        /// <summary>world seq u16, item id u16: taken (or gone)</summary>
+        public const byte ItemDespawn = 41;
+        /// <summary>world seq u16, item id u16, granted u8: the answer to ItemTake (granted: pick up your copy)</summary>
+        public const byte ItemGranted = 42;
+        /// <summary>world seq u16, shooter's actor id u16 (0xFFFF none), muzzle vec3, direction vec3, seed i32, then the blast
+        /// (pellets u8, spread f32, pellet damage f32, full-damage range f32, range f32, impulse f32): someone fired; show it</summary>
+        public const byte Shot = 43;
+        /// <summary>damage f32: your astronaut was hit (health stays hidden: a flash)</summary>
+        public const byte Hurt = 44;
+        /// <summary>world seq u16, cause: your astronaut died (its body is the host's now). No respawn in this world.</summary>
+        public const byte Died = 45;
+
         // ---- reliable, client -> host
+        /// <summary>world seq u16, item id u16: may I take it?</summary>
+        public const byte ItemTake = 50;
+        /// <summary>world seq u16, kind: drop one in front of me (the command device's code: "shotgun")</summary>
+        public const byte ItemDropRequest = 51;
+        /// <summary>world seq u16, then as Shot from the muzzle on (no shooter id): I fired; the host runs the pellets (damage)</summary>
+        public const byte Fire = 52;
         /// <summary>text (at most <see cref="ChatMax"/> characters): a chat line; the host sends it to everyone as ChatLine</summary>
         public const byte Chat = 34;
         public const int ChatMax = 200;
@@ -91,6 +113,9 @@ namespace SimFlake.Net
         public const byte OwnSnap = 22;
         /// <summary>forward i8, turn i8 (-100..100), fast u8: arrow keys on the rover (only if the host lets players drive)</summary>
         public const byte DriveInput = 33;
+
+        /// <summary>world seq u16, host time f64, count u8, per item: id u16, position, rotation</summary>
+        public const byte ItemSnap = 46;
 
         // ---- unreliable, host -> client (world, phase 3)
         /// <summary>world seq u16, host time f64, count u8, per body: id u32 (hash of its scene path), position, rotation</summary>

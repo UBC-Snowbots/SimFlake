@@ -22,6 +22,8 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
   plane; `BuildGround` swaps its mesh at run time (800 m grid, 0.4 m spacing in the middle, ~7 m at the fogged edge),
   and shows a still copy of the chosen catalog rover in the bed (its meshes only: no physics, scripts or ROS; renderers on
   cameras and text are left out), facing out over the tailgate. The camera sways a few degrees.
+- **UPDATE** (top of the page, only when GitHub has a newer release; `Tools/Updater.cs`, `claude/players.md`): UPDATE AND
+  RESTART, WHAT'S NEW.
 - The menu is SimMenu's title page (`Tools/SimMenuTitle.cs`, same look as the Esc menu; Esc menu, keyboard drive and camera
   keys are off there): WORLD (every scene in the build but the title; default UrcAutonomySite), ROVER (catalog; **default
   CHASSIS 2026**, `TitleScreen.DefaultRover`), CONFIGURATION (NONE / ARM / ROVER LAB, like the Esc menu's: what the rover can't

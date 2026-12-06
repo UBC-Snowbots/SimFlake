@@ -9,8 +9,8 @@ namespace SimFlake.Net
 {
     /// <summary>
     /// Phase 4, the lobby (see <c>claude/multiplayer.md</c>): chat (Enter in a world, or the chat box of the NETWORK tab / title
-    /// page), the host removing a player (KICK), notices of who joined and left in everyone's chat, the host serving its build
-    /// (<see cref="NetDownloads"/>), and LAN hosts that answer on several of our networks shown once.
+    /// page), the host removing a player (KICK), notices of who joined and left in everyone's chat,
+    /// and LAN hosts that answer on several of our networks shown once.
     /// </summary>
     public partial class NetSession
     {
@@ -124,53 +124,12 @@ namespace SimFlake.Net
             transport.Disconnect(peer, KickReason);
         }
 
-        // ------------------------------------------------------------ downloads
+        // ------------------------------------------------------------ versions
 
-        /// <summary>Serve this build to newcomers while hosting (Esc > NETWORK, <c>--net-no-downloads</c>).</summary>
-        public static bool ServeDownloads = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-no-downloads") < 0;
-        NetDownloads downloads;
-        public NetDownloads Downloads => downloads;
-        /// <summary>Client: the host's download page after it refused us for another version (title / NETWORK show a button).</summary>
-        public static string LastDownloadUrl;
-
-        void StartDownloads()
-        {
-            StopDownloads();
-            if (!ServeDownloads || role != Role.Host) return;
-            var d = new NetDownloads(PlayerName);
-            if (d.Start(Port)) downloads = d; else d.Dispose();
-        }
-
-        void StopDownloads() { downloads?.Dispose(); downloads = null; }
-
-        /// <summary>Turn serving on / off while hosting.</summary>
-        public void SetServeDownloads(bool on)
-        {
-            ServeDownloads = on;
-            if (role != Role.Host) return;
-            if (on && downloads == null) StartDownloads();
-            else if (!on) StopDownloads();
-        }
-
-        /// <summary>The host's refusal for another version, with where to get the host's version.</summary>
-        string VersionRefusal(int protocol) =>
-            $"the host runs network protocol v{NetProtocol.Version}, you v{protocol}: use the same SimFlake version" +
-            (downloads != null ? $"\ndownload:{downloads.Port}" : "");
-
-        /// <summary>Client: a refusal may end with "download:port" (the host serves its build there): keep the link, show the text.</summary>
-        string ClientRefusal(string reason)
-        {
-            LastDownloadUrl = null;
-            int i = reason.IndexOf("\ndownload:", StringComparison.Ordinal);
-            if (i < 0) return reason;
-            if (int.TryParse(reason.Substring(i + 10), out int port))
-            {
-                SplitAddress(HostAddress, out string host, out _);
-                if (host.Contains(":")) host = "[" + host + "]";
-                LastDownloadUrl = $"http://{host}:{port}/";
-            }
-            return reason.Substring(0, i) + (LastDownloadUrl != null ? $" (the host's version: {LastDownloadUrl})" : "");
-        }
+        /// <summary>The host's refusal of a client with another network protocol: which version the host runs, where to get it.</summary>
+        static string VersionRefusal(int protocol) =>
+            $"the host runs SimFlake {Updater.Current} (network protocol v{NetProtocol.Version}), you protocol v{protocol}: " +
+            $"use the same version (title page: UPDATE, or {Updater.ReleasesPage})";
 
         // ------------------------------------------------------------ LAN list: one row per host
 

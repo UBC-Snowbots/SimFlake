@@ -1,0 +1,319 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace SimFlake.Net
+{
+    /// <summary>
+    /// Phase 5 of <see cref="NetSession"/> (see <c>claude/multiplayer.md</c>): things made at run time lying in the world
+    /// (<see cref="NetItemsHost"/>: the shotgun), weapons and people's health. The host is the referee: a client that fires
+    /// sends the shot (muzzle, direction, pellet seed, the gun's numbers) and the host runs the same pellets in its world, so
+    /// damage to the rover and to people is the host's (<see cref="ActorHealth"/>); everyone else gets the shot to see and hear
+    /// it. When a player's astronaut dies the host makes its ragdoll, the body becomes the host's (owner 0xFFFF, sent to everyone
+    /// including that player) and the player is told (<see cref="NetProtocol.Died"/>): they watch from then on. No respawn in
+    /// that world, even after rejoining; a new world (the host loads one) starts everyone alive.
+    /// </summary>
+    public partial class NetSession
+    {
+        // host
+        readonly NetItemsHost itemsHost = new NetItemsHost();
+        readonly List<NetItemsHost.I> itemsAdded = new List<NetItemsHost.I>(), itemsMoving = new List<NetItemsHost.I>();
+        readonly List<int> itemsGone = new List<int>();
+        /// <summary>Players who died in this world (by name: rejoining doesn't bring them back).</summary>
+        readonly HashSet<string> deadNames = new HashSet<string>();
+        /// <summary>Dead players' bodies (puppets the host's ragdolls move), kept when they leave.</summary>
+        readonly List<NetActorPuppet> bodies = new List<NetActorPuppet>();
+        // client
+        readonly NetItemsClient itemsClient = new NetItemsClient();
+        /// <summary>Client: our astronaut died in this world (we watch now).</summary>
+        public bool YouAreDead { get; private set; }
+        public int ItemsShared => role == Role.Host ? itemsHost.Count : itemsClient.Count;
+        public IReadOnlyCollection<string> DeadPlayers => deadNames;
+
+        void CombatHook(bool on)
+        {
+            ActorHealth.Hurt -= OnHurt; ActorHealth.Died -= OnDied;
+            if (on) { ActorHealth.Hurt += OnHurt; ActorHealth.Died += OnDied; }
+        }
+
+        void CombatReset()
+        {
+            itemsHost.Clear(); itemsClient.Clear();
+            foreach (var b in bodies) b.Destroy();
+            bodies.Clear();
+            deadNames.Clear();
+            YouAreDead = false;
+        }
+
+        static void WriteSpec(NetWriter w, ShotgunItem.BlastSpec s)
+        {
+            w.U8((byte)Mathf.Clamp(s.pellets, 0, 64)); w.F32(s.spreadDeg); w.F32(s.pelletDamage); w.F32(s.fullDamageRange); w.F32(s.range); w.F32(s.pelletImpulse);
+        }
+
+        static ShotgunItem.BlastSpec ReadSpec(NetReader r) => new ShotgunItem.BlastSpec
+        {
+            pellets = r.U8(), spreadDeg = Mathf.Clamp(r.F32(), 0, 30), pelletDamage = r.F32(), fullDamageRange = r.F32(),
+            range = Mathf.Clamp(r.F32(), 0, 500), pelletImpulse = r.F32()
+        };
+
+        // ============================================================ host
+
+        Peer PeerOf(NetActorPuppet a)
+        {
+            foreach (var p in peers.Values) foreach (var x in p.Own.Values) if (x == a) return p;
+            return null;
+        }
+
+        /// <summary>The player's living astronaut as shown here, or null (dead, not spawned yet).</summary>
+        static NetActorPuppet AliveOwn(Peer p)
+        {
+            foreach (var a in p.Own.Values) if (a.Go != null && !a.Dead) return a;
+            return null;
+        }
+
+        bool IsDeadPeer(Peer p) => deadNames.Contains(p.Name);
+
+        void OnHurt(ActorHealth h, float dmg)
+        {
+            if (role != Role.Host || !(h.Tag is NetActorPuppet a)) return;
+            var p = PeerOf(a);
+            if (p == null) return;
+            w.Reset(); w.U8(NetProtocol.Hurt); w.F32(dmg);
+            transport.Send(p.Id, w.Data, w.Length, NetDelivery.Reliable);
+        }
+
+        void OnDied(ActorHealth h, string cause)
+        {
+            if (role != Role.Host) return;
+            if (h.Tag is NetActorPuppet a)
+            {
+                var p = PeerOf(a);
+                if (p == null) return;
+                // the body is the host's now: out of the player's own (an OwnDespawn won't take it away), to everyone
+                int key = -1;
+                foreach (var kv in p.Own) if (kv.Value == a) key = kv.Key;
+                if (key >= 0) p.Own.Remove(key);
+                bodies.Add(a);
+                var e = actorsHost.EntryOf(a);
+                if (e != null) { e.Owner = NetActorsHost.HostOwner; e.Dirty = true; }
+                nextRefresh = 0;
+                deadNames.Add(p.Name);
+                p.Finger.Drop();
+                if (p.Holds != null) ReleaseHeld(p, p.Holds, p.Holds.transform.position, p.Holds.transform.rotation, Vector3.zero, Vector3.zero);
+                w.Reset(); w.U8(NetProtocol.Died); w.U16(worldSeq); w.Str(cause ?? "");
+                transport.Send(p.Id, w.Data, w.Length, NetDelivery.Reliable);
+                Debug.Log($"[Net] {p.Name} died ({cause}): their body is the host's now");
+                Notice($"{p.Name} died");
+                SimMenu.NetToast($"{p.Name.ToUpperInvariant()} DIED");
+            }
+            else if (h.GetComponent<AstronautController>() != null)
+            {
+                var e = actorsHost.EntryOf(h.GetComponent<Actor>());
+                string who = actorsHost.LocalCount > 1 ? h.Name : PlayerName;
+                Notice($"{who} died");
+                if (e != null) { e.Dirty = true; nextRefresh = 0; }
+            }
+        }
+
+        /// <summary>The host's own astronaut fired (ShotgunItem): show it to everyone.</summary>
+        public void HostShot(Actor shooter, Vector3 origin, Vector3 dir, int seed, ShotgunItem.BlastSpec spec)
+        {
+            if (role != Role.Host || !worldReady) return;
+            var e = actorsHost.EntryOf(shooter);
+            WriteShot(e != null ? e.Id : 0xFFFF, origin, dir, seed, spec);
+            SendToReady(NetDelivery.Reliable);
+        }
+
+        void WriteShot(int shooterId, Vector3 origin, Vector3 dir, int seed, ShotgunItem.BlastSpec spec)
+        {
+            w.Reset(); w.U8(NetProtocol.Shot); w.U16(worldSeq); w.U16(shooterId); w.Vec3(origin); w.Vec3(dir); w.I32(seed);
+            WriteSpec(w, spec);
+        }
+
+        void HostItemsRefresh()
+        {
+            itemsAdded.Clear(); itemsGone.Clear();
+            itemsHost.Refresh(itemsAdded, itemsGone);
+            foreach (int id in itemsGone) { NetActorsHost.WriteDespawn(w, worldSeq, id, NetProtocol.ItemDespawn); SendToReady(NetDelivery.Reliable); }
+            foreach (var i in itemsAdded) { NetItemsHost.WriteSpawn(w, worldSeq, i); SendToReady(NetDelivery.Reliable); Debug.Log($"[Net] item #{i.Id}: {i.Label}"); }
+        }
+
+        void HostItemsCapture(double t)
+        {
+            itemsHost.Collect(itemsMoving, Time.unscaledTime);
+            for (int i = 0; i < itemsMoving.Count; i += NetItemsHost.PerPacket)
+            {
+                NetItemsHost.WriteSnap(w, worldSeq, t, itemsMoving, i, Mathf.Min(NetItemsHost.PerPacket, itemsMoving.Count - i)); SendSnap();
+            }
+        }
+
+        void SendItemsState(int peer)
+        {
+            HostItemsRefresh();
+            foreach (var i in itemsHost.All)
+                if (i.K != null) { NetItemsHost.WriteSpawn(w, worldSeq, i); transport.Send(peer, w.Data, w.Length, NetDelivery.Reliable); }
+        }
+
+        /// <summary>Host: messages about items, shots and the dead. True when handled.</summary>
+        bool HostCombatReceive(Peer p, byte id)
+        {
+            bool dead = IsDeadPeer(p);
+            switch (id)
+            {
+                case NetProtocol.OwnSpawn:
+                    if (!dead) return false;
+                    // died earlier in this world: no new astronaut
+                    w.Reset(); w.U8(NetProtocol.Died); w.U16(worldSeq); w.Str("you died earlier in this world");
+                    transport.Send(p.Id, w.Data, w.Length, NetDelivery.Reliable);
+                    return true;
+                case NetProtocol.DriveInput:
+                case NetProtocol.Poke:
+                case NetProtocol.PickupRequest:
+                    return dead;                     // the dead don't touch anything
+                case NetProtocol.Fire:
+                {
+                    if (r.U16() != worldSeq || dead) return true;
+                    Vector3 origin = r.Vec3(), dir = r.Vec3().normalized; int seed = r.I32(); var spec = ReadSpec(r);
+                    var a = AliveOwn(p);
+                    if (a == null || (origin - a.Go.transform.position).sqrMagnitude > 9f) return true;     // a gun is in someone's hands
+                    DamageEffects.Muzzle(origin, dir);
+                    DamageEffects.Shot(origin);
+                    string what = ShotgunItem.Blast(origin, dir, seed, spec, a.Go.transform, p.Name, true);
+                    Debug.Log($"[Net] {p.Name} fired from {origin:F2}: {what}");
+                    var e = actorsHost.EntryOf(a);
+                    WriteShot(e != null ? e.Id : 0xFFFF, origin, dir, seed, spec);
+                    SendToReady(NetDelivery.Reliable, p.Id);
+                    return true;
+                }
+                case NetProtocol.ItemTake:
+                {
+                    if (r.U16() != worldSeq) return true;
+                    int iid = r.U16();
+                    var k = itemsHost.Find(iid);
+                    bool ok = !dead && k != null && AliveOwn(p) != null;
+                    if (ok) { Debug.Log($"[Net] {p.Name} took the {k.label} (#{iid})"); k.make = null; Object.Destroy(k.gameObject); }
+                    w.Reset(); w.U8(NetProtocol.ItemGranted); w.U16(worldSeq); w.U16(iid); w.U8((byte)(ok ? 1 : 0));
+                    transport.Send(p.Id, w.Data, w.Length, NetDelivery.Reliable);
+                    if (ok) HostItemsRefresh();                  // the others stop seeing it now
+                    return true;
+                }
+                case NetProtocol.ItemDropRequest:
+                {
+                    if (r.U16() != worldSeq) return true;
+                    string label = r.Str();
+                    var a = AliveOwn(p);
+                    if (dead || a == null || System.Array.IndexOf(a.ItemLabels, label) >= 0) return true;
+                    if (label == ShotgunItem.Label) { ShotgunItem.DropAt(a.Go.transform, p.Name); HostItemsRefresh(); }
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // ============================================================ client
+
+        /// <summary>Our astronaut fired (ShotgunItem, after showing it here): the host runs it.</summary>
+        public void SendFire(Vector3 origin, Vector3 dir, int seed, ShotgunItem.BlastSpec spec)
+        {
+            if (!IsClient || !clientReady || YouAreDead) return;
+            w.Reset(); w.U8(NetProtocol.Fire); w.U16(clientSeq); w.Vec3(origin); w.Vec3(dir); w.I32(seed);
+            WriteSpec(w, spec);
+            transport.Send(hostPeer, w.Data, w.Length, NetDelivery.Reliable);
+        }
+
+        /// <summary>The command device's code on a client: the host drops the thing (everyone sees the same one).</summary>
+        public void RequestItemDrop(string label)
+        {
+            if (!IsClient || !clientReady || YouAreDead) return;
+            w.Reset(); w.U8(NetProtocol.ItemDropRequest); w.U16(clientSeq); w.Str(label);
+            transport.Send(hostPeer, w.Data, w.Length, NetDelivery.Reliable);
+        }
+
+        /// <summary>E on a copy of a host's runtime item: ask for it.</summary>
+        bool RequestItem(ItemPickup k)
+        {
+            if (k.NetId == 0) return false;
+            var me = OwnAstronaut as AstronautController;
+            if (me == null || YouAreDead) return true;
+            if (me.Hotbar != null && me.Hotbar.items.Count >= ActorHotbar.Slots) { SimMenu.Notify("HOTBAR FULL"); return true; }
+            w.Reset(); w.U8(NetProtocol.ItemTake); w.U16(clientSeq); w.U16(k.NetId);
+            transport.Send(hostPeer, w.Data, w.Length, NetDelivery.Reliable);
+            return true;
+        }
+
+        /// <summary>Client: the host's items, shots and our health. True when handled.</summary>
+        bool ClientCombatReceive(byte id)
+        {
+            switch (id)
+            {
+                case NetProtocol.ItemSpawn:
+                {
+                    if (r.U16() != clientSeq) return true;
+                    int iid = r.U16(); string label = r.Str(); var p = r.Vec3(); var q = r.Rot();
+                    itemsClient.Spawn(iid, label, p, q);
+                    return true;
+                }
+                case NetProtocol.ItemDespawn: if (r.U16() == clientSeq) itemsClient.Despawn(r.U16()); return true;
+                case NetProtocol.ItemSnap:
+                {
+                    if (r.U16() != clientSeq) return true;
+                    double t = r.F64(); clock.Sample(t);
+                    int n = r.U8();
+                    for (int i = 0; i < n; i++) { int iid = r.U16(); var p = r.Vec3(); var q = r.Rot(); itemsClient.Receive(iid, t, p, q); }
+                    return true;
+                }
+                case NetProtocol.ItemGranted:
+                {
+                    if (r.U16() != clientSeq) return true;
+                    int iid = r.U16(); bool ok = r.U8() != 0;
+                    var k = itemsClient.Find(iid);
+                    var me = OwnAstronaut as AstronautController;
+                    if (!ok || k == null || me == null) { SimMenu.Notify("SOMEONE ELSE HAS IT"); return true; }
+                    itemsClient.Forget(iid);
+                    k.PickUp(me);
+                    Debug.Log($"[Net] picked up the {k.label} (#{iid})");
+                    return true;
+                }
+                case NetProtocol.Shot:
+                {
+                    if (r.U16() != clientSeq) return true;
+                    int sid = r.U16(); Vector3 origin = r.Vec3(), dir = r.Vec3(); int seed = r.I32(); var spec = ReadSpec(r);
+                    Transform shooter = puppets.TryGetValue(sid, out var sp) && sp.Go != null ? sp.Go.transform : null;
+                    DamageEffects.Muzzle(origin, dir);
+                    DamageEffects.Shot(origin);
+                    ShotgunItem.Blast(origin, dir, seed, spec, shooter, sp != null ? sp.Name : "", false);
+                    return true;
+                }
+                case NetProtocol.Hurt:
+                {
+                    float dmg = r.F32();
+                    SimMenu.HurtFlash(dmg);
+                    return true;
+                }
+                case NetProtocol.Died:
+                {
+                    if (r.U16() != clientSeq) return true;
+                    string cause = r.Str();
+                    ClientDied(cause);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        void ClientDied(string cause)
+        {
+            if (YouAreDead) return;
+            YouAreDead = true;
+            var own = OwnAstronaut;
+            OwnAstronaut = null;
+            if (own != null)
+            {
+                if (own.IsControlled) own.Release();
+                Destroy(own.gameObject);                 // the host's ragdoll is our body now (it comes as an astronaut of its own)
+            }
+            Debug.Log($"[Net] you died: {cause}");
+            SimMenu.NetToast("YOU DIED");
+            if (SimMenu.Instance != null) SimMenu.Instance.NetSpectate();
+        }
+    }
+}

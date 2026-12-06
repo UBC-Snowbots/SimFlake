@@ -134,12 +134,14 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
 - **Playable astronaut** (character creator, items, footprints in soil): `claude/actors.md`.
 - **Sound** is synthesised from the physics (no audio files): `claude/sound-model.md`.
 - **Performance** (URC site is main-thread bound; F7 HUD, `--perf-bench`, detail knobs): `claude/perf-plan.md`.
-- **Windows / macOS players** (cross-built from Linux, untested on hardware; ROS processes are Linux only): `claude/players.md`.
+- **Windows / macOS players** (cross-built from Linux, untested on hardware; ROS processes are Linux only), **releases**
+  (`tools/release.sh vX.Y.Z [--publish]`: GitHub releases) and the **in-game updater** (title page UPDATE): `claude/players.md`.
 - **Multiplayer** (LAN / ZeroTier, no external services): one host runs the world and talks to ROS, clients run the same build
   with physics frozen and show the host's rover and astronauts from snapshots. Own sync on LiteNetLib behind `INetTransport`
   (`Scripts/Net/`), UDP 9400, `--net-host` / `--net-join`, Esc > NETWORK. Phases 1-4 done (spectating; every client plays its own
   astronaut, which the host's sensors see; shared soil, props, hammer, stones, debris, sound; players drive only if the host
-  allows it; chat (Enter), kick, the host serves its build at `http://host:9400/`); plan, protocol, bandwidth, `--net-test`: `claude/multiplayer.md`.
+  allows it; chat (Enter), kick; run-time items (the shotgun) for everyone, hidden health, ragdolls, no respawn); plan, protocol,
+  bandwidth, `--net-test`: `claude/multiplayer.md`. Health, damage per body part and ragdolls: `claude/actors.md`.
 
 ## Checking your work (Claude can run all of this headless)
 ```bash

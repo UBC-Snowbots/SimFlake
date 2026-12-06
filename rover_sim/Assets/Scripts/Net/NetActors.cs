@@ -28,7 +28,24 @@ namespace SimFlake.Net
             public Transform SuitCam;
             public Transform[] Bones = new Transform[0];
             public bool Dirty = true;
+            /// <summary>What the last spawn said: dead (a body), and the hotbar's item names (a picked-up shotgun shows on the puppet).</summary>
+            public bool SentDead; public string SentItems = "";
             public System.Action OnChanged;
+            public bool Dead => Remote != null ? Remote.Dead : Actor is AstronautController a && a.Dead;
+            /// <summary>Item names in hotbar order ("" for none), joined by '|'.</summary>
+            public string Items
+            {
+                get
+                {
+                    if (Dead) return "";
+                    if (Remote != null) return string.Join("|", Remote.ItemLabels);
+                    var hb = Actor is AstronautController a ? a.Hotbar : null;
+                    if (hb == null) return "";
+                    var sb = new System.Text.StringBuilder();
+                    for (int i = 0; i < hb.items.Count; i++) { if (i > 0) sb.Append('|'); sb.Append(hb.items[i] != null ? hb.items[i].itemName : ""); }
+                    return sb.ToString();
+                }
+            }
             public Transform Root => Actor != null ? Actor.transform : Remote != null && Remote.Go != null ? Remote.Go.transform : null;
         }
 
@@ -75,6 +92,7 @@ namespace SimFlake.Net
                 var e = kv.Value;
                 bool alive = e.Remote != null ? e.Remote.Go != null : e.Actor != null && e.Actor.isActiveAndEnabled;
                 if (!alive) { (drop ??= new List<object>()).Add(kv.Key); gone.Add(e.Id); continue; }
+                if (e.Dead != e.SentDead || e.Items != e.SentItems) e.Dirty = true;
                 if (e.Remote != null)
                 {
                     if (!e.Dirty) continue;
@@ -122,6 +140,7 @@ namespace SimFlake.Net
             w.Reset();
             w.U8(NetProtocol.ActorSpawn);
             w.U16(worldSeq); w.U16(e.Id); w.U16(e.Owner);
+            w.U8((byte)(e.Dead ? 1 : 0));
             WriteSpawnBody(w, e);
         }
 
@@ -138,12 +157,14 @@ namespace SimFlake.Net
         static void WriteSpawnBody(NetWriter w, Entry e)
         {
             w.U8((byte)e.Layout);
+            e.SentDead = e.Dead; e.SentItems = e.Items;
             if (e.Remote != null)
             {
                 w.Str(e.Remote.Name); w.Str(e.Remote.LookJson);
                 var names = e.Remote.BoneNames;
                 w.U8((byte)names.Length);
                 foreach (var n in names) w.Str(n);
+                w.Str(e.SentItems);
                 return;
             }
             // the host's own astronauts carry the host player's name (its tag on the clients), as clients' carry theirs
@@ -155,6 +176,7 @@ namespace SimFlake.Net
             int count = Mathf.Min(e.Bones.Length, 255);
             w.U8((byte)count);
             for (int i = 0; i < count; i++) w.Str(e.Bones[i].name);
+            w.Str(e.SentItems);
         }
 
         public static void WriteDespawn(NetWriter w, int worldSeq, int id, byte msg = NetProtocol.ActorDespawn)
@@ -180,7 +202,7 @@ namespace SimFlake.Net
             // suit camera and held item in the actor's frame: on the puppet they hang from other parents
             w.Bool(e.SuitCam != null);
             if (e.SuitCam != null) WriteInRoot(w, root, e.SuitCam);
-            var hotbar = e.Actor is AstronautController ac ? ac.Hotbar : null;
+            var hotbar = e.Actor is AstronautController ac && !ac.Dead ? ac.Hotbar : null;
             var item = hotbar != null ? hotbar.Current : null;
             var model = item != null ? item.WorldModel : null;
             if (model != null && model.activeInHierarchy)
@@ -239,6 +261,12 @@ namespace SimFlake.Net
         public Camera SuitCamera => suitCam != null ? suitCam.GetComponent<Camera>() : null;
         /// <summary>For prints this astronaut made on its own machine (<see cref="Footprints.RemotePlant"/>).</summary>
         public Footprints Footprints { get; private set; }
+        /// <summary>Hit tests for weapons (ActorHealth; the host decides damage for every player's astronaut).</summary>
+        public ActorHealth Health { get; private set; }
+        /// <summary>A body: on the host its ragdoll moves it (not the snapshots any more); on a client the spawn said so.</summary>
+        public bool Dead { get; private set; }
+        /// <summary>The sender's hotbar, item names in order (a runtime item, e.g. the shotgun, is shown from its kind).</summary>
+        public string[] ItemLabels { get; private set; } = new string[0];
 
         /// <summary>Where the item in its hand is now (world), and whether it is one of the prefab's items (else something it
         /// picked up: the hammer). False with empty hands.</summary>
@@ -248,7 +276,7 @@ namespace SimFlake.Net
             if (Go == null || !sampled || itemSlot == 255) return false;
             var root = Go.transform;
             p = root.TransformPoint(pos[3]); r = root.rotation * rot[3];
-            prefabItem = itemSlot < items.Length;
+            prefabItem = itemSlot < items.Length && items[itemSlot] != null;     // something the puppet shows itself (not the hammer)
             return true;
         }
 
@@ -269,6 +297,9 @@ namespace SimFlake.Net
 
         public NetActorPuppet(int id, bool forHost = false) { Id = id; this.forHost = forHost; }
 
+        /// <summary>Spawn flags (ActorSpawn only, before the body): dead.</summary>
+        public void SpawnFlags(int flags) { if ((flags & 1) != 0) Dead = true; }
+
         public void Spawn(NetReader r)
         {
             Layout = r.U8();
@@ -287,6 +318,60 @@ namespace SimFlake.Net
             lookJson = json;
             if (Go != null) Go.name = "Net Astronaut: " + Name;
             MapBones();
+            string items = r.Remaining > 0 ? r.Str() : "";
+            ItemLabels = items == "" ? new string[0] : items.Split('|');
+            SetupItems();
+            if (Health != null) Health.Name = Name;
+        }
+
+        /// <summary>One item per hotbar slot: the prefab's own where they match, else a runtime one of a registered kind (the
+        /// shotgun: a real ShotgunItem with nobody holding it, a model the snapshots pose), else none (the hammer: the host
+        /// poses its real one).</summary>
+        void SetupItems()
+        {
+            if (Go == null) return;
+            var parent = prefabItems.Length > 0 && prefabItems[0] != null ? prefabItems[0].transform.parent : Go.transform;
+            var next = new ActorItem[ItemLabels.Length];
+            var spare = new List<ActorItem>(runtimeItems);
+            for (int i = 0; i < ItemLabels.Length; i++)
+            {
+                string l = ItemLabels[i];
+                if (i < prefabItems.Length && prefabItems[i] != null && prefabItems[i].itemName == l) { next[i] = prefabItems[i]; continue; }
+                var have = spare.Find(x => x != null && x.itemName == l);
+                if (have != null) { spare.Remove(have); next[i] = have; continue; }
+                if (ItemPickup.Kinds.TryGetValue(l, out var kind))
+                {
+                    next[i] = kind.Make(parent);
+                    runtimeItems.Add(next[i]);
+                }
+            }
+            foreach (var x in spare) { runtimeItems.Remove(x); if (x != null) Object.Destroy(x.gameObject); }
+            if (shownSlot >= 0 && shownSlot < items.Length && items[shownSlot] != null && System.Array.IndexOf(next, items[shownSlot]) != shownSlot)
+                items[shownSlot].SetSelected(false);
+            // prefab items not in the list any more (none today) stay put away
+            items = ItemLabels.Length > 0 ? next : prefabItems;
+            shownSlot = -1;
+        }
+        readonly List<ActorItem> runtimeItems = new List<ActorItem>();
+        ActorItem[] prefabItems = new ActorItem[0];
+
+        /// <summary>Host: this player's astronaut died. Its pose is the ragdoll's from now on (ActorHealth made it), and it holds nothing.</summary>
+        public void Die()
+        {
+            Dead = true;
+            // what can lie in the world (the shotgun) falls where they fell: someone else can pick it up
+            if (forHost && Go != null)
+            {
+                Vector3 at = Go.transform.position + Vector3.up * 1.1f + Go.transform.forward * 0.3f;
+                foreach (var l in ItemLabels) ItemPickup.DropKind(l, at, Go.transform.rotation * Quaternion.Euler(0, 90, 90), Vector3.zero);
+            }
+            if (shownSlot >= 0 && shownSlot < items.Length && items[shownSlot] != null) items[shownSlot].SetSelected(false);
+            ItemLabels = new string[0];
+            foreach (var x in runtimeItems) if (x != null) Object.Destroy(x.gameObject);
+            runtimeItems.Clear();
+            items = prefabItems; shownSlot = -1; itemSlot = 255;
+            if (body != null) { Object.Destroy(body); body = null; }
+            if (Go != null && Go.TryGetComponent(out CapsuleCollider cap)) Object.Destroy(cap);
         }
 
         GameObject Build(CharacterLook.Data data)
@@ -310,7 +395,7 @@ namespace SimFlake.Net
             foreach (var c in go.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);   // incl. the CharacterController
             foreach (var c in go.GetComponentsInChildren<Camera>(true)) if (!forHost || c != cam) Object.DestroyImmediate(c);
             foreach (var s in go.GetComponentsInChildren<AudioSource>(true)) Object.DestroyImmediate(s);
-            items = go.GetComponentsInChildren<ActorItem>(true);   // hotbar order (sibling order under Items)
+            items = prefabItems = go.GetComponentsInChildren<ActorItem>(true);   // hotbar order (sibling order under Items)
             Footprints = go.GetComponent<Footprints>();
             look = go.GetComponent<CharacterLook>();
             if (look != null)
@@ -331,6 +416,9 @@ namespace SimFlake.Net
                 if (cam != null && cam.TryGetComponent(out RGBCameraCapture capture)) RosPrefix = RenameTopics(capture);
             }
             go.AddComponent<NetPuppetTag>();
+            Health = go.AddComponent<ActorHealth>();
+            Health.Tag = this;
+            Health.Dying += () => { if (forHost) Die(); };
             go.transform.SetParent(null, false);           // into the active scene, awake
             Object.Destroy(staging);
             return go;
@@ -401,6 +489,7 @@ namespace SimFlake.Net
 
         public void Apply(double renderTime)
         {
+            if (forHost && Dead) return;                    // the ragdoll has it
             if (Go == null || !Buffer.Sample(renderTime, pos, rot)) return;
             sampled = true;
             if (Skeleton != mappedSkeleton) MapBones();     // the model was swapped (another body type)
@@ -417,7 +506,7 @@ namespace SimFlake.Net
 
         void ApplyItem(Transform root)
         {
-            int slot = itemSlot < items.Length ? itemSlot : -1;     // an item this build's prefab doesn't have: hands only
+            int slot = itemSlot < items.Length && items[itemSlot] != null ? itemSlot : -1;     // one we can't show (the hammer: the host poses its own): hands only
             if (slot != shownSlot)
             {
                 if (shownSlot >= 0 && items[shownSlot] != null) items[shownSlot].SetSelected(false);
@@ -438,6 +527,7 @@ namespace SimFlake.Net
         public bool WriteSampled(NetWriter w)
         {
             if (Go == null || !sampled) return false;
+            if (Dead) return WriteBody(w);
             w.Vec3(pos[0]); w.Rot(rot[0]);
             w.SmallVec3(pos[1]); w.Rot(rot[1]);
             w.Bool(hasSuit);
@@ -446,6 +536,24 @@ namespace SimFlake.Net
             else w.U8(255);
             w.U8((byte)boneNames.Length);
             for (int i = 0; i < boneNames.Length; i++) { w.SmallVec3(pos[i + Slots]); w.Rot(rot[i + Slots]); }
+            return true;
+        }
+
+        /// <summary>Host: a dead player's body as it lies now (the ragdoll moves the bones), in the snapshot layout.</summary>
+        bool WriteBody(NetWriter w)
+        {
+            var root = Go.transform;
+            var skel = Skeleton;
+            w.Vec3(root.position); w.Rot(root.rotation);
+            w.SmallVec3(skel != null ? skel.localPosition : Vector3.zero); w.Rot(skel != null ? skel.localRotation : Quaternion.identity);
+            w.Bool(false);
+            w.U8(255);
+            w.U8((byte)bones.Length);
+            for (int i = 0; i < bones.Length; i++)
+            {
+                var b = bones[i];
+                w.SmallVec3(b != null ? b.localPosition : pos[i + Slots]); w.Rot(b != null ? b.localRotation : rot[i + Slots]);
+            }
             return true;
         }
 

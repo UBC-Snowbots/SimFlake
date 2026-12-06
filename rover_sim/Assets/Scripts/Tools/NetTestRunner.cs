@@ -60,7 +60,15 @@ public class NetTestRunner : MonoBehaviour
         if (kp != null && kp.LastIndexOf(':') > 0 && float.TryParse(kp.Substring(kp.LastIndexOf(':') + 1), NumberStyles.Float, IC, out float ka))
         { t.kickName = kp.Substring(0, kp.LastIndexOf(':')); t.kickAfter = ka; }
         NetSession.ChatAdded += t.OnChat;
+        // phase 5
+        t.gun = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-gun") >= 0;
+        t.expectDeath = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-expect-death") >= 0;
+        t.hostName = Arg("--net-test-host-name") ?? "Rowan";
     }
+
+    // phase 5: weapons, health, death
+    bool gun, expectDeath;
+    string hostName;
 
     // phase 4: chat and kick
     string say, expectChat, kickName;
@@ -155,7 +163,7 @@ public class NetTestRunner : MonoBehaviour
         for (float t0 = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t0 < 6f;) { s.Browse(); yield return null; }
         foreach (var f in s.Discovered)
             Debug.Log($"[NetTest] found host '{f.Host}' at {f.Address}:{f.Port} ({f.Kind}), world '{f.World}', {f.Players} in, protocol {f.Protocol}, " +
-                      $"session {f.Session:X8}, downloads {(f.DownloadUrl ?? "none")}; answered from {string.Join(", ", f.Via.ConvertAll(v => $"{v.addr} ({v.kind})"))}");
+                      $"session {f.Session:X8}, version {f.Version}; answered from {string.Join(", ", f.Via.ConvertAll(v => $"{v.addr} ({v.kind})"))}");
         Debug.Log($"[NetTest] discovery: {s.Discovered.Count} host(s) answered");
         Application.Quit(s.Discovered.Count > 0 ? 0 : 1);
     }
@@ -467,6 +475,8 @@ public class NetTestRunner : MonoBehaviour
                   $"links {rover.LinkCount - rover.Missing}/{rover.LinkCount}, moved {moved:F2} m; astronauts {astronauts}, bones not found {missingBones}");
 
         bool phase3 = true;
+        if (gun) { var res = new bool[1]; yield return GunTest(net, res); phase3 &= res[0]; }
+        if (expectDeath) { var res = new bool[1]; yield return DeathTest(net, res); phase3 &= res[0]; }
         if (expectChat != null)
         {
             for (float tc = Time.realtimeSinceStartup; !heardChat && Time.realtimeSinceStartup - tc < 10f;) yield return null;
@@ -497,7 +507,7 @@ public class NetTestRunner : MonoBehaviour
         bool astronautsOk = expectAstronauts < 0 || maxAstronauts >= expectAstronauts;
         Debug.Log($"[NetTest] most astronauts shown at once: {maxAstronauts}" + (expectAstronauts >= 0 ? $" (expected {expectAstronauts})" : ""));
         bool pass = sameKind && rover.Missing == 0 && rover.LinkCount > 0 && rate > NetProtocol.SnapshotHz * 0.8f && interpShare > 0.9f && missingBones == 0
-                    && astronautsOk && colliderShare > 0.9f && net.OwnAstronaut != null && (!chase || insideFrames < frames * 0.05f) && phase3;   // the rover's colliders jump into us each frame; we step out on the next move
+                    && astronautsOk && colliderShare > 0.9f && (net.OwnAstronaut != null || expectDeath) && (!chase || insideFrames < frames * 0.05f) && phase3;   // the rover's colliders jump into us each frame; we step out on the next move
         Debug.Log($"[NetTest] {(pass ? "PASS" : "FAIL")}");
         net.Leave(false);
         yield return null;
@@ -505,6 +515,158 @@ public class NetTestRunner : MonoBehaviour
     }
 
     readonly Collider[] overlap = new Collider[64];
+
+    static Transform BoneOf(GameObject go, string name)
+    {
+        if (go == null) return null;
+        foreach (var t in go.GetComponentsInChildren<Transform>(true)) if (t.name == name) return t;
+        return null;
+    }
+
+    static NetActorPuppet PuppetNamed(NetSession net, string name)
+    {
+        foreach (var p in net.Puppets.Values) if (p.Go != null && p.Name == name) return p;
+        return null;
+    }
+
+    /// <summary>A body lies: its hips less than 0.5 m above the ground under them.</summary>
+    static bool Lying(GameObject go, out float hipsHeight)
+    {
+        hipsHeight = float.PositiveInfinity;
+        var hips = BoneOf(go, "Hips") ?? BoneOf(go, "Body");
+        if (hips == null) return false;
+        float ground = hips.position.y - 2f;
+        var hits = Physics.RaycastAll(hips.position + Vector3.up * 0.5f, Vector3.down, 5f, ~0, QueryTriggerInteraction.Ignore);
+        foreach (var h in hits) if (!h.collider.transform.IsChildOf(go.transform) && h.point.y > ground) ground = h.point.y;
+        hipsHeight = hips.position.y - ground;
+        return hipsHeight < 0.5f;
+    }
+
+    /// <summary>Phase 5, client: call up the shotgun (the host drops it), pick it up, shoot the host's astronaut in the shin
+    /// (it must live), then in the chest (it must die and fall), another player in the head (dies), and the rover.</summary>
+    IEnumerator GunTest(NetSession net, bool[] result)
+    {
+        bool ok = true;
+        var me = net.OwnAstronaut as AstronautController;
+        if (me == null) { Debug.Log("[NetTest] gun: no own astronaut"); result[0] = false; yield break; }
+        me.scripted = false;
+        // others in: the host's astronaut and the other player
+        for (float t0 = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t0 < 30f && net.Puppets.Count < 2;) yield return null;
+        ShotgunItem.DropFor(me);
+        ItemPickup k = null;
+        for (float t0 = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t0 < 6f && k == null;)
+        {
+            foreach (var x in ItemPickup.All) if (x != null && x.NetId != 0 && x.label == ShotgunItem.Label) k = x;
+            yield return null;
+        }
+        if (k == null) { Debug.Log("[NetTest] gun: the host never dropped a shotgun"); result[0] = false; yield break; }
+        yield return new WaitForSecondsRealtime(1.5f);       // it lands
+        Debug.Log($"[NetTest] gun: shotgun #{k.NetId} lies at {k.transform.position:F2}, {Vector3.Distance(k.transform.position, me.transform.position):0.0} m from us");
+        net.RequestPickup(k);
+        ShotgunItem g = null;
+        for (float t0 = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t0 < 5f && g == null;) { g = me.GetComponentInChildren<ShotgunItem>(); yield return null; }
+        if (g == null) { Debug.Log("[NetTest] gun: didn't get the shotgun"); result[0] = false; yield break; }
+        Debug.Log($"[NetTest] gun: got the shotgun (slot {me.Hotbar.selected})");
+        yield return new WaitForSecondsRealtime(1f);          // the host shows it in our hands
+
+        var hostA = PuppetNamed(net, hostName);
+        if (hostA == null) { Debug.Log($"[NetTest] gun: no astronaut named '{hostName}' here"); result[0] = false; yield break; }
+        yield return ShootAt(me, g, BoneOf(hostA.Go, "LowerLeg.L"), "the host's shin");
+        yield return new WaitForSecondsRealtime(2f);
+        bool aliveAfterShin = !hostA.Dead;
+        Debug.Log($"[NetTest] gun: after the shin shot the host's astronaut is {(aliveAfterShin ? "alive" : "DEAD")}");
+        ok &= aliveAfterShin;
+        yield return ShootAt(me, g, BoneOf(hostA.Go, "Chest"), "the host's chest");
+        for (float t0 = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t0 < 3f && !hostA.Dead;) yield return null;
+        Debug.Log($"[NetTest] gun: after the chest shot the host's astronaut is {(hostA.Dead ? "dead" : "ALIVE")}");
+        ok &= hostA.Dead;
+        g.Reload();
+        yield return new WaitForSecondsRealtime(g.reloadTime + 0.3f);
+
+        NetActorPuppet other = null;
+        foreach (var p in net.Puppets.Values) if (p.Go != null && p.Name != hostName && !p.Dead) other = p;
+        if (other != null)
+        {
+            yield return ShootAt(me, g, BoneOf(other.Go, "Head"), other.Name + "'s head");
+            for (float t0 = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t0 < 4f && PuppetNamed(net, other.Name) is NetActorPuppet op && !op.Dead;) yield return null;
+            var body = PuppetNamed(net, other.Name);
+            bool dead = body != null && body.Dead;
+            Debug.Log($"[NetTest] gun: after the head shot {other.Name} is {(dead ? "dead" : "ALIVE")}");
+            ok &= dead;
+        }
+        else { Debug.Log("[NetTest] gun: no other player to shoot"); ok = false; }
+        var rr = net.RoverPuppet.Root;
+        if (rr != null) yield return ShootAt(me, g, RoverSwap.Body(rr), "the rover");
+        yield return new WaitForSecondsRealtime(3f);          // the bodies fall
+        foreach (var p in net.Puppets.Values)
+        {
+            if (p.Go == null || !p.Dead) continue;
+            bool lying = Lying(p.Go, out float hh);
+            Debug.Log($"[NetTest] gun: {p.Name}'s body: hips {hh:0.00} m above the ground ({(lying ? "lying" : "NOT LYING")})");
+            ok &= lying;
+        }
+        result[0] = ok;
+    }
+
+    /// <summary>Stand 4 m from the target (on the far side from the rover), look at it, fire one barrel at it.</summary>
+    IEnumerator ShootAt(AstronautController me, ShotgunItem g, Transform target, string what)
+    {
+        if (target == null) { Debug.Log($"[NetTest] gun: {what}: no such bone"); yield break; }
+        var rr = NetSession.Instance.RoverPuppet.Root;
+        Vector3 away = rr != null && what != "the rover" ? target.position - RoverSwap.Body(rr).position : -target.forward;
+        away.y = 0; away = away.sqrMagnitude > 1e-4f ? away.normalized : Vector3.forward;
+        Vector3 at = target.position + away * 4f;
+        if (Physics.Raycast(at + Vector3.up * 20f, Vector3.down, out var hit, 60f, ~0, QueryTriggerInteraction.Ignore)) at.y = hit.point.y + 0.05f;
+        var cc = me.GetComponent<CharacterController>();
+        if (cc != null) cc.enabled = false;
+        me.transform.position = at;
+        if (cc != null) cc.enabled = true;
+        for (float t0 = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t0 < 0.5f;) { me.FaceTowards(target.position); yield return null; }
+        me.FaceTowards(target.position);
+        if (g.Loaded <= 0) { g.Reload(); yield return new WaitForSecondsRealtime(g.reloadTime + 0.3f); me.FaceTowards(target.position); }
+        g.FireAt(target.position);
+        Debug.Log($"[NetTest] gun: fired at {what} from {Vector3.Distance(at, target.position):0.0} m (here: {g.LastReport})");
+        yield return new WaitForSecondsRealtime(0.5f);
+    }
+
+    /// <summary>Phase 5, client: someone kills our astronaut. We must be told, lose it, not get another, and see our body.</summary>
+    IEnumerator DeathTest(NetSession net, bool[] result)
+    {
+        bool photographed = SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null;
+        for (float t0 = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t0 < 90f && !net.YouAreDead;)
+        {
+            // windowed: a picture of whoever carries the shotgun, as we see them
+            if (!photographed)
+                foreach (var p in net.Puppets.Values)
+                    if (p.Go != null && p.HeldItem is ShotgunItem)
+                    {
+                        photographed = true;
+                        if (Actor.Current != null) Actor.Current.Release();
+                        var cam = Camera.main;
+                        if (cam == null) break;
+                        foreach (var b in cam.GetComponents<MonoBehaviour>()) if (b is FreeFlyCamera || b is CameraOrbit || b is FollowCamera) b.enabled = false;
+                        var at = p.Go.transform;
+                        for (float t1 = Time.realtimeSinceStartup; Time.realtimeSinceStartup - t1 < 0.6f;)
+                        {
+                            cam.transform.position = at.position + at.forward * 2.2f + at.right * 0.8f + Vector3.up * 1.5f;
+                            cam.transform.LookAt(at.position + Vector3.up * 1.1f);
+                            yield return null;
+                        }
+                        Shot(cam, "net_gun_held");
+                        break;
+                    }
+            yield return null;
+        }
+        if (!net.YouAreDead) { Debug.Log("[NetTest] death: never died"); result[0] = false; yield break; }
+        Debug.Log("[NetTest] death: the host says we died");
+        yield return new WaitForSecondsRealtime(5f);
+        bool gone = net.OwnAstronaut == null && Actor.Current == null;
+        var body = PuppetNamed(net, NetSession.PlayerName);
+        bool lying = body != null && body.Dead && Lying(body.Go, out float hh);
+        Debug.Log($"[NetTest] death: own astronaut {(gone ? "gone" : "STILL HERE")}, body {(body == null ? "NOT SHOWN" : body.Dead ? "shown, dead" : "shown ALIVE")}" +
+                  (body != null ? $", {(lying ? "lying" : "NOT LYING")}" : "") + $"; still in the session: {NetSession.IsClient}");
+        result[0] = gone && lying && NetSession.IsClient && net.YouAreDead;
+    }
 
     /// <summary>Phase 3, client: press keys G and O on a keyboard through the host (the key must be seen moving here), borrow
     /// the hammer, carry it a few metres and put it down (the host's copy must end up there).</summary>

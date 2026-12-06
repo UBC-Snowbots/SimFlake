@@ -104,11 +104,29 @@ namespace SimFlake.EditorTools
                 options = development ? BuildOptions.Development : BuildOptions.None,
             };
             var before = EditorUserBuildSettings.activeBuildTarget;
-            Debug.Log($"[SimFlake] Building {target}: " + string.Join(", ", scenes) + " -> " + outPath);
+            // -simflake-version vX.Y.Z (not -version: the editor's own flag prints its version and quits): a release build. The
+            // version goes into the player as StreamingAssets/simflake-version.txt (Updater.Current; the in-game updater compares
+            // it with GitHub's latest release), written after the build: nothing in the project changes.
+            string version = Arg("-simflake-version");
+            Debug.Log($"[SimFlake] Building {target}{(string.IsNullOrEmpty(version) ? "" : " " + version)}: " + string.Join(", ", scenes) + " -> " + outPath);
             BuildReport report = BuildPipeline.BuildPlayer(opts);
+            if (report.summary.result == BuildResult.Succeeded && !string.IsNullOrEmpty(version)) WriteVersion(outPath, target, version);
             Debug.Log($"[SimFlake] Build {target} {report.summary.result}: {report.summary.totalSize / 1e6:F0} MB, {report.summary.totalErrors} errors");
             if (restoreTarget) RestoreTarget(before);
             return report.summary.result == BuildResult.Succeeded;
+        }
+
+        /// <summary>The release version into a built player: &lt;name&gt;_Data/StreamingAssets (Linux, Windows) or
+        /// &lt;name&gt;.app/Contents/Resources/Data/StreamingAssets (macOS), where Application.streamingAssetsPath points.</summary>
+        static void WriteVersion(string outPath, BuildTarget target, string version)
+        {
+            string full = Path.GetFullPath(outPath);
+            string dir = target == BuildTarget.StandaloneOSX
+                ? Path.Combine(full, "Contents", "Resources", "Data", "StreamingAssets")
+                : Path.Combine(Path.GetDirectoryName(full), Path.GetFileNameWithoutExtension(full) + "_Data", "StreamingAssets");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "simflake-version.txt"), version + "\n");
+            Debug.Log($"[SimFlake] version {version} -> {dir}");
         }
 
         /// <summary>

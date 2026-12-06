@@ -71,6 +71,7 @@ namespace SimFlake.Net
             bodiesHost.Clear(); stonesHost.Clear(); soilHost.Clear(); soundHost.Clear(); roverHost.ClearDebris();
             bodiesClient.Clear(); stonesClient.Clear(); soundClient.Clear(); rover.ClearDebris(); NetSoilClient.Reset();
             ProcSynth.RecordHits = false;
+            CombatReset();
             stoneField = null; remoteDriving = false; sentSettings = -1;
             foreach (var p in peers.Values) { p.Finger.Drop(); p.Holds = null; }
         }
@@ -134,6 +135,7 @@ namespace SimFlake.Net
             if (SettingsCode != sentSettings) { sentSettings = SettingsCode; WriteSettings(); SendToReady(NetDelivery.Reliable); }
             roverHost.RefreshDebris();
             SendDebrisChanges(-1);
+            HostItemsRefresh();
             if (Time.unscaledTime > nextBodyScan) { nextBodyScan = Time.unscaledTime + 2f; bodiesHost.Scan(RoverRoot); if (stoneField == null) stoneField = FindObjectOfType<StoneField>(); }
             if (Time.unscaledTime > nextSoundRefresh)
             {
@@ -185,6 +187,7 @@ namespace SimFlake.Net
                 stones = stoneList.Count;
             }
             foreach (var e in soundHost.Entries) { NetSoundHost.WriteSpawn(w, worldSeq, e, RoverRoot); Send(); }
+            SendItemsState(peer);
             Debug.Log($"[Net] world state to {(peers.TryGetValue(peer, out var p) ? p.Name : "?")}: {tiles} soil tiles, {bodyOut.Count} moved bodies, " +
                       $"{stones} moved stones, {roverHost.Debris.Count} debris, {soundHost.Entries.Count} sounds");
         }
@@ -206,6 +209,7 @@ namespace SimFlake.Net
                 NetStonesHost.Write(w, worldSeq, t, st, i, Mathf.Min(NetStonesHost.PerPacket, st.Count - i)); SendSnap();
             }
             for (int i = 0; i < roverHost.Debris.Count;) { i = roverHost.WriteDebrisSnap(w, worldSeq, t, i); SendSnap(); }
+            HostItemsCapture(t);
             if (now >= nextSoundSnap)
             {
                 nextSoundSnap = Mathf.Max(nextSoundSnap + 1f / NetSoundHost.Hz, now - 1f / NetSoundHost.Hz);
@@ -295,6 +299,7 @@ namespace SimFlake.Net
 
         bool HostWorldReceive(Peer p, byte id)
         {
+            if (HostCombatReceive(p, id)) return true;
             switch (id)
             {
                 case NetProtocol.OwnPrint:
@@ -380,6 +385,7 @@ namespace SimFlake.Net
             bodiesClient.Apply(rt);
             stonesClient.Apply(stoneField != null ? stoneField : (stoneField = FindObjectOfType<StoneField>()), rt);
             soundClient.Apply(rt);
+            itemsClient.Apply(rt);
         }
 
         bool ClientWorldReceive(byte id)
@@ -396,6 +402,7 @@ namespace SimFlake.Net
                 }
             }
             if (!clientReady) return false;
+            if (ClientCombatReceive(id)) return true;
             switch (id)
             {
                 case NetProtocol.SoilTile: if (r.U16() == clientSeq) NetSoilClient.Read(r); return true;
@@ -477,7 +484,7 @@ namespace SimFlake.Net
         public void Poke(IPressable p, bool pull)
         {
             string path = PathOf(p);
-            if (!IsClient || !clientReady || path == null) return;
+            if (!IsClient || !clientReady || path == null || YouAreDead) return;
             w.Reset(); w.U8(NetProtocol.Poke); w.U16(clientSeq); w.U8(0); w.Str(path); w.U8((byte)(pull ? 1 : 0));
             transport.Send(hostPeer, w.Data, w.Length, NetDelivery.Reliable);
         }
@@ -492,7 +499,7 @@ namespace SimFlake.Net
         public void PokeTurn(ITurnable t, float sign, float seconds)
         {
             string path = PathOf(t);
-            if (!IsClient || !clientReady || path == null) return;
+            if (!IsClient || !clientReady || path == null || YouAreDead) return;
             w.Reset(); w.U8(NetProtocol.Poke); w.U16(clientSeq); w.U8(2); w.Str(path); w.F32(sign); w.F32(seconds);
             transport.Send(hostPeer, w.Data, w.Length, NetDelivery.Reliable);
         }
@@ -502,6 +509,7 @@ namespace SimFlake.Net
         public void RequestPickup(ItemPickup k)
         {
             if (k == null || !clientReady) return;
+            if (RequestItem(k)) return;                         // a runtime item (the shotgun): by its id
             var h = k.GetComponent<RockPickHammer>();
             if (h == null) { SimMenu.Notify("ONLY THE HOST CAN PICK THAT UP"); return; }
             w.Reset(); w.U8(NetProtocol.PickupRequest); w.U16(clientSeq); w.Str(NetPaths.Of(h.transform));
@@ -540,7 +548,7 @@ namespace SimFlake.Net
         /// only if it lets players drive), then a few stops.</summary>
         public void ClientDrive(float fwd, float turn, bool fast)
         {
-            if (!clientReady || transport == null) return;
+            if (!clientReady || transport == null || YouAreDead) return;
             bool active = fwd != 0 || turn != 0;
             if (active && !HostLetsDrive)
             {
