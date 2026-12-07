@@ -45,6 +45,9 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   drawn fingers-down from the pouch, turned upright on the way, seated with the heel of the palm; press check = pinch under the
   dust cover; cock / decock / slide stop / magazine catch put a thumb tip on the part (`AstronautController.WristForThumbTip`).
   Hands turn smoothly between holds (no snapping). No separate thumb joint: the safety only leans the hand a third of the way.
+  **Hand size:** every body's hands are drawn at `AstronautController.HandScale` = 0.75 (the wrist bone scaled each LateUpdate,
+  fingers and skin follow; 2026-12-07): wrist to knuckles 0.114 m instead of the model's 0.152 m (a real hand ~0.10 m). Holds
+  measure the bones, so they follow; the pistol's grip points (`M1911Model.GripRight/GripLeft`) were retuned for it.
   Tests: `--shotgun-shots` (Konami code timing, menu, both guns; pictures `0a_item_menu`, `m1`..`m8`); `--gun-anim-shots <dir>`
   (frame sequences of fire, reload, pump and tube loading at 30 fps game time, third person from the side and first person, plus
   the sounds as WAVs; `tools/gun_anim_sheet.sh <dir>` makes contact sheets).

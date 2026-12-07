@@ -46,7 +46,7 @@ public static class M1911Model
     public static readonly Vector3 CatchPos = new Vector3(-0.0108f, 0.022f, 0.012f);
     public static readonly Vector3 BarrelPivot = new Vector3(0, Bore, 0.140f);
     /// <summary>Where the right hand's grip point goes (the middle of the stocks), and the support hand's.</summary>
-    public static readonly Vector3 GripRight = new Vector3(0.006f, -0.016f, -0.014f), GripLeft = new Vector3(-0.024f, -0.008f, 0.004f);
+    public static readonly Vector3 GripRight = new Vector3(0.006f, -0.004f, -0.03f), GripLeft = new Vector3(-0.024f, -0.002f, 0f);
 
     // ---- .45 ACP: case 22.8 mm, 12.0 mm; bullet 11.48 mm (.452") round nose, 32.4 mm overall
     public const float CaseLength = 0.0228f, CaseDia = 0.0120f, BulletDia = 0.01148f, CartridgeLength = 0.0324f;

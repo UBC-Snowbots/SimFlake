@@ -120,7 +120,13 @@ public partial class AstronautController : Actor
         public Transform[] thumbs;      // thumb segments 2..3
         public float weight;
         public ActorItem.HandTarget last;
+        public Vector3 wristScale;      // the wrist bone's own scale (before HandScale)
     }
+
+    /// <summary>The character models' hands are big for their arms (wrist to knuckles ~0.15 m, a real hand's ~0.10 m, with
+    /// arms of 0.42 m): every body's hands are drawn at this size (the wrist bone scaled, fingers and skin with it). Items
+    /// measure the hand's bones (WristForGrip, WristForThumbTip, HandFrame), so they fit whatever this is.</summary>
+    public static float HandScale = 0.75f;
 
     float savedNear; Transform cameraHome;
     RenderTexture pipRT;
@@ -201,7 +207,11 @@ public partial class AstronautController : Actor
             fingers = new[] { "Index", "Middle", "Ring", "Pinky" }.Select(f => new[] { B($"{f}2.{s}"), B($"{f}3.{s}"), B($"{f}4.{s}"), B($"{f}4.{s}_end") }).ToArray(),
             thumbs = new[] { B("Thumb2." + s), B("Thumb3." + s), B($"Thumb3.{s}_end") },
         };
+        var oldL = armL; var oldR = armR;
         armL = MakeArm("L"); armR = MakeArm("R");
+        // the same skeleton again (a new look on it): its wrists are scaled already, keep their own scale
+        foreach (var (arm, old) in new[] { (armL, oldL), (armR, oldR) })
+            if (arm.wrist != null) arm.wristScale = old != null && old.wrist == arm.wrist ? old.wristScale : arm.wrist.localScale;
         CollectBodyRenderers();
         if (bodyBone == null || legL.upper == null || legL.end == null) Debug.LogWarning($"[{name}] astronaut rig bones not found: IK off");
     }
@@ -500,6 +510,8 @@ public partial class AstronautController : Actor
     void LateUpdate()
     {
         if (Dead) return;
+        if (armL != null && armL.wrist != null) armL.wrist.localScale = armL.wristScale * HandScale;
+        if (armR != null && armR.wrist != null) armR.wrist.localScale = armR.wristScale * HandScale;
         if (bodyBone != null && legL.upper != null)
         {
             Vector3 up = transform.up;
