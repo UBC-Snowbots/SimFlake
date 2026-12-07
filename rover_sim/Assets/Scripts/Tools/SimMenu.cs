@@ -27,6 +27,8 @@ public partial class SimMenu : MonoBehaviour
     public KeyCode menuKey = KeyCode.Escape;
     public KeyCode followKey = KeyCode.V;
     public KeyCode nextRoverKey = KeyCode.T;
+    [Tooltip("Next camera feed (Shift: previous); after the last one, back to the game view.")]
+    public KeyCode feedKey = KeyCode.F6;
 
     [Header("Keyboard drive (quick tests without ROS)")]
     [Tooltip("Arrow keys drive the followed / selected rover. Shift = twice as fast.")]
@@ -74,6 +76,9 @@ public partial class SimMenu : MonoBehaviour
             for (int i = 0; i < 5; i++) yield return null;
             yield return Grab(dir, "menu_" + Tabs[t].ToLowerInvariant());
         }
+        SetOpen(false);
+        yield return FeedShots(dir);
+        SetOpen(true);
         advanced = true;
         for (int t = 0; t < AdvTabs.Length; t++)
         {
@@ -196,6 +201,7 @@ public partial class SimMenu : MonoBehaviour
     {
         if (Instance != null && Instance != this) { Destroy(gameObject); return; }
         Instance = this;
+        gameObject.AddComponent<CameraFeeds>();
         FixDownscaledFullscreen();
         SceneManager.sceneLoaded += OnSceneLoaded;
         RoverSwap.Snapshot();
@@ -446,7 +452,9 @@ public partial class SimMenu : MonoBehaviour
             // while an actor is controlled, V / T are its keys (first / third person)
             if (Actor.Current == null && !DeathView && Input.GetKeyDown(followKey) && !(Input.GetKeyDown(controlKey))) SetFollow(!following);
             if (Actor.Current == null && following && Input.GetKeyDown(nextRoverKey)) NextRover();
+            if (Input.GetKeyDown(feedKey) && !DeathView) StepFeed(Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) ? -1 : 1);
         }
+        if (DeathView && CameraFeeds.Shown != null) CameraFeeds.Instance.Show(null);   // the death view is a camera of its own
 
         // Follow target vanished (rover respawned/destroyed): fall back to free camera.
         if (following && (followCam == null || !followCam.TryGetComponent(out FollowCamera f) || f.target == null)) SetFollow(false);
@@ -478,6 +486,7 @@ public partial class SimMenu : MonoBehaviour
         orbit = FindObjectOfType<CameraOrbit>();
         rawCams = FindObjectsOfType<RGBCameraCapture>();
         jpegCams = FindObjectsOfType<CompressedCameraCapture>();
+        if (CameraFeeds.Instance != null) CameraFeeds.Instance.Refresh();
         FindRovers();
     }
 
@@ -772,15 +781,18 @@ public partial class SimMenu : MonoBehaviour
         bool shot = shotPath != null && Event.current.type == EventType.Repaint;
         if (shot) BeginShot();
         bool showToast = toast != null && Time.unscaledTime < toastUntil;
-        bool actorHud = !open && Actor.Current != null && !shotsHideHud;
+        var feed = CameraFeeds.Shown;
+        if (shot && feed != null) CameraFeeds.Instance.DrawImage();   // the picture's texture: the feed is drawn by its own OnGUI otherwise
+        bool feedCaption = feed != null && !open && !OnTitle && !shotsHideHud;
+        bool actorHud = !open && Actor.Current != null && !shotsHideHud && feed == null;   // HUD and name tags belong to the game view
         bool title = OnTitle;
-        bool tags = !open && NetTagsWanted;
+        bool tags = !open && NetTagsWanted && feed == null;
         bool chat = !open && !title && NetChatWanted;
         bool hurt = !title && HurtShowing;
         bool itemMenu = itemMenuOpen && !open && !title;
         if (!open && !title && SimFlake.Net.NetSession.CurrentRole != SimFlake.Net.NetSession.Role.Off) NetChatEvents();
         chat = !open && !title && NetChatWanted;
-        if (!open && !showToast && !actorHud && !title && !tags && !chat && !hurt && !itemMenu) { if (shot) EndShot(); return; }
+        if (!open && !showToast && !actorHud && !title && !tags && !chat && !hurt && !itemMenu && !feedCaption) { if (shot) EndShot(); return; }
         if (!themeReady) BuildTheme();
 
         GUI.depth = -100;
@@ -789,6 +801,7 @@ public partial class SimMenu : MonoBehaviour
         var oldMatrix = GUI.matrix;
         GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1));
 
+        if (feedCaption) DrawFeedCaption(feed);
         if (hurt) DrawHurt();
         if (title) { DrawTitle(); DrawCertifyTip(); }
         else if (open) DrawMenu();
@@ -862,7 +875,7 @@ public partial class SimMenu : MonoBehaviour
         switch (tab)
         {
             case 0: DrawControls(content.width - 20); break;
-            case 1: DrawCamera(); break;
+            case 1: DrawCamera(content.width - 20); break;
             case 2: if (!NetHostOnly()) DrawSoil(); break;
             case 3: if (!NetHostOnly()) DrawWorld(); break;
             case 4: if (!NetHostOnly()) DrawRos(); break;
@@ -901,6 +914,7 @@ public partial class SimMenu : MonoBehaviour
             {
                 new Hotkey { keys = Key(followKey), action = "Follow camera on / off (off = free camera)", available = rovers.Count > 0 },
                 new Hotkey { keys = "C", action = "Swap the rover's two cameras", available = swap },
+                new Hotkey { keys = Key(feedKey), action = "Look through the next camera feed (Shift: previous), then the game view again; or click one in CAMERA", available = rawCams.Length + jpegCams.Length > 0 },
                 new Hotkey { keys = "F8", action = "Drivetrain HUD (wheel torque, slip, sinkage)", available = hud != null },
                 new Hotkey { keys = "F7", action = "Performance HUD (frame time, CPU/GPU, physics steps, soil ms)", available = true },
                 new Hotkey { keys = soil != null ? Key(soil.cycleKey) : "F9", action = "Cycle soil quality (clears ruts)", available = soil != null },
@@ -1004,8 +1018,9 @@ public partial class SimMenu : MonoBehaviour
     static readonly int[] FpsValues = { 5, 10, 15, 30 };
     static readonly string[] FpsNames = { "5", "10", "15", "30" };
 
-    void DrawCamera()
+    void DrawCamera(float width)
     {
+        DrawFeedTiles(width);
         Section("VIEW MODE");
         Row("CAMERA");
         int mode = Seg(following ? 1 : 0, new[] { "FREE", "FOLLOW ROVER" });

@@ -40,6 +40,16 @@ AUDIO (`Tools/SimMenuAudio.cs`) has master volume, mute and a volume per part of
   For quick tests without ROS. `SimMenu.KeyboardDrive` calls `MotorController.CmdVelCallback` only while a key is held (+ one stop
   on release), so ROS `/cmd_vel` still works. It drives the followed / selected rover. `CameraOrbit` (SampleScene) ignores the arrows while it is on.
   `--sim-menu-shots` drives 3 s forward + 2 s left through the same path and logs the distance and turn.
+- **Camera feeds** (`Tools/CameraFeeds.cs`, menu part `Tools/SimMenuFeeds.cs`): look through any sensor camera (every camera with an
+  `RGBCameraCapture` / `CompressedCameraCapture`: rover camera, arm camera, each astronaut's suit camera). CAMERA tab, top: a live
+  thumbnail per feed (320 px wide, one camera re-rendered per frame, only while the tab is showing) plus GAME VIEW; a click closes the menu
+  and fills the screen with that feed. **F6** / Shift+F6 step through the feeds and the game view in play. What is shown is the topic's own
+  render (`SensorCamera.Render` at the stream's resolution, so it is shared with the publisher in the same frame), letterboxed, with a
+  caption bottom-left. A camera with raw + JPEG streams is one feed (raw unless only the JPEG stream is on). While a feed is up the game
+  view camera keeps running (Camera.main drives audio, soil and stone detail, the astronaut and free camera still move) but culls
+  nothing and clears to black, set in `Camera.onPreCull` and put back in `onPostRender` for each render, so no camera is left
+  changed. The feed is drawn at GUI.depth 100, under F7/F8 and the menu; actor HUD and name tags are hidden (they belong to the game
+  view). A feed is remembered by topic, so it survives a rover swap; the death view drops it. `--sim-menu-shots` saves `feed_<i>_<topic>.png`.
 - **V** toggles `FollowCamera` (third person, on the MainCamera: RMB orbit, scroll zoom, R behind the rover, T next rover).
   Off = `FreeFlyCamera`, which gets added if the scene had none. Camera scripts ignore input while `SimMenu.IsOpen`.
 - Look: original "field PDA" style, drawn with IMGUI. Textures are generated in code, so there are no image assets.

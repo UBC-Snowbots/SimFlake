@@ -126,7 +126,7 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
   The lander, a hammer and an AR post are also staged by the C2 in the URC site; `--servicing-photo` poses the rover, arm and astronaut for pictures.
 - **Title screen** (build index 0: pick world, rover, configuration, time of day): `claude/title-screen.md`.
 - **Esc menu, cameras, rover swap, ADVANCED tuning page, local saves**: `claude/sim-menu.md`. Arrow keys drive, V = follow camera,
-  Tab = astronaut, F7 perf HUD, F8 wheel HUD, F9 soil quality.
+  Tab = astronaut, F6 = look through a sensor camera (or click one in CAMERA), F7 perf HUD, F8 wheel HUD, F9 soil quality.
 - **Drive physics:** motors, gearheads and speed controllers from datasheets drive the wheels; tyre model against colliders by rays;
   dead motors; drive bench: `claude/drive-physics.md`.
 - **Soil:** deformable ground with Bekker/Janosi-Hanamoto terramechanics (ruts, sinkage, lug shear), rendered with tessellation:
