@@ -3,12 +3,12 @@
 Things the team wants next, with what is already there to build on. Pick one up and move it to its note in `claude/` (as how it
 works) once it is done. Smaller "not done" items live in the notes (actors.md, soil.md, arm.md, urc-site.md).
 
-## End effector vs. props (deep dive)
+## End effector vs. props (the rest)
 
-Flagged 2026-12-01: the arm can't pick up the rock pick hammer (fingers close to ~57 mm, the hammer is ≤ 34 mm thick). Look at the
-gripper's real closing range and finger geometry against every URC prop (hammer, key, knobs, valve lever, switches, keys), pad friction
-and contact margins on small parts, and how a held prop rides (dynamic grip vs. kinematic). Move ArmTestRunner's test area from
-(4000, 0, 4000) to near the origin first (float precision). Details: `claude/props.md` "Not done / next".
+The arm picks up the rock pick hammer by its shank (2026-12-06, `arm.md` "Picking up the rock pick hammer"; the fingers do close to
+0 mm, and the 57 mm note was a misreading). Still to do: the same grasp tests against the other URC props (key, knobs, valve lever,
+switches, keyboard keys); picking the hammer off the URC terrain / soil; whether rigid pads (line contacts, no rubber compliance)
+under-hold small parts; the gripper on the rover (`arm_test` hammer runs on a fixed base).
 
 ## Character creator (the rest)
 

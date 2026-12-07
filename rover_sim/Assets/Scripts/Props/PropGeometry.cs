@@ -30,13 +30,15 @@ public static class PropGeometry
     /// <summary>
     /// Closed mesh through <paramref name="sections"/> (<paramref name="segments"/> points round each), flat caps at both ends
     /// (separate vertices: a hard edge). Smooth normals along the sides. Triangles face outward whichever way the sections run.
+    /// <paramref name="phase"/> turns the points round each section by that many segments (0.5: flats instead of vertices on the
+    /// half-axes, see <see cref="FlatsOnAxes"/>).
     /// </summary>
-    public static Mesh Loft(IList<Section> sections, int segments, string name = "loft")
+    public static Mesh Loft(IList<Section> sections, int segments, string name = "loft", float phase = 0f)
     {
         var v = new List<Vector3>(); var t = new List<int>();
         int S = sections.Count;
         for (int i = 0; i < S; i++)
-            for (int k = 0; k < segments; k++) v.Add(sections[i].Point(2 * Mathf.PI * k / segments));
+            for (int k = 0; k < segments; k++) v.Add(sections[i].Point(2 * Mathf.PI * (k + phase) / segments));
         for (int i = 0; i < S - 1; i++)
             for (int k = 0; k < segments; k++)
             {
@@ -61,6 +63,24 @@ public static class PropGeometry
         m.SetVertices(v); m.SetTriangles(t, 0);
         m.RecalculateNormals(); m.RecalculateBounds();
         return m;
+    }
+
+    /// <summary>
+    /// Sections for a coarse collision hull (loft them with phase 0.5): a flat on each end of both half-axes, sitting on the true
+    /// half-width (a, b), instead of a vertex there. With a vertex on the axis a hull is a polygon squeezed on its corners: between
+    /// two flat pads it is unstable and rolls (its width only shrinks as it turns), while the real section (n > 2: locally flat
+    /// there) is stable. A hammer shank rolled out of the arm's gripper that way (2026-12-06). The corners bulge out by less than
+    /// (1/cos(pi/segments)^(2/n) - 1) of the half-axis (0.6 mm on the 17 mm shank at 8 segments).
+    /// </summary>
+    public static List<Section> FlatsOnAxes(IList<Section> sections, int segments)
+    {
+        var l = new List<Section>();
+        foreach (var q in sections)
+        {
+            float f = 1f / Mathf.Pow(Mathf.Cos(Mathf.PI / segments), 2f / q.n);
+            l.Add(new Section(q.centre, q.uDir, q.a * f, q.vDir, q.b * f, q.n));
+        }
+        return l;
     }
 
     static double SignedVolume(List<Vector3> v, List<int> t)

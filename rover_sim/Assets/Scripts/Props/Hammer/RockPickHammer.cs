@@ -343,15 +343,21 @@ public class RockPickHammer : MonoBehaviour
     /// with ComputePenetration; raycasts saw the full hull). Sections are picked so the hull stays within ~1 mm of the shape.
     /// The shank stops below the neck's flare (one hull over both made it ~6 mm fatter a side where a gripper holds it).
     /// </summary>
-    public static Mesh[] HullMeshes(int segments = 8) => new[]
+    public static Mesh[] HullMeshes(int segments = 8)
     {
-        Loft(HeadRings(-55f, -53.5f, 0f), segments, "hull head face"),
-        Loft(HeadRings(0f, 25f, 75f, 112f), segments, "hull head pick"),
-        Loft(Rings(ShankT, 135f, 200f, 235f), segments, "hull shank"),
-        Loft(Rings(ShankT, 235f, 255f, 266f, 272.5f), segments, "hull neck"),
-        Loft(Rings(GripT, 0f, 2.5f, 10f, 28f), segments, "hull grip butt"),
-        Loft(Rings(GripT, 28f, 70f, 108f, 135f), segments, "hull grip top"),
-    };
+        // flats (not vertices) on the half-axes, at the true half-widths: the gripper pinches a stable flat like the real section
+        // (PropGeometry.FlatsOnAxes), and the hammer lies on a flat, not a ridge
+        Mesh H(List<Section> s, string name) => Loft(PropGeometry.FlatsOnAxes(s, segments), segments, name, 0.5f);
+        return new[]
+        {
+            H(HeadRings(-55f, -53.5f, 0f), "hull head face"),
+            H(HeadRings(0f, 25f, 75f, 112f), "hull head pick"),
+            H(Rings(ShankT, 135f, 200f, 235f), "hull shank"),
+            H(Rings(ShankT, 235f, 255f, 266f, 272.5f), "hull neck"),
+            H(Rings(GripT, 0f, 2.5f, 10f, 28f), "hull grip butt"),
+            H(Rings(GripT, 28f, 70f, 108f, 135f), "hull grip top"),
+        };
+    }
     static readonly Part[] HullParts = { Part.Head, Part.Head, Part.Shank, Part.Shank, Part.Grip, Part.Grip };
 
     static List<Section> HeadRings(params float[] xs) { var l = new List<Section>(); foreach (var x in xs) l.Add(HeadAt(x)); return l; }
@@ -479,8 +485,16 @@ public class RockPickHammer : MonoBehaviour
         else { steelP += 0.5f * (steelDynamicFriction + muOther) * N * vt; steelV = Mathf.Max(steelV, vt); }
     }
 
+    /// <summary>Contact within this of touching counts as touching (resting and pinching contacts sit at -0.1..+0.6 mm).</summary>
+    public const float TouchSeparation = 0.001f;
+
     void Touch(Collision c)
     {
+        // PhysX also reports speculative contacts, up to the contact offset + CCD margin away (~20 mm): a hammer hanging in
+        // the gripper 2 cm over the table read OnGround (not Lifted). A real touch carries an impulse or is within 1 mm.
+        bool touching = c.impulse.sqrMagnitude > 0f;
+        for (int i = 0; i < c.contactCount && !touching; i++) touching = c.GetContact(i).separation <= TouchSeparation;
+        if (!touching) return;
         if (IsRover(c.collider)) roverContact = true; else worldContact = true;
     }
 

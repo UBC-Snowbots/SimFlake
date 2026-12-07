@@ -22,7 +22,7 @@ public class ArmTestRunner : MonoBehaviour
 
     static string Arg(string n) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
 
-    static readonly Vector3 Origin = new Vector3(4000, 0, 4000);
+    static readonly Vector3 Origin = new Vector3(100, 0, 100);   // near the scene origin (floats resolve ~8 µm here; at 4000 m it was ~0.5 mm)
     HashSet<string> only;
     GameObject armPrefab, roverPrefab;
     readonly List<string> summary = new List<string>();
@@ -66,6 +66,8 @@ public class ArmTestRunner : MonoBehaviour
         if (Run("limit")) yield return Limit();
         if (Run("geom")) yield return Geometry();
         if (Run("grip")) yield return Grip();
+        if (only != null && only.Contains("gprobe")) yield return GripperProbe();
+        if (Run("hammer")) yield return HammerGrasps();
         if (Run("drop")) yield return Drop();
         if (Run("push")) yield return Push();
         if (Run("rover")) yield return Rover();
@@ -161,10 +163,16 @@ public class ArmTestRunner : MonoBehaviour
 
     ArmController StandaloneArm(Vector3 at)
     {
-        var arm = Instantiate(armPrefab);
+        // Placed while inactive: an articulation is created where it is on enable, and moving its transform afterwards
+        // doesn't move the bodies (until 2026-12-06 every test arm stayed at the scene origin, in ArmScene's own arm).
+        var staging = new GameObject("staging"); staging.SetActive(false);
+        var arm = Instantiate(armPrefab, staging.transform);
         Configure(arm.GetComponent<ArmBreakage>());
         arm.name = "test arm";
         arm.transform.SetPositionAndRotation(at, Quaternion.identity);
+        arm.transform.SetParent(null, true);
+        arm.SetActive(true);
+        Destroy(staging);
         return arm.GetComponent<ArmController>();
     }
 
@@ -307,6 +315,265 @@ public class ArmTestRunner : MonoBehaviour
         }
         Kill(a);
     }
+
+    // Pad zone: the closing axis u (left -> right closest points), the approach (wrist -> pads, across u) and the width axis.
+    static void GripFrame(ArmController a, out Vector3 mid, out Vector3 u, out Vector3 approach, out Vector3 width, out float gap)
+    {
+        var fl = a.Fingers[0]; var fr = a.Fingers[1];
+        gap = FingerDistance(fl, fr, out var pl, out var pr);
+        mid = (pl + pr) / 2; u = (pr - pl).normalized;
+        approach = mid - a.Joint(5).transform.position; approach -= Vector3.Dot(approach, u) * u; approach.Normalize();
+        width = Vector3.Cross(u, approach).normalized;
+    }
+
+    static Vector3 GripMid(ArmController a) { FingerDistance(a.Fingers[0], a.Fingers[1], out var pl, out var pr); return (pl + pr) / 2; }
+
+    // One finger's inner face as a depth map: rays from the plane through `mid` (normal u) toward the finger.
+    static string FaceMap(ArticulationBody f, Vector3 mid, Vector3 dir, Vector3 approach, Vector3 width)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append("      w\\a(mm)");
+        for (int ia = -40; ia <= 40; ia += 5) sb.Append($"{ia,6}");
+        sb.Append('\n');
+        for (int iw = -30; iw <= 30; iw += 5)
+        {
+            sb.Append($"      {iw,6}  ");
+            for (int ia = -40; ia <= 40; ia += 5)
+            {
+                Vector3 p = mid + approach * ia * 0.001f + width * iw * 0.001f;
+                float best = float.PositiveInfinity;
+                foreach (var h in Physics.RaycastAll(p, dir, 0.3f, ~0, QueryTriggerInteraction.Ignore))
+                    if (h.collider.attachedArticulationBody == f) best = Mathf.Min(best, h.distance);
+                sb.Append(float.IsInfinity(best) ? "     ." : $"{best * 1000,6:0}");
+            }
+            sb.Append('\n');
+        }
+        return sb.ToString();
+    }
+
+    IEnumerator GripperProbe()
+    {
+        Log("== gprobe: finger closing range, inner faces, gripper-down pose");
+        var a = StandaloneArm(Origin + new Vector3(21, 0.6f, 0));
+        yield return Steps(1f);
+        var fl = a.Fingers[0]; var fr = a.Fingers[1];
+        var rootB = a.GetComponentsInChildren<ArticulationBody>().First(b => b.isRoot);
+        Log($"where: arm transform {a.transform.position.ToString("F3")}, root body {rootB.name} {rootB.transform.position.ToString("F3")}, base joint {a.Joint(0).transform.position.ToString("F3")}, wrist {a.Joint(5).transform.position.ToString("F3")}, finger {fl.transform.position.ToString("F3")} / closest-point mid {(GripMid(a)).ToString("F3")}");
+        foreach (var f in a.Fingers)
+        {
+            var cs = f.GetComponentsInChildren<Collider>().Where(c => c.attachedArticulationBody == f).ToArray();
+            Log($"{f.name}: {cs.Length} colliders ({string.Join(", ", cs.Select(c => c.GetType().Name + (c is MeshCollider m && m.sharedMesh != null ? $" {m.sharedMesh.vertexCount}v" : "") + (c.sharedMaterial != null ? " " + c.sharedMaterial.name : "")).Distinct())}), limits {f.xDrive.lowerLimit * 1000:0.0}..{f.xDrive.upperLimit * 1000:0.0} mm, mass {f.mass * 1000:0} g");
+        }
+        foreach (double t in new[] { -65.0, -30, 0, 30, 60, 90, 110, 122, 140 })
+        {
+            P(a, ArmController.EE, t);
+            yield return Steps(2f);
+            GripFrame(a, out var mid, out var u, out var ap, out var w, out float gap);
+            var d = a.Drive(6);
+            Log($"EE cmd {t:0}° read {a.Reading(6):0.0}° q {fl.jointPosition[0] * 1000:0.0} / {fr.jointPosition[0] * 1000:0.0} mm: closest {gap * 1000:0.0} mm, " +
+                $"ray gap at mid {Gap(fl, fr, mid, u) * 1000:0.0} mm, forces {d.outputs[0].force:0.0}/{d.outputs[1].force:0.0} N, lost {d.lostSteps}");
+            if (t == -65 || t == 60 || t == 122)
+            {
+                Log($"  right finger face (mm from the mid plane along u), approach -> columns, width -> rows:\n" + FaceMap(fr, mid, u, ap, w));
+                Log($"  left finger face:\n" + FaceMap(fl, mid, -u, ap, w));
+            }
+        }
+        P(a, ArmController.EE, -65);
+        yield return Steps(2f);
+        // which way the gripper points for wrist pitch / elbow
+        foreach (double e in new[] { 0.0, 45, 90 })
+            foreach (double wp in new[] { -120.0, -90, -60, -30, 0, 30, 60, 90, 120 })
+            {
+                P(a, 2, e); P(a, 4, wp);
+                yield return Steps(4f);
+                GripFrame(a, out var mid, out var u, out var ap, out var w, out float gap);
+                Log($"elbow {a.Reading(2):0} wrist {a.Reading(4):0}: approach {ap.ToString("F2")} u {u.ToString("F2")} mid {(mid - a.transform.position).ToString("F3")} (base-relative) lost {a.Drive(4).lostSteps}");
+            }
+        Kill(a);
+    }
+
+    // ---------------------------------------------------------------- the real rock pick hammer
+
+    // A grasp on the hammer lying on its side: the point between the pads in hammer-local mm (y = up the handle from the butt,
+    // x = toward the pick), closing across local x.
+    struct HammerGrasp
+    {
+        public string name; public Vector2 at; public bool hold, swings, info;
+        public HammerGrasp(string n, float x, float y, bool hold = false, bool swings = false, bool info = false)
+        { name = n + (hold ? ", close held" : ""); at = new Vector2(x, y); this.hold = hold; this.swings = swings; this.info = info; }
+    }
+
+    // hold = the operator keeps the close button down the whole time (the stepper stays stalled, buzzing, at full squeeze).
+    // swings = the centre of mass is so far from the pinch that its weight twists harder than the pads' torsional friction
+    // (~mu N L / 4 a pad for a 50 mm line contact: ~0.9 N·m for two pads at 37 N, mu 1): the hammer swings round the pinch until
+    // it hangs, as it would from a real gripper. Then it only has to stay held; the others must not move in the grip.
+    static readonly HammerGrasp[] HammerGraspList =
+    {
+        new HammerGrasp("shank 180 mm (50 mm below the centre of mass)", 0, 180),
+        new HammerGrasp("shank 215 mm (just below the centre of mass)", 0, 215),
+        // Info only (2026-12-06): the rubber grip, 160 mm from the centre of mass, is a marginal grasp. Lifted, the hammer swings
+        // round the pinch at once (1.4 N·m against ~0.9), and while the pads slip round they hardly resist sliding (a spinning
+        // contact slides easily), so it slides 50-80 mm up the tapering grip (32 -> 21 mm). Released, that is more than the
+        // ~2.5 mm a side of finger flex still squeezing: it drops. Held, the motor follows; it stayed in one run and slid off in
+        // the next. Grasp the shank near the centre of mass.
+        new HammerGrasp("rubber grip 70 mm (160 mm from the centre of mass)", 0, 70, swings: true, info: true),
+        new HammerGrasp("head across its 170 mm length", 30, 286, swings: true),
+        new HammerGrasp("shank 180 mm", 0, 180, true),
+        new HammerGrasp("shank 215 mm", 0, 215, true),
+        new HammerGrasp("rubber grip 70 mm", 0, 70, true, true, true),
+    };
+
+    IEnumerator HammerGrasps()
+    {
+        Log("== hammer: the arm picks up the rock pick hammer (RockPickHammer) from a table, pads pointing down");
+        int k = 0;
+        var pick = Arg("--arm-hammer-case");
+        foreach (var g in HammerGraspList)
+        {
+            int i = k++;
+            if (pick != null && !pick.Split(',').Contains(i.ToString())) continue;
+            yield return HammerGraspTest(g, Origin + new Vector3(24 + 3 * i, 0.6f, 0));
+        }
+    }
+
+    IEnumerator HammerGraspTest(HammerGrasp g, Vector3 at)
+    {
+        var a = StandaloneArm(at);
+        var wrist = a.Joint(5).transform;
+        P(a, 2, 0); P(a, 4, -30); P(a, ArmController.EE, -65);
+        yield return Steps(4f);
+        // which shoulder direction lifts the pads
+        GripFrame(a, out var mid0, out _, out _, out _, out _);
+        P(a, 1, 8);
+        yield return Steps(1.5f);
+        GripFrame(a, out var mid1, out _, out _, out _, out _);
+        float liftSign = mid1.y > mid0.y ? 1 : -1;
+        P(a, 1, 0);
+        yield return Steps(1.5f);
+        GripFrame(a, out var mid, out var u, out var ap, out var w, out float open);
+
+        // fingertips: the lowest point of the finger hulls along the approach
+        float tip = float.PositiveInfinity;
+        foreach (var f in a.Fingers)
+            foreach (var c in f.GetComponentsInChildren<Collider>().Where(c => c.attachedArticulationBody == f))
+                tip = Mathf.Min(tip, Physics.ClosestPoint(mid + ap * 1f, c, c.transform.position, c.transform.rotation).y);
+        float tableTop = tip - 0.004f;
+        var table = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        table.name = "hammer table";
+        table.transform.localScale = new Vector3(0.6f, 0.05f, 0.6f);
+        table.transform.position = new Vector3(mid.x, tableTop - 0.025f, mid.z);
+
+        // the hammer on its side (+z down), handle across the closing axis, the grasp point between the pads
+        Vector3 handle = Vector3.ProjectOnPlane(w, Vector3.up).normalized;
+        Quaternion rot = Quaternion.LookRotation(Vector3.down, handle);
+        if (Vector3.Dot(rot * Vector3.right, u) < 0) { handle = -handle; rot = Quaternion.LookRotation(Vector3.down, handle); }
+        Vector3 local = new Vector3(g.at.x, g.at.y, 0) * 0.001f;
+        Vector3 grasp = new Vector3(mid.x, tableTop + RockPickHammer.LyingHeight + 0.002f, mid.z);
+        var go = new GameObject("test hammer");
+        go.transform.SetPositionAndRotation(grasp - rot * local, rot);
+        var h = go.AddComponent<RockPickHammer>();
+        var rec = go.AddComponent<ContactRecorder>();
+        bool trace = Environment.GetCommandLineArgs().Contains("--arm-hammer-trace");
+        yield return Steps(1.5f);
+        var body = h.Body;
+        var fl0 = a.Fingers[0].transform.position; var fr0 = a.Fingers[1].transform.position;
+        Vector3 GraspWorld() => body.position + body.rotation * local;
+        float aboveTable = GraspWorld().y - tableTop;
+        float graspUp = Vector3.Dot(GraspWorld() - tip * Vector3.up - new Vector3(mid.x, 0, mid.z), Vector3.up);
+        Log($"[{g.name}] pads open {open * 1000:0} mm, tips {(tip - at.y) * 1000:0} mm below the base, grasp section centre {graspUp * 1000:0.0} mm above the fingertips; " +
+            $"hammer {body.mass:0.000} kg settled {(OnlyTouches(h, table) ? "on the table" : "TOUCHING SOMETHING ELSE")}");
+
+        // close like an operator holding the button: 90 deg/s at the EE motor until it stalls, then let go of the button
+        var d = a.Drive(6);
+        long lost0 = d.lostSteps;
+        V(a, ArmController.EE, 90);
+        float tContact = -1;
+        for (int i = 0; i < 40; i++)
+        {
+            yield return Steps(0.1f);
+            if (tContact < 0 && h.TouchingRover) tContact = i * 0.1f;
+        }
+        if (!g.hold) V(a, ArmController.EE, 0);
+        yield return Steps(0.5f);
+        {
+            Vector3 ml = a.Fingers[0].transform.position - fl0, mr = a.Fingers[1].transform.position - fr0;
+            Log($"  finger travel while closing (u / approach / width, mm): left {Vector3.Dot(ml, u) * 1000:0.0} / {Vector3.Dot(ml, ap) * 1000:0.0} / {Vector3.Dot(ml, w) * 1000:0.0}, right {Vector3.Dot(mr, u) * 1000:0.0} / {Vector3.Dot(mr, ap) * 1000:0.0} / {Vector3.Dot(mr, w) * 1000:0.0}");
+            Log("  contacts after closing: " + rec.Describe(wrist));
+        }
+        float gap = FingerDistance(a.Fingers[0], a.Fingers[1], out _, out _);
+        float squeeze = Mathf.Min(Mathf.Abs(d.outputs[0].force), Mathf.Abs(d.outputs[1].force));
+        Log($"  closed: contact after {tContact:0.0} s, EE {a.Reading(6):0.0}°, closest finger hulls {gap * 1000:0.0} mm, squeeze {d.outputs[0].force:0.0} / {d.outputs[1].force:0.0} N (max {a.MaxGripForce:0}), lost {d.lostSteps - lost0} steps, hammer moved {(GraspWorld() - grasp).magnitude * 1000:0.0} mm");
+
+        // lift: shoulder 30 deg (~35 cm: a hammer hanging from its head clears the table)
+        Vector3 relG = wrist.InverseTransformPoint(GraspWorld());
+        Quaternion relR = Quaternion.Inverse(wrist.rotation) * body.rotation;
+        Vector3 uW = wrist.InverseTransformDirection(u), handleW = wrist.InverseTransformDirection(body.rotation * Vector3.up);
+        // roll = about the handle (the section turning between the pads); pivot = the handle swinging about the pinch line (u)
+        float Roll() { Vector3 x = wrist.InverseTransformDirection(body.rotation * Vector3.right), hy = wrist.InverseTransformDirection(body.rotation * Vector3.up);
+                       return Vector3.Angle(Vector3.ProjectOnPlane(x, hy), Vector3.ProjectOnPlane(uW, hy)); }
+        float Pivot() { Vector3 hy = wrist.InverseTransformDirection(body.rotation * Vector3.up); return Vector3.SignedAngle(Vector3.ProjectOnPlane(handleW, uW), Vector3.ProjectOnPlane(hy, uW), uW); }
+        Log($"  before lifting: roll {Roll():0.0}°, pivot {Pivot():0.0}°");
+        float com0 = body.worldCenterOfMass.y;
+        P(a, 1, 30 * liftSign);
+        for (int i = 0; i < 60; i++)
+        {
+            yield return Steps(0.05f);
+            if (trace && (i < 30 || i % 5 == 0))
+                Log($"    t {i * 0.05f:0.00} shoulder {a.Reading(1):0.0}° squeeze {d.outputs[0].force:0.0}/{d.outputs[1].force:0.0} q {a.Fingers[0].jointPosition[0] * 1000:0.0}/{a.Fingers[1].jointPosition[0] * 1000:0.0} grasp in wrist {((wrist.InverseTransformPoint(GraspWorld()) - relG) * 1000).ToString("F1")} roll {Roll():0.0}° pivot {Pivot():0.0}° | " + rec.Describe(wrist));
+        }
+        float slip = (wrist.InverseTransformPoint(GraspWorld()) - relG).magnitude;
+        float pivot = Quaternion.Angle(relR, Quaternion.Inverse(wrist.rotation) * body.rotation);
+        float rise = body.worldCenterOfMass.y - com0;
+        bool lifted = h.Lifted;
+        Log($"  lifted: centre of mass up {rise * 1000:0} mm, Lifted={lifted}, grasp point slipped {slip * 1000:0.0} mm, turned {pivot:0.0}° in the gripper (roll {Roll():0.0}°, pivot {Pivot():0.0}°), squeeze {d.outputs[0].force:0.0} / {d.outputs[1].force:0.0} N, lost {d.lostSteps - lost0}");
+        void HCheck(bool ok, string what) { if (g.info) Log((ok ? "INFO (would pass) " : "INFO (would fail) ") + what); else Check(ok, what); }
+        HCheck(lifted && rise > 0.1f, $"hammer [{g.name}]: picked up off the table (Lifted, centre of mass up {rise * 1000:0} mm)");
+        if (!g.swings) HCheck(slip < 0.01f, $"hammer [{g.name}]: stays put in the grip after lifting (grasp point slipped {slip * 1000:0.0} mm, pivot {pivot:0.0}°)");
+
+        // carry: roll the forearm 60 deg, yaw the base 30 deg, hold 2 s
+        P(a, 3, 60); P(a, 0, 30);
+        yield return Steps(2.5f);
+        yield return Steps(2f);
+        float slip2 = (wrist.InverseTransformPoint(GraspWorld()) - relG).magnitude;
+        float pivot2 = Quaternion.Angle(relR, Quaternion.Inverse(wrist.rotation) * body.rotation);
+        Log($"  carried (forearm roll 60°, base 30°, 2 s): slipped {slip2 * 1000:0.0} mm, turned {pivot2:0.0}° (roll {Roll():0.0}°, pivot {Pivot():0.0}°), Lifted={h.Lifted}, squeeze {d.outputs[0].force:0.0} / {d.outputs[1].force:0.0} N");
+        if (g.swings) HCheck(h.Lifted, $"hammer [{g.name}]: still held after carrying (swung {pivot2:0}° round the pinch, slid {slip2 * 1000:0} mm)");
+        else HCheck(h.Lifted && slip2 < 0.02f, $"hammer [{g.name}]: carried without moving in the grip (slipped {slip2 * 1000:0.0} mm, turned {pivot2:0.0}°)");
+
+        // give: open
+        V(a, ArmController.EE, -150);
+        yield return Steps(1.5f);
+        HCheck(!h.TouchingRover, $"hammer [{g.name}]: opening lets go");
+        Destroy(go); Destroy(table);
+        Kill(a);
+        yield return Steps(0.2f);
+    }
+
+    /// <summary>The hammer's contacts in the last physics step (OnCollisionStay).</summary>
+    class ContactRecorder : MonoBehaviour
+    {
+        readonly List<(Collider c, Vector3 p, Vector3 n, float sep, Vector3 j)> now = new List<(Collider, Vector3, Vector3, float, Vector3)>();
+        readonly List<ContactPoint> buf = new List<ContactPoint>();
+        void FixedUpdate() => now.Clear();   // runs before the step; the collision callbacks after it
+        void OnCollisionStay(Collision c) => Add(c);
+        void OnCollisionEnter(Collision c) => Add(c);
+        void Add(Collision c)
+        {
+            c.GetContacts(buf);
+            Vector3 j = c.impulse;
+            foreach (var p in buf) now.Add((p.otherCollider, p.point, p.normal, p.separation, j));
+        }
+        public string Describe(Transform frameT)
+        {
+            var groups = now.GroupBy(x => x.c != null && x.c.attachedArticulationBody != null ? x.c.attachedArticulationBody.name : x.c != null ? x.c.name : "?");
+            return string.Join("; ", groups.Select(gr => $"{gr.Key} x{gr.Count()}: " + string.Join(" ", gr.Take(6).Select(x =>
+                $"p{(frameT.InverseTransformPoint(x.p) * 1000).ToString("F0")} n{frameT.InverseTransformDirection(x.n).ToString("F2")} s{x.sep * 1000:0.0}")) +
+                $" J {frameT.InverseTransformDirection(gr.First().j / Time.fixedDeltaTime).ToString("F1")}N"));
+        }
+    }
+
+    // The hammer touches nothing but the table (a sleeping body keeps its last contacts; good enough here).
+    static bool OnlyTouches(RockPickHammer h, GameObject table) => h.OnGround && !h.TouchingRover;
 
     IEnumerator Grip()
     {

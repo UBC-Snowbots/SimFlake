@@ -201,6 +201,11 @@ client borrows the hammer with E (the host hands it over if it is free). Props m
 **Physics:**
 - **Colliders:** six convex hulls (head face, head pick, shank, neck, grip butt, grip top), steel 0.5 / 0.4 friction and 0.2 bounce,
   grip 0.9 / 0.8 and 0.3 (handbook ranges, estimates). `ContinuousDynamic`, max angular velocity 100 rad/s (project default 7).
+- **Hulls have flats, not vertices, on the half-axes** (2026-12-06, `PropGeometry.FlatsOnAxes` + `Loft(..., phase 0.5)`): each flat sits
+  on the true half-width, the corners bulge out by ≤ 0.6 mm. **Why:** with a vertex there, the shank's hull was an octagon with a ridge
+  along each narrow side. The arm's flat pads pinched the ridge, and a polygon squeezed on its corners is unstable: it rolled 26-180°
+  about the handle and fell out, even at full squeeze. The real section (superellipse, n > 2) is locally flat there and stable. It also
+  lay on a ridge (2° tilt; now 0.4°).
 - **Hulls are kept to ≤ 32 vertices** (8 points round a section, ≤ 4 sections each). **Why:** PhysX finds a bigger hull's support point
   by hill climbing, which stalls on near-coplanar points. With 12 x 8 points the contacts met the head up to 12 mm short of its end
   and the grip's butt sank 6.2 mm into the floor (ComputePenetration and ClosestPoint agreed; raycasts saw the full hull, so it
@@ -213,7 +218,9 @@ client borrows the hammer with E (the host hands it over if it is free). Props m
   - Clamped to the kinetic energy it had: landing on the head while the grip already pivots on the ground, the free-body m_eff is too small.
 - **Scraping:** sliding contacts give friction power μ N v (μ averaged like PhysX).
 - **Lifted** (Fetch's criterion): touching only rover / arm parts (any ArticulationBody) for 0.25 s. `OnGround`, `TouchingRover` too.
-  A sleeping body reports no contacts, so it keeps the last ones.
+  A sleeping body reports no contacts, so it keeps the last ones. Only real touches count: an impulse, or a contact point within 1 mm
+  (`TouchSeparation`). PhysX also reports speculative contacts ~2 cm away; before 2026-12-06 a hammer hanging 2 cm over the table read
+  OnGround, not Lifted.
 - **Built under one child** (`Generated (RockPickHammer)`), so `Instantiate` of a built hammer rebuilds instead of doubling.
 
 **Sound** (`HammerSound`, part PROPS):
@@ -254,8 +261,10 @@ on terrain it tests 2 m east of the site's hammer. Add `-nographics` to skip the
 - **Results 2026-11-30, PASS in both worlds:**
   - Warehouse: rests 2° from flat; drops ≤ 0.7 mm deep; μ 0.64 break-away / 0.58 sliding; pinch slip 1.8 mm, pivot 3.5°.
   - URC site: ≤ 1.3 mm into the terrain; μ 0.63 / 0.52 on CustomDirt; pinch slip 0.06 mm.
+- **Results 2026-12-06** (flat-sided hulls, real-touch rule), Warehouse, PASS: rests 0.36° from flat, sinks 0 mm; drops ≤ 0.05 mm deep;
+  μ 0.66 / 0.59; pinch slip 0.46 mm, pivot 0°. URC site, PASS: ≤ 1.24 mm into the terrain, pinch slip 0.01 mm.
 - **Grasp finding:** pads over the neck's flare (just above the centre of mass) wedge on it and the hammer pivots ~30° about the pinch.
-  On the straight shank below the centre of mass it holds level.
+  On the straight shank below the centre of mass it holds level. With the real arm: `arm.md` "Picking up the rock pick hammer".
 
 ## The tubular locks and key (rule 1.d.ii)
 
@@ -391,12 +400,12 @@ Positions are the constants at the top.
 ## Not done / next
 
 - **Hammer:**
-  - **The arm can't pick it up** (the user found it "very hard", 2026-12-01). `arm.md` measured the fingers closing to ~57 mm (EE at
-    +122°); the hammer is 34 mm at its thickest (grip flare), the shank 17 mm, the head 23-26 mm, so nothing on it can be pinched.
-    The only grasp that fits is across the head's 170 mm length (the fingers open to ~183 mm). The URDF's finger joints have 93.5 mm
-    of travel each: check how far they really close. **Wanted: a deep dive into end effector / prop contact physics** (finger geometry
-    and closing range vs. the URC props, pad friction, contact margins on small parts, kinematic vs. dynamic holds). Note the arm
-    tests run at (4000, 0, 4000), where floats resolve ~0.5 mm: move them near the origin first. Photos clamp it (`--servicing-photo`).
+  - **The arm picks it up** by the shank (2026-12-06, `tools/arm_test.sh -- --arm-test-only hammer`, details in `arm.md`). The old
+    "fingers only close to ~57 mm" was wrong (they close to 0). It failed because of two bugs: knife-edge hulls (fixed: flats) and
+    `Lifted` counting speculative contacts (fixed). The rubber grip, 160 mm from the centre of mass, is still a marginal grasp. Not
+    tested yet: the other URC props (key, knobs, valve lever, switches); picking it off terrain or soil; rubber pad compliance (the
+    pads are rigid, PhysX gives line / point contacts, so torsional friction depends on where the contact points land).
+    Photos clamp it (`--servicing-photo`).
   - The astronaut can pick it up with E (`Actors/HammerItem.cs`; what it does and its test, `--hammer-item-shots`, are in the code).
   - The URC site hammer only sits on PhysX terrain: it doesn't sink into the soil model or leave a print.
   - The sound is uncalibrated (see above).
