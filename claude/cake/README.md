@@ -8,6 +8,7 @@ someone who is just looking around.
 |---|---|
 | this README | the shotgun: how you get it, robot damage (moved here from CLAUDE.md) |
 | [shotgun.md](shotgun.md) | 2026-11-28: R reload, iron sights, the shard-model fix, spread, no auto-reload; the keyboard bug (keep it); 2026-12-06: animations (the double breaks open on a hinge, shells by hand, tube loading, recoil, first-person view dip) and reload sounds |
+| [pistol.md](pistol.md) | 2026-12-06: the M1911A1 in the item menu, Receiver-style: every part on its own key, slide physics, brass and magazines in the world, recoil and sway springs, press check, sounds, `--pistol-shots` |
 | [parkour.md](parkour.md) | astronaut parkour mode: secret gesture, sprint, mantle, `--parkour-shots` |
 | [truck.md](truck.md) | truck certification on the title screen (hitch accessory, jiggle physics) |
 

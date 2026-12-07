@@ -4,7 +4,7 @@ using UnityEngine;
 
 /// <summary>
 /// The item menu: the Konami code (↑ ↑ ↓ ↓ ← → ← → B A) with the command device in hand opens a window of things to carry
-/// (the double-barrel, the Mossberg 500, a rock pick hammer). A click or its number key puts one in the hand; Esc closes.
+/// (the double-barrel, the Mossberg 500, the M1911A1, a rock pick hammer). A click or its number key puts one in the hand; Esc closes.
 /// Guns are made right here (a network client too: the host learns from its hotbar like any pickup); a hammer is a world object
 /// (<see cref="HammerItem.GiveNew"/>: the multiplayer host makes it and everyone gets a copy).
 /// While it is open the astronaut's keys and mouse look are off (it counts as <see cref="IsOpen"/>), the cursor is free.
@@ -22,6 +22,7 @@ public partial class SimMenu
     {
         new MenuEntry { label = ShotgunItem.Label, blurb = "Sawn-off double-barrel 12 gauge. 2 shells; R breaks it open and reloads.", give = a => GiveGun(a, ShotgunItem.Label) },
         new MenuEntry { label = ShotgunItem.PumpLabel, blurb = "Pump-action 12 gauge, 18.5\" barrel: 5 in the tube + 1. LMB fires, LMB again pumps, R loads shells one at a time.", give = a => GiveGun(a, ShotgunItem.PumpLabel) },
+        new MenuEntry { label = PistolItem.Label, blurb = "Colt .45, 7 + 1, cocked and locked. Nothing is automatic: [R] slide (hold)  [Q] mag out  [Z] mag in  [F] slide stop  [G] safety  [H] hammer  [I] press check.", give = a => GiveGun(a, PistolItem.Label) },
         new MenuEntry { label = HammerItem.Label, blurb = "The URC rock pick hammer (KEILEOHO): swing with LMB, throw it, hand it to the rover.", give = HammerItem.GiveNew },
     };
 

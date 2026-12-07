@@ -9,8 +9,10 @@ using UnityEngine;
 public class ShellFall : MonoBehaviour
 {
     public Vector3 velocity, spin;
+    /// <summary>Its radius (m) and what it sounds like when it lands (<see cref="GunSounds.Land"/>).</summary>
+    public float radius = 0.0095f;
+    public int sound;
     public bool Resting { get; private set; }
-    const float Radius = 0.0095f;
     int bounces;
     static readonly RaycastHit[] hits = new RaycastHit[16];
 
@@ -21,10 +23,10 @@ public class ShellFall : MonoBehaviour
         velocity += Physics.gravity * dt;
         Vector3 step = velocity * dt;
         float len = step.magnitude;
-        if (len > 1e-6f && Cast(transform.position, step / len, len + Radius, out var h))
+        if (len > 1e-6f && Cast(transform.position, step / len, len + radius, out var h))
         {
-            transform.position = h.point + h.normal * Radius;
-            GunSounds.CaseLand(transform.position, velocity.magnitude);
+            transform.position = h.point + h.normal * radius;
+            GunSounds.Land(sound, transform.position, velocity.magnitude);
             Vector3 v = Vector3.Reflect(velocity, h.normal) * 0.3f;
             Vector3 vn = Vector3.Project(v, h.normal);
             velocity = vn + (v - vn) * 0.5f;

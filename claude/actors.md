@@ -16,7 +16,7 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
 - **Item menu and guns** (2026-12-05, the user's call): the **Konami code** (↑ ↑ ↓ ↓ ← → ← → B A, keys at most 1.5 s apart) with the
   command device in hand opens the item menu (`Tools/SimMenuItemMenu.cs`; it replaced the typed code `shotgun`; arrow keys reach
   codes as ↑ ↓ ← →, `CommandDeviceItem.Arrows`). The arrows also drive the rover while you type them (arrow-key drive is always on).
-  Click or 1-3: SHOTGUN (sawn-off double-barrel), MOSSBERG 500, ROCK PICK HAMMER, straight into the hand (Esc closes; it counts as
+  Click or 1-4: SHOTGUN (sawn-off double-barrel), MOSSBERG 500, M1911A1, ROCK PICK HAMMER, straight into the hand (Esc closes; it counts as
   `SimMenu.IsOpen`). Guns are made locally (`SimMenu.GiveGun`, also on a network client: the host learns from the hotbar labels);
   a hammer is a new world object (`HammerItem.GiveNew`/`SpawnFor`, a scene root "Rock pick hammer (item menu N)", at most 8 per
   world; on a client the host makes it and sends `HammerSpawn`, everyone makes the same one by name, it syncs as a body, the asker
@@ -31,6 +31,9 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   cases ejected + a reloading bit, so other players' copies pump, break open, load and drop the same cases (with the sounds).
   The double's R really breaks it open (barrels on a hinge, 2.0 s, cases thrown over the shoulder, shells from the belt into
   the chambers). Animations, sounds (`GunSounds`, synthesised) and how they were checked: `claude/cake/shotgun.md`.
+  **M1911A1** (`PistolItem`, model `M1911Model`, 2026-12-06): a .45 pistol worked part by part like the guns in Receiver (no
+  auto-reload, no round counter; slide, magazine, slide stop, safety, hammer and press check each on their own key; the slide
+  is a spring-mass model). Controls, mechanics, numbers and how it was checked: `claude/cake/pistol.md`; test `--pistol-shots <dir>`.
   Tests: `--shotgun-shots` (Konami code timing, menu, both guns; pictures `0a_item_menu`, `m1`..`m8`); `--gun-anim-shots <dir>`
   (frame sequences of fire, reload, pump and tube loading at 30 fps game time, third person from the side and first person, plus
   the sounds as WAVs; `tools/gun_anim_sheet.sh <dir>` makes contact sheets).

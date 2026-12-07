@@ -282,28 +282,28 @@ public static class DamageEffects
         return ps.gameObject;
     }
 
-    /// <summary>Muzzle flash, blast smoke and a short light at the muzzle.</summary>
-    public static void Muzzle(Vector3 p, Vector3 dir)
+    /// <summary>Muzzle flash, blast smoke and a short light at the muzzle (<paramref name="size"/>: 1 = a 12 gauge, less for a pistol).</summary>
+    public static void Muzzle(Vector3 p, Vector3 dir, float size = 1f)
     {
         var rot = Quaternion.LookRotation(dir);
         var flash = NewSystem("Muzzle flash", p, rot, null, Additive, false);
         var fm = flash.main;
         fm.startLifetime = new ParticleSystem.MinMaxCurve(0.03f, 0.06f);
         fm.startSpeed = new ParticleSystem.MinMaxCurve(4f, 14f);
-        fm.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.16f);
+        fm.startSize = new ParticleSystem.MinMaxCurve(0.06f * size, 0.16f * size);
         fm.startColor = new Color(1f, 0.8f, 0.45f);
         var sh = flash.shape; sh.shapeType = ParticleSystemShapeType.Cone; sh.angle = 12; sh.radius = 0.008f;
         var col = flash.colorOverLifetime; col.enabled = true; col.color = Grad(new Color(1, 0.9f, 0.6f, 1), new Color(1, 0.4f, 0.1f, 0));
-        AddLight(flash, new Color(1f, 0.75f, 0.45f), 6f, 5f);
+        AddLight(flash, new Color(1f, 0.75f, 0.45f), 6f * size, 5f);
         var l = flash.lights; l.ratio = 0.2f; l.maxLights = 1;
-        flash.Emit(14); flash.Play();
+        flash.Emit(Mathf.Max(4, Mathf.RoundToInt(14 * size))); flash.Play();
 
         var smoke = NewSystem("Muzzle smoke", p, rot, null, SmokeMat, false);
-        SmokeLook(smoke, 0.18f, false);
+        SmokeLook(smoke, 0.18f * size, false);
         var sm = smoke.main; sm.startSpeed = new ParticleSystem.MinMaxCurve(0.5f, 2.5f); sm.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.8f);
         var vl = smoke.limitVelocityOverLifetime; vl.enabled = true; vl.drag = 2.5f;
         var ss = smoke.shape; ss.shapeType = ParticleSystemShapeType.Cone; ss.angle = 15; ss.radius = 0.01f;
-        smoke.Emit(10); smoke.Play();
+        smoke.Emit(Mathf.Max(3, Mathf.RoundToInt(10 * size))); smoke.Play();
     }
 
     // ------------------------------------------------------------------ pellet marks

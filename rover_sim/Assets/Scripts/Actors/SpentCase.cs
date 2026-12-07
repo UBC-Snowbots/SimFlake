@@ -5,6 +5,8 @@ using UnityEngine;
 /// makes the same sound at its bounces.</summary>
 public class SpentCase : MonoBehaviour
 {
+    /// <summary>What it sounds like (<see cref="GunSounds.Land"/>): 0 shotgun hull, 1 brass case, 2 magazine.</summary>
+    public int sound;
     int hits;
     float last = -1f;
 
@@ -12,6 +14,6 @@ public class SpentCase : MonoBehaviour
     {
         if (hits >= 4 || Time.time - last < 0.06f) return;
         hits++; last = Time.time;
-        GunSounds.CaseLand(transform.position, c.relativeVelocity.magnitude);
+        GunSounds.Land(sound, transform.position, c.relativeVelocity.magnitude);
     }
 }

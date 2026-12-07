@@ -128,7 +128,7 @@ public class TitleScreen : MonoBehaviour
     static string Arg(string n) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
     static bool Flag(string n) => Array.IndexOf(Environment.GetCommandLineArgs(), n) >= 0;
 
-    static readonly string[] AutomationFlags = { "--play-shots", "--soil-demo", "--sim-menu-shots", "--actor-shots", "--character-shots", "--shotgun-shots", "--parkour-shots", "--item-shots", "--gun-anim-shots",
+    static readonly string[] AutomationFlags = { "--play-shots", "--soil-demo", "--sim-menu-shots", "--actor-shots", "--character-shots", "--shotgun-shots", "--parkour-shots", "--item-shots", "--gun-anim-shots", "--pistol-shots",
         "--audio-record", "--audio-capture", "--audio-listen", "--drive-test", "--arm-test", "--perf-bench", "--chassis-test" };
 
     /// <summary>For tools that start themselves when the first scene loads (PlayShots, AudioRecorder, ArmTestRunner): if that

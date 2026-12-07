@@ -192,8 +192,7 @@ namespace SimFlake.Net
                     Vector3 origin = r.Vec3(), dir = r.Vec3().normalized; int seed = r.I32(); var spec = ReadSpec(r);
                     var a = AliveOwn(p);
                     if (a == null || (origin - a.Go.transform.position).sqrMagnitude > 9f) return true;     // a gun is in someone's hands
-                    DamageEffects.Muzzle(origin, dir);
-                    DamageEffects.Shot(origin);
+                    ShotgunItem.Report(origin, dir, spec);
                     string what = ShotgunItem.Blast(origin, dir, seed, spec, a.Go.transform, p.Name, true);
                     Debug.Log($"[Net] {p.Name} fired from {origin:F2}: {what}");
                     var e = actorsHost.EntryOf(a);
@@ -308,8 +307,7 @@ namespace SimFlake.Net
                     if (r.U16() != clientSeq) return true;
                     int sid = r.U16(); Vector3 origin = r.Vec3(), dir = r.Vec3(); int seed = r.I32(); var spec = ReadSpec(r);
                     Transform shooter = puppets.TryGetValue(sid, out var sp) && sp.Go != null ? sp.Go.transform : null;
-                    DamageEffects.Muzzle(origin, dir);
-                    DamageEffects.Shot(origin);
+                    ShotgunItem.Report(origin, dir, spec);
                     ShotgunItem.Blast(origin, dir, seed, spec, shooter, sp != null ? sp.Name : "", false);
                     return true;
                 }

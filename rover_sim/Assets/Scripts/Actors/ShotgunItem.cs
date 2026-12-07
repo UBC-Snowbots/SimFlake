@@ -814,8 +814,29 @@ public class ShotgunItem : ActorItem
     {
         public int pellets; public float spreadDeg, pelletDamage, fullDamageRange, range, pelletImpulse;
         public float DamageAt(float d) => pelletDamage * (d <= fullDamageRange ? 1f : Mathf.Clamp01(1 - (d - fullDamageRange) / (3 * fullDamageRange)));
-        /// <summary>Fraction of full power at distance d (body parts' damage is per pellet at full power).</summary>
-        public float PowerAt(float d) => pelletDamage > 0 ? DamageAt(d) / pelletDamage : 0;
+        /// <summary>Power at distance d in 00-buckshot pellets at full power (body parts' damage is given per such pellet): a
+        /// shotgun pellet's fraction of full power; a .45 bullet more than one (<see cref="PistolItem"/>).</summary>
+        public float PowerAt(float d) => DamageAt(d) / ReferencePelletDamage;
+    }
+
+    /// <summary>One 00-buckshot pellet's damage at full power: the unit of <see cref="BlastSpec.PowerAt"/> (body parts).</summary>
+    public const float ReferencePelletDamage = 25f;
+
+    /// <summary>Muzzle flash and report of a shot (the guns, and other players' shots): a single projectile is the .45.</summary>
+    public static void Report(Vector3 origin, Vector3 dir, BlastSpec spec)
+    {
+        if (spec.pellets == 1) { DamageEffects.Muzzle(origin, dir, 0.55f); GunSounds.PistolShot(origin); }
+        else { DamageEffects.Muzzle(origin, dir); DamageEffects.Shot(origin); }
+    }
+
+    /// <summary>Where <paramref name="body"/>'s eyes look (the first thing, or a person, along the look; 60 m out if nothing).</summary>
+    public static Vector3 AimPointOf(AstronautController body)
+    {
+        var L = body.Look;
+        var ray = new Ray(L.position, L.forward);
+        bool w = FirstHit(ray, 300f, body.transform, out var hit);
+        if (NearestPerson(ray, w ? hit.distance : 300f, body.transform, out _, out float pd) != null) return ray.GetPoint(pd);
+        return w ? hit.point : L.position + L.forward * 60f;
     }
 
     public BlastSpec Spec => new BlastSpec { pellets = pelletsPerShell, spreadDeg = spreadDeg, pelletDamage = pelletDamage, fullDamageRange = fullDamageRange, range = range, pelletImpulse = pelletImpulse };
@@ -882,8 +903,7 @@ public class ShotgunItem : ActorItem
         Vector3 bore = gunRot * Vector3.forward;
         if (Vector3.Angle(bore, dir0) > 8f) dir0 = Vector3.RotateTowards(bore, dir0, 8f * Mathf.Deg2Rad, 0);
         Kick(1f);
-        DamageEffects.Muzzle(m, dir0);
-        DamageEffects.Shot(m);
+        Report(m, dir0, Spec);
         int seed = Random.Range(int.MinValue, int.MaxValue);
         var net = SimFlake.Net.NetSession.Instance;
         if (SimFlake.Net.NetSession.IsClient)

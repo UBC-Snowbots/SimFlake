@@ -144,7 +144,7 @@ public static class MossbergModel
 
     /// <summary>A prism: the polygon (z, y) as both faces (x = ±width/2, narrowing to ±wrist/2 at the front) and its edges as
     /// flat sides. The polygon must be star-shaped round <paramref name="centre"/> (the faces are fans from it).</summary>
-    static Mesh Extrude(Vector2[] poly, Vector2 centre, float width, float wrist)
+    internal static Mesh Extrude(Vector2[] poly, Vector2 centre, float width, float wrist)
     {
         var v = new List<Vector3>(); var n = new List<Vector3>(); var tri = new List<int>();
         float zMin = float.MaxValue, zMax = float.MinValue;

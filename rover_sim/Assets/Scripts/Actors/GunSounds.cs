@@ -15,6 +15,7 @@ public static class GunSounds
 {
     const int Rate = 48000;
     static AudioClip breakOpen, breakClose, ejectPop, shellIn, rackBack, rackFwd, tubeLoad, caseLand;
+    static AudioClip pistolShot, slideBack, slideHome, slideLock, magOut, magIn, hammerCock, hammerDrop, safetyClick, brassLand, magLand;
 
     static AudioClip Make(string name, float seconds, System.Func<float, System.Random, float> f)
     {
@@ -160,6 +161,156 @@ public static class GunSounds
     static AudioClip CaseLandClip => caseLand != null ? caseLand : caseLand = Make("case land", 0.08f, (t, r) =>
         Ring(t, 0, new[] { 1700f, 3900f, 6200f }, new[] { 1f, 0.5f, 0.35f }, new[] { 0.006f, 0.004f, 0.003f }) + Click(t, 0, 0.0005f, r) * 0.6f);
 
+    // ------------------------------------------------------------------ M1911A1 (PistolItem)
+    // Slide: a steel box beam 0.19 m long, 23 x 26 mm with a 15 x 18 mm hollow: free-free bending (as for the barrels above)
+    // ~4.4 and ~12 kHz. Frame (with the grip, heavier, clamped by the hand): ~2.6 / 6.8 kHz, damped fast (estimate). Barrel
+    // (128 mm, 17.5 / 11.5 mm tube): ~5.7 kHz. Brass case: the wall's ring modes (thin cylinder, R 5.8 mm, wall ~0.4 mm,
+    // n = 2, 3): ~5.6 and ~16 kHz. Magazine: a thin steel box, ~1.8 / 3.4 / 5.9 kHz (estimate).
+    static readonly float[] SlideHz = { 4400, 4470, 12050 }, SlideAmp = { 1f, 0.7f, 0.35f }, SlideTau = { 0.018f, 0.015f, 0.006f };
+    static readonly float[] FrameHz = { 2600, 6800 }, FrameAmp = { 0.8f, 0.4f }, FrameTau = { 0.008f, 0.004f };
+    static readonly float[] PBarrelHz = { 5740 }, PBarrelAmp = { 0.5f }, PBarrelTau = { 0.012f };
+    static readonly float[] BrassHz = { 5600, 5680, 15900 }, BrassAmp = { 1f, 0.6f, 0.4f }, BrassTau = { 0.03f, 0.025f, 0.01f };
+    static readonly float[] MagHz = { 1800, 3400, 5900 }, MagAmp = { 1f, 0.6f, 0.35f }, MagTau = { 0.014f, 0.01f, 0.006f };
+
+    /// <summary>Times in the shot clip of the slide hitting the frame and slamming home (PistolItem's slide model, at
+    /// <see cref="PistolItem.SlideKick"/>: ~6 ms and ~21 ms; logged by --pistol-shots).</summary>
+    public const float ShotSlideBackAt = 0.006f, ShotSlideHomeAt = 0.021f;
+
+    /// <summary>.45 ACP from a 5" barrel: subsonic (no bullet crack), so the report is the muzzle blast: a ~1 ms N-wave, a
+    /// short broadband roar, a low thump; the slide hitting the frame and slamming home right after; the slap back off the terrain.
+    /// Snappier and less boomy than the 12 gauge (much less powder: ~0.3 g against ~2 g).</summary>
+    static AudioClip PistolShotClip
+    {
+        get
+        {
+            if (pistolShot != null) return pistolShot;
+            float lp1 = 0, lp2 = 0, lpEcho = 0;
+            return pistolShot = Make("pistol shot", 1.3f, (t, r) =>
+            {
+                float crack = t < 0.0011f ? (t < 0.00055f ? 1f : -1f) * (1 - t / 0.0011f) : 0;
+                float n = N(r);
+                lp1 += (n - lp1) * 0.45f;                  // ~4 kHz
+                lp2 += (n - lp2) * 0.05f;                  // ~400 Hz
+                float roar = lp1 * Mathf.Exp(-t / 0.022f) * 0.9f + lp2 * Mathf.Exp(-t / 0.11f) * 1.5f;
+                float thump = Mathf.Sin(2 * Mathf.PI * (115f - 35f * t) * t) * Mathf.Exp(-t / 0.06f) * 0.55f;
+                float mech = Ring(t, ShotSlideBackAt, FrameHz, FrameAmp, FrameTau) * 0.12f + Ring(t, ShotSlideHomeAt, SlideHz, SlideAmp, SlideTau) * 0.1f;
+                float te = t - 0.35f;
+                lpEcho += (n - lpEcho) * 0.025f;
+                float echo = te > 0 ? lpEcho * Mathf.Exp(-te / 0.22f) * 1.1f * Mathf.Min(1, te / 0.02f) : 0;
+                return crack * 1.4f + roar + thump + mech + echo;
+            });
+        }
+    }
+
+    /// <summary>The slide pulled back by hand: rails rasping, the hammer pushed back over the sear (two ticks), the slide's
+    /// stop on the recoil spring guide.</summary>
+    static AudioClip SlideBackClip
+    {
+        get
+        {
+            if (slideBack != null) return slideBack;
+            float lp = 0, lp2 = 0;
+            const float stop = 0.09f;
+            return slideBack = Make("slide back", 0.2f, (t, r) =>
+            {
+                float n = N(r); lp += (n - lp) * 0.5f; lp2 += (lp - lp2) * 0.1f;
+                float slide = t < stop ? 0.3f + 0.7f * t / stop : Mathf.Exp(-(t - stop) / 0.003f);
+                return (lp - lp2) * slide * 0.45f
+                       + Ring(t, 0.002f, SmallHz, SmallAmp, SmallTau) * 0.35f                        // the barrel unlocking
+                       + Ring(t, 0.03f, SmallHz, SmallAmp, SmallTau) * 0.4f + Click(t, 0.03f, 0.0001f, r) * 0.2f   // hammer over the sear
+                       + Ring(t, stop, SlideHz, SlideAmp, SlideTau) * 0.5f + Ring(t, stop, FrameHz, FrameAmp, FrameTau) * 0.4f + Click(t, stop, 0.00015f, r) * 0.4f;
+            });
+        }
+    }
+
+    /// <summary>The slide slamming home: the barrel's lugs locking into the slide (slide, barrel and frame ring together), the
+    /// disconnector ticking up a few ms later.</summary>
+    static AudioClip SlideHomeClip => slideHome != null ? slideHome : slideHome = Make("slide home", 0.22f, (t, r) =>
+        Ring(t, 0, SlideHz, SlideAmp, SlideTau) * 1.1f + Ring(t, 0, PBarrelHz, PBarrelAmp, PBarrelTau) * 0.6f
+        + Ring(t, 0, FrameHz, FrameAmp, FrameTau) * 0.7f + Click(t, 0, 0.0001f, r) * 1.0f
+        + Ring(t, 0.004f, SmallHz, SmallAmp, SmallTau) * 0.3f);
+
+    /// <summary>The slide caught by the slide stop (locked open): a duller clack, the slide ringing.</summary>
+    static AudioClip SlideLockClip => slideLock != null ? slideLock : slideLock = Make("slide lock", 0.2f, (t, r) =>
+        Ring(t, 0, SlideHz, SlideAmp, SlideTau) * 0.8f + Ring(t, 0, SmallHz, SmallAmp, SmallTau) * 0.6f + Click(t, 0, 0.0002f, r) * 0.7f);
+
+    /// <summary>Magazine catch pressed: its click, then the magazine scraping out of the well.</summary>
+    static AudioClip MagOutClip
+    {
+        get
+        {
+            if (magOut != null) return magOut;
+            float lp = 0;
+            return magOut = Make("mag out", 0.16f, (t, r) =>
+            {
+                float n = N(r); lp += (n - lp) * 0.3f;
+                float scrape = t > 0.008f && t < 0.06f ? Mathf.Sin((t - 0.008f) / 0.052f * Mathf.PI) : 0;
+                return Ring(t, 0, SmallHz, SmallAmp, SmallTau) * 0.6f + Click(t, 0, 0.00012f, r) * 0.4f
+                       + lp * scrape * 0.35f + Ring(t, 0.01f, MagHz, MagAmp, MagTau) * 0.25f;
+            });
+        }
+    }
+
+    /// <summary>A magazine pushed in: steel sliding in the well, the catch snapping into its notch, the palm seating it.</summary>
+    static AudioClip MagInClip
+    {
+        get
+        {
+            if (magIn != null) return magIn;
+            float lp = 0;
+            const float snap = 0.07f;
+            return magIn = Make("mag in", 0.22f, (t, r) =>
+            {
+                float n = N(r); lp += (n - lp) * 0.3f;
+                float scrape = t < snap ? Mathf.Sin(t / snap * Mathf.PI * 0.5f) : Mathf.Exp(-(t - snap) / 0.002f);
+                return lp * scrape * 0.3f + Ring(t, 0, MagHz, MagAmp, MagTau) * 0.2f
+                       + Ring(t, snap, SmallHz, SmallAmp, SmallTau) * 0.9f + Click(t, snap, 0.0001f, r) * 0.6f
+                       + Ring(t, snap, FrameHz, FrameAmp, FrameTau) * 0.4f + Click(t, snap + 0.004f, 0.001f, r) * 0.5f;   // the palm (soft)
+            });
+        }
+    }
+
+    /// <summary>Hammer thumbed back: past the half-cock notch, then into full cock (two sear clicks).</summary>
+    static AudioClip HammerCockClip => hammerCock != null ? hammerCock : hammerCock = Make("hammer cock", 0.12f, (t, r) =>
+        Ring(t, 0, SmallHz, SmallAmp, SmallTau) * 0.5f + Click(t, 0, 0.0001f, r) * 0.3f
+        + Ring(t, 0.055f, SmallHz, SmallAmp, SmallTau) * 0.9f + Click(t, 0.055f, 0.0001f, r) * 0.5f);
+
+    /// <summary>Hammer falling on an empty chamber: a sharp click through the slide.</summary>
+    static AudioClip HammerDropClip => hammerDrop != null ? hammerDrop : hammerDrop = Make("hammer drop", 0.12f, (t, r) =>
+        Ring(t, 0, SmallHz, SmallAmp, SmallTau) * 0.8f + Ring(t, 0, SlideHz, SlideAmp, SlideTau) * 0.35f + Click(t, 0, 0.00008f, r) * 0.7f);
+
+    /// <summary>Thumb safety or slide stop flicked: one small detent click.</summary>
+    static AudioClip SafetyClickClip => safetyClick != null ? safetyClick : safetyClick = Make("safety", 0.06f, (t, r) =>
+        Ring(t, 0, SmallHz, SmallAmp, SmallTau) * 0.8f + Click(t, 0, 0.0001f, r) * 0.4f);
+
+    /// <summary>A .45 case landing: the brass wall rings (high, bright, long).</summary>
+    static AudioClip BrassLandClip => brassLand != null ? brassLand : brassLand = Make("brass land", 0.12f, (t, r) =>
+        Ring(t, 0, BrassHz, BrassAmp, BrassTau) + Click(t, 0, 0.00015f, r) * 0.4f);
+
+    /// <summary>A magazine landing: a dull knock and the thin steel box ringing.</summary>
+    static AudioClip MagLandClip => magLand != null ? magLand : magLand = Make("mag land", 0.12f, (t, r) =>
+        Ring(t, 0, MagHz, MagAmp, MagTau) * 0.7f + Click(t, 0, 0.0008f, r) * 0.8f);
+
+    public static void PistolShot(Vector3 p) => DamageEffects.Play(PistolShotClip, p, 0.9f, Random.Range(0.97f, 1.03f), 3f);
+    public static void SlideBack(Vector3 p) => DamageEffects.Play(SlideBackClip, p, 0.35f, Vary, 1f);
+    /// <summary>Louder the faster it comes home (m/s: ~4 when let go from the back).</summary>
+    public static void SlideHome(Vector3 p, float speed) => DamageEffects.Play(SlideHomeClip, p, Mathf.Clamp(speed / 4f, 0.15f, 1f) * 0.55f, Vary, 1f);
+    public static void SlideLock(Vector3 p) => DamageEffects.Play(SlideLockClip, p, 0.45f, Vary, 1f);
+    public static void MagOut(Vector3 p) => DamageEffects.Play(MagOutClip, p, 0.35f, Vary, 1f);
+    public static void MagIn(Vector3 p) => DamageEffects.Play(MagInClip, p, 0.45f, Vary, 1f);
+    public static void HammerCock(Vector3 p) => DamageEffects.Play(HammerCockClip, p, 0.3f, Vary, 1f);
+    public static void HammerDrop(Vector3 p) => DamageEffects.Play(HammerDropClip, p, 0.3f, Vary, 1f);
+    public static void SafetyClick(Vector3 p) => DamageEffects.Play(SafetyClickClip, p, 0.2f, Vary, 1f);
+
+    /// <summary>Something spent landing: 0 = a shotgun hull, 1 = a .45 case (or round), 2 = a magazine.</summary>
+    public static void Land(int kind, Vector3 p, float speed)
+    {
+        if (kind == 0) { CaseLand(p, speed); return; }
+        if (speed < 0.3f) return;
+        if (kind == 1) DamageEffects.Play(BrassLandClip, p, Mathf.Clamp01(speed / 4f) * 0.22f, Random.Range(0.9f, 1.15f), 0.6f);
+        else DamageEffects.Play(MagLandClip, p, Mathf.Clamp01(speed / 4f) * 0.35f, Random.Range(0.9f, 1.1f), 0.8f);
+    }
+
     static float Vary => Random.Range(0.95f, 1.05f);
     public static void BreakOpen(Vector3 p) => DamageEffects.Play(BreakOpenClip, p, 0.45f, Vary, 1f);
     public static void BreakClose(Vector3 p) => DamageEffects.Play(BreakCloseClip, p, 0.6f, Vary, 1f);
@@ -179,7 +330,8 @@ public static class GunSounds
     public static void WriteWavs(string dir)
     {
         System.IO.Directory.CreateDirectory(dir);
-        foreach (var c in new[] { BreakOpenClip, BreakCloseClip, EjectPopClip, ShellInClip, RackBackClip, RackForwardClip, TubeLoadClip, CaseLandClip })
+        foreach (var c in new[] { BreakOpenClip, BreakCloseClip, EjectPopClip, ShellInClip, RackBackClip, RackForwardClip, TubeLoadClip, CaseLandClip,
+                                  PistolShotClip, SlideBackClip, SlideHomeClip, SlideLockClip, MagOutClip, MagInClip, HammerCockClip, HammerDropClip, SafetyClickClip, BrassLandClip, MagLandClip })
         {
             var d = new float[c.samples];
             c.GetData(d, 0);
