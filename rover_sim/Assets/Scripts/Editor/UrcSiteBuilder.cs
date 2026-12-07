@@ -30,7 +30,7 @@ namespace SimFlake.EditorTools
     ///   Headless: Unity -batchmode -projectPath rover_sim -executeMethod SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots dir]
     /// A rebuild replaces "Generated World" and Assets/Worlds/UrcSite/Generated; rovers, camera and anything you added stay.
     /// </summary>
-    public static class UrcSiteBuilder
+    public static partial class UrcSiteBuilder
     {
         public const string ScenePath = "Assets/Scenes/TaskWorlds/UrcAutonomySite.unity";
         const string Dir = "Assets/Worlds/UrcSite", Src = Dir + "/Source", Gen = Dir + "/Generated";
@@ -167,6 +167,7 @@ namespace SimFlake.EditorTools
             BuildBackdrop();
             BuildSite();
             BuildTargets();
+            BuildTasks();
 
             MakeSiteSoils();
             BuildStoneField();
@@ -179,7 +180,9 @@ namespace SimFlake.EditorTools
             EnsureRovers();
             EnsureCamera();
             WriteWaypointFile();
+            WriteAstroFile();
             Verify();
+            VerifyAstro();
 
             ToUnityFrame(scene);
             AssetDatabase.SaveAssets();
@@ -346,6 +349,7 @@ namespace SimFlake.EditorTools
             // an open lane from the rover start through the gate to the mission start
             for (float t = -0.15f; t <= 1f; t += 0.05f) { var q = Vector2.Lerp(Gate, MissionStart, t); keepClear.Add(new Vector3(q.x, q.y, 3f)); }
             foreach (var t in Targets) keepClear.Add(new Vector3(t.p.x, t.p.y, 2.5f));
+            SnapAstro();        // the astrobiology task's C2 and start (UrcSiteBuilderTasks.cs)
         }
 
         static bool Clear(float x, float z, float margin = 0)
@@ -804,22 +808,7 @@ namespace SimFlake.EditorTools
             // command and control station: a canopy facing the course, two tables, the antenna mast
             Vector2 toStart = (MissionStart - C2).normalized;
             float yaw = Mathf.Atan2(toStart.x, toStart.y) * Mathf.Rad2Deg;
-            var c2 = Group(site, "C2 station", OnGround(C2), yaw);
-            foreach (var (sx, sz) in new[] { (-1.5f, -1.5f), (1.5f, -1.5f), (-1.5f, 1.5f), (1.5f, 1.5f) })
-                Prim(PrimitiveType.Cylinder, c2, "leg", new Vector3(sx, 1.1f, sz), new Vector3(0.04f, 1.1f, 0.04f), steel);
-            Prim(PrimitiveType.Cube, c2, "canopy", new Vector3(0, 2.3f, 0), new Vector3(3.3f, 0.06f, 3.3f), white);
-            Prim(PrimitiveType.Cube, c2, "back wall", new Vector3(0, 1.25f, -1.55f), new Vector3(3.1f, 2.0f, 0.03f), white);
-            foreach (float tx in new[] { -0.8f, 0.8f })
-            {
-                Prim(PrimitiveType.Cube, c2, "table", new Vector3(tx, 0.74f, 0.2f), new Vector3(1.4f, 0.04f, 0.7f), wood);
-                Prim(PrimitiveType.Cube, c2, "laptop", new Vector3(tx, 0.87f, 0.3f), new Vector3(0.34f, 0.22f, 0.02f), dark, new Vector3(-15, 0, 0), false);
-                foreach (float lx in new[] { -0.6f, 0.6f }) foreach (float lz in new[] { -0.28f, 0.28f })
-                    Prim(PrimitiveType.Cube, c2, "table leg", new Vector3(tx + lx, 0.36f, 0.2f + lz), new Vector3(0.03f, 0.72f, 0.03f), steel, default, false);
-            }
-            Prim(PrimitiveType.Cylinder, c2, "antenna mast", new Vector3(2.3f, MastHeight / 2, -0.5f), new Vector3(0.05f, MastHeight / 2, 0.05f), steel);
-            Prim(PrimitiveType.Cube, c2, "sector antenna", new Vector3(2.3f, MastHeight - 0.2f, -0.42f), new Vector3(0.14f, 0.5f, 0.06f), white, default, false);
-            Label(c2, "C2", new Vector3(0, 2.75f, 1.66f), 0.07f, Color.white);
-            c2.Find("Label: C2").localRotation = C2LabelRotation;
+            var c2 = BuildC2Station(site, "C2 station", C2, yaw);
             BuildServicingProps(site, c2.position, yaw);
 
             // start gate: two cones' worth of posts 2 m apart, the rover leaves through it
@@ -849,6 +838,31 @@ namespace SimFlake.EditorTools
             var corners = Group(site, "Square mile corners (rule 1.e.xiii)", Vector3.zero);
             foreach (var c in new[] { new Vector2(SquareMile.xMin, SquareMile.yMin), new Vector2(SquareMile.xMax, SquareMile.yMin), new Vector2(SquareMile.xMin, SquareMile.yMax), new Vector2(SquareMile.xMax, SquareMile.yMax) })
                 Prim(PrimitiveType.Cylinder, corners, "corner post", OnGround(c, 1.5f), new Vector3(0.08f, 1.5f, 0.08f), orange);
+        }
+
+        /// <summary>A command and control station at <paramref name="at"/>, open side toward <paramref name="yaw"/>: a canopy with a
+        /// back wall, two tables with laptops, the 3 m antenna mast (2.c.iv) and a "C2" sign.</summary>
+        static Transform BuildC2Station(Transform parent, string name, Vector2 at, float yaw)
+        {
+            var white = M("CanopyWhite", new Color(0.93f, 0.93f, 0.9f)); var steel = M("PoleGrey", new Color(0.75f, 0.75f, 0.75f), 0.4f);
+            var dark = M("DarkPlastic", new Color(0.12f, 0.12f, 0.13f), 0.3f); var wood = M("TableTop", new Color(0.55f, 0.45f, 0.33f));
+            var c2 = Group(parent, name, OnGround(at), yaw);
+            foreach (var (sx, sz) in new[] { (-1.5f, -1.5f), (1.5f, -1.5f), (-1.5f, 1.5f), (1.5f, 1.5f) })
+                Prim(PrimitiveType.Cylinder, c2, "leg", new Vector3(sx, 1.1f, sz), new Vector3(0.04f, 1.1f, 0.04f), steel);
+            Prim(PrimitiveType.Cube, c2, "canopy", new Vector3(0, 2.3f, 0), new Vector3(3.3f, 0.06f, 3.3f), white);
+            Prim(PrimitiveType.Cube, c2, "back wall", new Vector3(0, 1.25f, -1.55f), new Vector3(3.1f, 2.0f, 0.03f), white);
+            foreach (float tx in new[] { -0.8f, 0.8f })
+            {
+                Prim(PrimitiveType.Cube, c2, "table", new Vector3(tx, 0.74f, 0.2f), new Vector3(1.4f, 0.04f, 0.7f), wood);
+                Prim(PrimitiveType.Cube, c2, "laptop", new Vector3(tx, 0.87f, 0.3f), new Vector3(0.34f, 0.22f, 0.02f), dark, new Vector3(-15, 0, 0), false);
+                foreach (float lx in new[] { -0.6f, 0.6f }) foreach (float lz in new[] { -0.28f, 0.28f })
+                    Prim(PrimitiveType.Cube, c2, "table leg", new Vector3(tx + lx, 0.36f, 0.2f + lz), new Vector3(0.03f, 0.72f, 0.03f), steel, default, false);
+            }
+            Prim(PrimitiveType.Cylinder, c2, "antenna mast", new Vector3(2.3f, MastHeight / 2, -0.5f), new Vector3(0.05f, MastHeight / 2, 0.05f), steel);
+            Prim(PrimitiveType.Cube, c2, "sector antenna", new Vector3(2.3f, MastHeight - 0.2f, -0.42f), new Vector3(0.14f, 0.5f, 0.06f), white, default, false);
+            Label(c2, "C2", new Vector3(0, 2.75f, 1.66f), 0.07f, Color.white);
+            c2.Find("Label: C2").localRotation = C2LabelRotation;
+            return c2;
         }
 
         public const string HammerName = "Rock pick hammer (fetch, 1.e.viii)";

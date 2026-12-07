@@ -377,13 +377,25 @@ public partial class SimMenu : MonoBehaviour
         }
         for (int i = 0; i < n; i++)
         {
-            GUILayout.BeginHorizontal(GUILayout.MinHeight(34));
-            bool here = i == current;
-            if (GUILayout.Button(here ? "CURRENT" : "LOAD", here ? sSegOn : sSegOff, GUILayout.Width(110), GUILayout.Height(30)) && !here) LoadWorld(i);
-            GUILayout.Space(12);
-            GUILayout.Label($"{SceneName(i)}  <color=#7a9499><size=13>{WorldBlurb(SceneName(i))}</size></color>", sLabel, GUILayout.Height(30));
-            GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
+            // a world with several tasks (TaskSite): one row per task
+            var tasks = TaskSite.TasksOf(SceneName(i));
+            int rows = Mathf.Max(1, tasks.Length);
+            for (int k = 0; k < rows; k++)
+            {
+                GUILayout.BeginHorizontal(GUILayout.MinHeight(34));
+                bool here = i == current && (tasks.Length == 0 || string.Equals(TaskSite.Current, tasks[k].id, System.StringComparison.OrdinalIgnoreCase));
+                if (GUILayout.Button(here ? "CURRENT" : "LOAD", here ? sSegOn : sSegOff, GUILayout.Width(110), GUILayout.Height(30)) && !here)
+                {
+                    if (tasks.Length > 0) TaskSite.Pending = tasks[k].id;
+                    LoadWorld(i);
+                }
+                GUILayout.Space(12);
+                string what = tasks.Length > 0 ? $"{SceneName(i)} · {tasks[k].label}  <color=#7a9499><size=13>{tasks[k].blurb}</size></color>"
+                                               : $"{SceneName(i)}  <color=#7a9499><size=13>{WorldBlurb(SceneName(i))}</size></color>";
+                GUILayout.Label(what, sLabel, GUILayout.Height(30));
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+            }
         }
         Hint("Loading a world resets it (ruts, rover position). The ROS connection stays up; topics come back once the new world starts.");
     }
@@ -393,7 +405,7 @@ public partial class SimMenu : MonoBehaviour
         switch (scene)
         {
             case "BadlandsTraversal": return "1.5 km URC/CIRC-style traversal: escarpment, wash, hoodoos, dunes. Mini rover, soil centre tile.";
-            case "UrcAutonomySite": return "The real URC 2027 autonomy square mile from lidar + aerial photo. chassis_24, stones, soil.";
+            case "UrcAutonomySite": return "The real URC 2027 square mile north of MDRS from lidar + aerial photo: AUTONOMY and ASTROBIOLOGY tasks. Stones, soil.";
             case "SoilYard": return "Mini rover on test lanes of Utah soils: ruts, sinkage, ramps.";
             case "ChassisPlayground": return "chassis_2024 with drops, slopes and a sand rock pit.";
             case "WaypointTask": return "chassis_2024 with GPS, lidar and cameras: waypoint task.";

@@ -298,6 +298,7 @@ namespace SimFlake.Net
             w.Str(PlayerName);
             w.U16(peer);
             w.U8((byte)(SoilWorld.Instance != null ? (int)SoilWorld.Instance.quality : 255));
+            w.Str(worldReady ? TaskSite.Current : "");          // which task of a world with several (TaskSite: the scene is shifted per task)
             transport.Send(peer, w.Data, w.Length, NetDelivery.Reliable);
         }
 
@@ -461,6 +462,7 @@ namespace SimFlake.Net
             HostName = r.Str();
             myPeerId = r.U16();
             int soilQ = r.U8();
+            string task = r.Str();
             if (scene == "")
             {
                 Status = $"connected to {HostName}: waiting for the host to start a world";
@@ -485,6 +487,7 @@ namespace SimFlake.Net
             ownActors.Clear(); OwnAstronaut = null;
             WorldReset();
             if (soilQ < 5) SoilWorld.PendingQuality = (SoilQuality)soilQ;     // the soil grids must match (tiles)
+            TaskSite.Pending = task != "" ? task : null;                        // same task = same shift: positions in snapshots match
             rover.Buffer.Clear();
             clock.Reset();
             Physics.simulationMode = SimulationMode.Script;      // nothing simulates here: every pose comes from the host

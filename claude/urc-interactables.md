@@ -101,7 +101,8 @@ These aren't course objects, but the rules make the world (judges, runners, scor
 
 ## Astrobiology (1.b): mostly ground, few objects
 
-There are no placed objects. The rover picks sites itself within **0.5 km of the C2** and has 20-30 minutes on the course.
+There are no placed objects. The rover picks sites itself within **0.5 km of the C2** and has 20-30 minutes on the course. The sim's
+astrobiology task (its C2, the staked boundary, places worth a look, the NRCS soils): `claude/astrobiology.md`.
 
 | # | Interactable | Rule | What we're told | Detail | In the sim |
 |---|---|---|---|---|---|

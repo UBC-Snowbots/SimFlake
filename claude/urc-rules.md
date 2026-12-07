@@ -115,8 +115,9 @@ Everything in the table above was made up following the rules. URC publishes the
 - No rover LED (1.e.ii); the sim has no topic for it yet.
 - Fetch and Give need the arm on the rover (`--rover-config arm`). Picking up the hammer has never been tried in this scene, and the
   gripper may not close small enough for its 17-19 mm shank (`claude/props.md`, Not done).
-- The delivery, equipment-servicing and astrobiology missions have no scenes. The URC North site in the same lidar tile is the obvious
-  place for a delivery course.
+- The delivery and equipment-servicing missions have no task yet (the servicing props are staged by the autonomy C2). The URC North
+  site in the same lidar tile is the obvious place for a delivery course. **Astrobiology** is a task on the same site since 2026-12-06
+  (its own C2, picked on the title or with `--task astrobiology`): `claude/astrobiology.md`.
 
 ## Notes for the playable astronaut (written before it was built; built: walking, sign, device, suit camera, hotbar, input modes)
 

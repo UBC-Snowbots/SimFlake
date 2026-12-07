@@ -18,7 +18,12 @@ public partial class SimMenu
     Vector2 titleScroll;
     GUIStyle sBig, sStart, sWorldOn, sWorldOff;
 
-    static string Pretty(string scene) => Regex.Replace(scene, "(?<=[a-z])(?=[A-Z])", " ").ToUpperInvariant();
+    static string Pretty(string scene) => scene == "UrcAutonomySite" ? "URC SITE (MDRS)"     // holds several tasks now (TaskSite)
+                                          : Regex.Replace(scene, "(?<=[a-z])(?=[A-Z])", " ").ToUpperInvariant();
+
+    /// <summary>The title's TASK row (worlds with several tasks, <see cref="TaskSite"/>): index into the chosen world's tasks, kept
+    /// for the session. -1 = take <see cref="TaskSite.Pending"/> (--task, the last world started).</summary>
+    static int titleTask = -1;
 
     // worlds = every scene in the build except the title itself
     List<int> TitleWorlds()
@@ -56,6 +61,8 @@ public partial class SimMenu
         if (titleWorld < 0) { Toast("NO WORLD IN THIS BUILD"); return; }
         TitleScreen.PendingRover = TitleScreen.ChosenRover;
         TitleScreen.PendingConfig = (int)TitleScreen.ChosenConfig;
+        var tasks = TaskSite.TasksOf(SceneName(titleWorld));
+        TaskSite.Pending = tasks.Length > 0 ? tasks[Mathf.Clamp(titleTask, 0, tasks.Length - 1)].id : null;
         if (TitleScreen.ChosenTime >= 0) SkyEnvironment.Pending = (SkyEnvironment.TimeOfDay)TitleScreen.ChosenTime;
         LoadWorld(titleWorld);
         followAfterLoad = true;          // start behind the rover
@@ -251,6 +258,17 @@ public partial class SimMenu
                           (blurb != "" ? $"\n<size=12><color=#7a9499>{blurb}</color></size>" : "");
             if (GUILayout.Button(text, worldPicker ? sWorldOn : sWorldOff, GUILayout.Height(blurb != "" ? 58 : 34), GUILayout.Width(cw - 24))) worldPicker = !worldPicker;
         }
+        var tasks = worlds.Count > 0 ? TaskSite.TasksOf(SceneName(titleWorld)) : new (string id, string label, string blurb)[0];
+        if (tasks.Length > 0)
+        {
+            if (titleTask < 0 || titleTask >= tasks.Length) titleTask = TaskSite.IndexOf(SceneName(titleWorld), TaskSite.Pending);
+            Section("TASK");
+            GUILayout.BeginHorizontal();
+            titleTask = Seg(titleTask, System.Array.ConvertAll(tasks, k => k.label));
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            Hint(tasks[titleTask].blurb);
+        }
         if (cat != null && cat.rovers.Count > 0)
         {
             Section("ROVER");
@@ -323,7 +341,7 @@ public partial class SimMenu
             string blurb = WorldBlurb(SceneName(i));
             bool on = i == titleWorld;
             string text = $"<b>{Pretty(SceneName(i))}</b>" + (blurb != "" ? $"\n<size=12><color=#{(on ? "1a1206" : "7a9499")}>{blurb}</color></size>" : "");
-            if (GUILayout.Button(text, on ? sWorldOn : sWorldOff, GUILayout.Height(blurb != "" ? 56 : 32), GUILayout.Width(win.width - 52))) { titleWorld = i; worldPicker = false; }
+            if (GUILayout.Button(text, on ? sWorldOn : sWorldOff, GUILayout.Height(blurb != "" ? 56 : 32), GUILayout.Width(win.width - 52))) { if (titleWorld != i) titleTask = -1; titleWorld = i; worldPicker = false; }
             GUILayout.Space(2);
         }
         GUILayout.EndScrollView();

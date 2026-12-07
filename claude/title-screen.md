@@ -26,7 +26,9 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
   RESTART, WHAT'S NEW.
 - The menu is SimMenu's title page (`Tools/SimMenuTitle.cs`, same look as the Esc menu; Esc menu, keyboard drive and camera
   keys are off there). Decluttered 2026-12-05 (the user's call): the main page has one WORLD row (the chosen world; a click opens
-  the SELECT WORLD window beside the panel: every scene in the build but the title, with blurbs; default UrcAutonomySite), one
+  the SELECT WORLD window beside the panel: every scene in the build but the title, with blurbs; default UrcAutonomySite, shown as URC SITE (MDRS)), a
+  TASK row under it for a world with several tasks (`TaskSite.Catalog`: AUTONOMY / ASTROBIOLOGY on the URC site, with the task's blurb;
+  START sets `TaskSite.Pending`, `claude/astrobiology.md`), one
   ROVER row (kind and what it carries), TIME OF DAY, and MULTIPLAYER folded away (the button under START opens it; open while
   in a session). **Click the rover in the truck** (a "CONFIGURE ROVER" tip by the mouse while it is on the rover's box,
   `TitleScreen.MouseOverRover`) or the ROVER row: the panel becomes the rover page (BACK or Esc returns) and the camera moves in

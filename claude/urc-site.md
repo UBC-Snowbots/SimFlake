@@ -155,6 +155,9 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
   it read mirrored from the front before 2026-12-01). Also rocks
   under ~1 m (see above). Change the constants at the top of the builder and rebuild.
   Points are in `Worlds/UrcSite/waypoints.csv` (sim GNSS and true coordinates).
+- **Tasks (since 2026-12-06):** the scene holds AUTONOMY (default: everything above, nothing moved) and ASTROBIOLOGY (own C2 at site
+  (-325, -105), 0.5 km boundary staked). `TaskSite` picks one at load, switches each task's objects, moves the rovers / astronaut /
+  camera to its start, and re-centres the world on its C2 (same float-precision reason as the saved shift). `claude/astrobiology.md`.
 - **Rovers:** `chassis_24` (active) and a mini_rover (inactive: same topics) start behind the gate. Their `LocationStuff`
   origin is the real position of that spot, so `/gps/fix` reports real URC coordinates (flat-earth from the start: < 1.5 m off
   the true grid inside the task area). The rovers, camera and anything else outside `Generated World` survive a rebuild.
