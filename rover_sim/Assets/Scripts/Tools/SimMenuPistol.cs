@@ -227,7 +227,7 @@ public partial class SimMenu
             gun.ToggleSafety(); yield return Settle(0.3f);
             Check($"{v} H: hammer down {!gun.HammerCocked}, trigger fired {gun.ShotsFired - s0}, safety on {gun.Safe}", !gun.HammerCocked && gun.ShotsFired == s0 && !gun.Safe);
             gun.Hammer();
-            yield return Frames($"{v}_j_cock", 0.45f);
+            yield return Frames($"{v}_j_cock", 0.55f);
             Check($"{v} H: cocked {gun.HammerCocked}", gun.HammerCocked);
 
             // I held: press check

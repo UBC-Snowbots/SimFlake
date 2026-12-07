@@ -781,6 +781,29 @@ public partial class AstronautController : Actor
         return grip - f * len * 0.6f - palm * 0.02f;
     }
 
+    /// <summary>Where the wrist has to go so that the tip of the (straight) thumb lands on <paramref name="tip"/>, the hand
+    /// turned as given: a thumb that works a part (a hammer, a lever). From the hand's own bones, so any body type fits.</summary>
+    public Vector3 WristForThumbTip(bool right, Vector3 tip, Vector3 fingers, Vector3 thumb)
+    {
+        var arm = right ? armR : armL;
+        if (arm.wrist == null || arm.finger == null || arm.thumbs == null || arm.thumbs[arm.thumbs.Length - 1] == null)
+            return WristForGrip(right, tip, fingers, thumb);
+        Vector3 w = arm.wrist.position, f0 = arm.finger.position - w, t0 = Vector3.ProjectOnPlane(arm.thumb.position - w, f0);
+        Vector3 local = Quaternion.Inverse(Quaternion.LookRotation(f0, t0)) * (arm.thumbs[arm.thumbs.Length - 1].position - w);
+        Vector3 f = fingers.normalized, t = Vector3.ProjectOnPlane(thumb, f);
+        return tip - Quaternion.LookRotation(f, t) * local;
+    }
+
+    /// <summary>How far the wrist can get from the shoulder (upper arm + forearm, m), and where the shoulder is: items that
+    /// place themselves (a pistol held out) keep within it, so the hands stay on them.</summary>
+    public float ArmReach(bool right, out Vector3 shoulder)
+    {
+        var arm = right ? armR : armL;
+        if (arm.upper == null || arm.lower == null || arm.wrist == null) { shoulder = transform.position + Vector3.up * 1.4f; return 0.6f; }
+        shoulder = arm.upper.position;
+        return Vector3.Distance(arm.upper.position, arm.lower.position) + Vector3.Distance(arm.lower.position, arm.wrist.position);
+    }
+
     /// <summary>Grip point and direction of a hand of the body model (for world items).</summary>
     public void HandFrame(bool right, out Vector3 pos, out Quaternion rot)
     {

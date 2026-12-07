@@ -125,7 +125,7 @@ public class CharacterLook : MonoBehaviour
         get
         {
             var a = Environment.GetCommandLineArgs();
-            return Array.IndexOf(a, "--actor-shots") >= 0 || Array.IndexOf(a, "--shotgun-shots") >= 0 || Array.IndexOf(a, "--parkour-shots") >= 0 || Array.IndexOf(a, "--item-shots") >= 0 || Array.IndexOf(a, "--gun-anim-shots") >= 0;
+            return Array.IndexOf(a, "--actor-shots") >= 0 || Array.IndexOf(a, "--shotgun-shots") >= 0 || Array.IndexOf(a, "--parkour-shots") >= 0 || Array.IndexOf(a, "--item-shots") >= 0 || Array.IndexOf(a, "--gun-anim-shots") >= 0 || Array.IndexOf(a, "--pistol-anim") >= 0;
         }
     }
 

@@ -34,6 +34,17 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   **M1911A1** (`PistolItem`, model `M1911Model`, 2026-12-06): a .45 pistol worked part by part like the guns in Receiver (no
   auto-reload, no round counter; slide, magazine, slide stop, safety, hammer and press check each on their own key; the slide
   is a spring-mass model). Controls, mechanics, numbers and how it was checked: `claude/cake/pistol.md`; test `--pistol-shots <dir>`.
+  Hand animation (2026-12-07): `--pistol-anim <dir> [--pistol-anim-dt 0.1] [--pistol-anim-only rack,...]` takes a picture every dt
+  of game time through each act, six views at once (first person, body-fixed right and front left, gun-fixed right, left and
+  above), and logs `wrist off target R/L mm` per frame (`<-- HAND OFF` over 15 mm: the arm couldn't get there);
+  `tools/pistol_anim_sheet.sh <dir>` makes contact sheets. What it found and fixed: the body's arms are short for its hands
+  (upper + fore 0.42 m, wrist to knuckles 0.15 m), so aiming 0.46 m out left the gun floating 8-12 cm in front of both hands;
+  `PistolItem.KeepInReach` now draws the gun back along its bore until every wrist the act needs is within 97 % of the arm
+  (aiming: along the sight line, so the sights stay true; the grip ends ~0.32 m from the eye). Firing grip turned into a
+  handshake on the gun (fingers round the front strap, not down it). Rack = overhand push-pull, canted 40 deg; magazine
+  drawn fingers-down from the pouch, turned upright on the way, seated with the heel of the palm; press check = pinch under the
+  dust cover; cock / decock / slide stop / magazine catch put a thumb tip on the part (`AstronautController.WristForThumbTip`).
+  Hands turn smoothly between holds (no snapping). No separate thumb joint: the safety only leans the hand a third of the way.
   Tests: `--shotgun-shots` (Konami code timing, menu, both guns; pictures `0a_item_menu`, `m1`..`m8`); `--gun-anim-shots <dir>`
   (frame sequences of fire, reload, pump and tube loading at 30 fps game time, third person from the side and first person, plus
   the sounds as WAVs; `tools/gun_anim_sheet.sh <dir>` makes contact sheets).

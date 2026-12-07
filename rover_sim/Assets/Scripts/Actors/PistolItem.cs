@@ -292,10 +292,13 @@ public class PistolItem : ActorItem
     /// <summary>Seconds each act takes (Rack and Check: reach; then as long as the key is held; then the hand comes back).</summary>
     static float Duration(Act a) => a switch
     {
-        Act.MagDrop => 0.35f, Act.MagInsert => 1.25f, Act.Cock => 0.32f, Act.Decock => 0.7f, Act.Safety => 0.2f, Act.SlideStop => 0.22f,
+        Act.MagDrop => 0.45f, Act.MagInsert => 1.25f, Act.Cock => 0.5f, Act.Decock => 0.9f, Act.Safety => 0.26f, Act.SlideStop => 0.32f,
         _ => 0f,
     };
     const float Reach = 0.13f, HandBack = 0.22f;
+    // thumb jobs (s): the thumb gets to the part, works it (the part moves with it), the hand goes back
+    const float MagDropAt = 0.14f, CockFrom = 0.15f, CockDoneAt = 0.32f, DecockFrom = 0.15f, DecockAt = 0.68f, SafetyFrom = 0.08f, SafetyAt = 0.12f,
+                StopFrom = 0.1f, StopAt = 0.14f;
     // magazine change (s): hand to the belt, grab, under the well, in (catch clicks), palm slap, back on the gun
     const float MToPouch = 0.32f, MGrab = 0.4f, MUnder = 0.76f, MSeated = 0.9f, MSlap = 0.98f, MBack = 1.25f;
 
@@ -336,7 +339,7 @@ public class PistolItem : ActorItem
                 break;
             }
             case Act.MagDrop:
-                if (!actDone && t >= 0.07f) { actDone = true; DropMagazine(); }
+                if (!actDone && t >= MagDropAt) { actDone = true; DropMagazine(); }
                 if (t >= Duration(act)) act = Act.None;
                 break;
             case Act.MagInsert:
@@ -349,19 +352,19 @@ public class PistolItem : ActorItem
                 if (t >= MBack) act = Act.None;
                 break;
             case Act.Cock:
-                if (!actDone && t >= 0.22f) { actDone = true; HammerCocked = true; GunSounds.HammerCock(At); }
+                if (!actDone && t >= CockDoneAt) { actDone = true; HammerCocked = true; GunSounds.HammerCock(At); }
                 if (t >= Duration(act)) act = Act.None;
                 break;
             case Act.Decock:
-                if (!actDone && t >= 0.6f) { actDone = true; HammerCocked = false; GunSounds.SafetyClick(At); }
+                if (!actDone && t >= DecockAt) { actDone = true; HammerCocked = false; GunSounds.SafetyClick(At); }
                 if (t >= Duration(act)) act = Act.None;
                 break;
             case Act.Safety:
-                if (!actDone && t >= 0.08f) { actDone = true; Safe = !Safe; GunSounds.SafetyClick(At); }
+                if (!actDone && t >= SafetyAt) { actDone = true; Safe = !Safe; GunSounds.SafetyClick(At); }
                 if (t >= Duration(act)) act = Act.None;
                 break;
             case Act.SlideStop:
-                if (!actDone && t >= 0.08f)
+                if (!actDone && t >= StopAt)
                 {
                     actDone = true; SlideStopUp = false; slideV = 0;     // the spring takes it home (feeding as it passes the magazine)
                     GunSounds.SafetyClick(At);
@@ -519,29 +522,30 @@ public class PistolItem : ActorItem
         // hammer: pushed back by the slide, held by the sear, thumbed, falls in ~3 ms
         float target = HammerCocked ? M1911Model.HammerCockedDeg : M1911Model.HammerDown;
         float t = ActT;
-        if (act == Act.Cock) target = Mathf.Lerp(M1911Model.HammerDown, M1911Model.HammerCockedDeg - 5f, Ease(Seg(t, 0.05f, 0.22f)));
-        else if (act == Act.Decock) target = t < 0.12f ? Mathf.Lerp(M1911Model.HammerCockedDeg, M1911Model.HammerCockedDeg - 5f, Seg(t, 0, 0.12f))
-                                               : Mathf.Lerp(M1911Model.HammerCockedDeg - 5f, M1911Model.HammerDown, Ease(Seg(t, 0.15f, 0.6f)));
+        // the thumb draws it back past the sear (it clicks), or takes its weight off the sear and lets it down slowly
+        if (act == Act.Cock) target = Mathf.Lerp(M1911Model.HammerDown, M1911Model.HammerCockedDeg - 5f, Ease(Seg(t, CockFrom, CockDoneAt)));
+        else if (act == Act.Decock) target = t < DecockFrom + 0.1f ? Mathf.Lerp(M1911Model.HammerCockedDeg, M1911Model.HammerCockedDeg - 5f, Seg(t, DecockFrom, DecockFrom + 0.1f))
+                                               : Mathf.Lerp(M1911Model.HammerCockedDeg - 5f, M1911Model.HammerDown, Ease(Seg(t, DecockFrom + 0.13f, DecockAt)));
         if (s > 0.003f) target = Mathf.Min(target, Mathf.Lerp(M1911Model.HammerDown, M1911Model.HammerCockedDeg - 4f, Mathf.Clamp01((s - 0.003f) / 0.011f)));
         hammerAngle = target > hammerAngle ? Mathf.MoveTowards(hammerAngle, target, 20000f * Time.deltaTime) : target;
         if (hammer != null) hammer.localRotation = Quaternion.Euler(hammerAngle, 0, 0);
         if (trigger != null)
         {
-            bool pulled = triggerHeld || Time.time - triggerAt < 0.12f || act == Act.Decock && t > 0.12f && t < 0.6f;
+            bool pulled = triggerHeld || Time.time - triggerAt < 0.12f || act == Act.Decock && t > DecockFrom + 0.1f && t < DecockAt;
             trigger.localPosition = new Vector3(0, 0, pulled ? -0.003f : 0);
         }
-        float safeT = act == Act.Safety ? Ease(Seg(t, 0, 0.08f)) : 0;
+        float safeT = act == Act.Safety ? Ease(Seg(t, SafetyFrom, SafetyAt)) : 0;
         float safeAngle = (Safe ? 1 - safeT : safeT) * M1911Model.SafetyOnDeg;
         if (safety != null) safety.localRotation = Quaternion.Euler(safeAngle, 0, 0);
         if (stopLever != null)
         {
             float up = SlideStopUp ? 1 : 0;
-            if (act == Act.SlideStop) up = 1 - Ease(Seg(t, 0, 0.08f));
+            if (act == Act.SlideStop) up = 1 - Ease(Seg(t, StopFrom, StopAt));
             stopLever.localRotation = Quaternion.Euler(up * M1911Model.StopUpDeg, 0, 0);
         }
         if (magCatch != null)
         {
-            bool pressed = act == Act.MagDrop && t < 0.2f;
+            bool pressed = act == Act.MagDrop && t > MagDropAt - 0.03f && t < MagDropAt + 0.12f;
             magCatch.localPosition = M1911Model.CatchPos + new Vector3(pressed ? 0.002f : 0, 0, 0);
         }
         // the round: in the chamber, or held on the breech face by the extractor once the slide moves (it comes back with it
@@ -653,19 +657,20 @@ public class PistolItem : ActorItem
         }
     }
 
-    // Where the gun goes for each job, from the eye (look frame: it stays in view, in front of the face like Receiver's): position and (pitch, yaw, roll) in deg.
-    // Rack / check: rolled ~65 deg so the right side (the port, the brass coming out) faces up at the eye and the hand works
-    // the far side; magazine: muzzle well up so the butt (the magazine well) swings towards the eye, canted to the left hand;
-    // hammer: tipped up for the thumb.
+    // Where the gun goes for each job, from the eye (look frame): position and (pitch, yaw, roll) in deg; the muzzle stays
+    // downrange. Rack: drawn in to the middle of the chest, canted ~40 deg inboard (the port up, the brass away from the face)
+    // for the overhand push-pull; press check: up under the eyes, canted so the port faces them; magazine: in the "workspace"
+    // under the chin, muzzle up ~30 deg and the butt turned towards the support hand, the eyes on the well; hammer: tipped up
+    // a little for the support thumb.
     void WorkPose(out Vector3 pos, out Vector3 euler)
     {
         switch (act)
         {
-            case Act.Rack: pos = new Vector3(0.04f, -0.14f, 0.35f); euler = new Vector3(-4, -18, 68); return;
-            case Act.Check: pos = new Vector3(0.05f, -0.11f, 0.27f); euler = new Vector3(-4, 0, 50); return;
-            case Act.MagInsert: pos = new Vector3(0.02f, -0.07f, 0.33f); euler = new Vector3(-48, -12, -18); return;
-            case Act.MagDrop: pos = new Vector3(0.03f, -0.12f, 0.33f); euler = new Vector3(-12, -6, -22); return;
-            case Act.Cock: case Act.Decock: pos = new Vector3(0.03f, -0.11f, 0.31f); euler = new Vector3(-16, -8, 14); return;
+            case Act.Rack: pos = new Vector3(0.02f, -0.19f, 0.3f); euler = new Vector3(-2, -10, 40); return;
+            case Act.Check: pos = new Vector3(0.03f, -0.15f, 0.27f); euler = new Vector3(-8, -8, 45); return;
+            case Act.MagInsert: pos = new Vector3(0.02f, -0.17f, 0.3f); euler = new Vector3(-30, -10, -15); return;
+            case Act.MagDrop: pos = new Vector3(0.04f, -0.15f, 0.33f); euler = new Vector3(-10, -6, -18); return;
+            case Act.Cock: case Act.Decock: pos = new Vector3(0.04f, -0.15f, 0.32f); euler = new Vector3(-10, -6, 10); return;
             default: pos = HipLocal; euler = new Vector3(0, 0, 8); return;      // thumb jobs: a slight cant
         }
     }
@@ -687,13 +692,20 @@ public class PistolItem : ActorItem
         Vector3 adsPos = L.position + adsRot * new Vector3(0, -M1911Model.SightLine, aimEyeToGrip);
         Vector3 p = Vector3.Lerp(hipPos, adsPos, a);
         Quaternion q = Quaternion.Slerp(hipRot, adsRot, a);
+        // within the arms' reach: drawn back along the bore until both wrists get to the grip (the body's arms are short for
+        // its hands: held all the way out, the gun would float in front of them); aiming, that is along the line of sight
+        float pulled = KeepInReach(body, ref p, q, true, 0);
         float w = WorkWeight;
         if (w > 0)
         {
             WorkPose(out var wp, out var we);
             p = Vector3.Lerp(p, L.TransformPoint(wp), w);
             q = Quaternion.Slerp(q, L.rotation * Quaternion.Euler(we), w);
+            // racking: push-pull, the gun hand pushes the frame forward as the support hand pulls the slide back (half each)
+            if (act == Act.Rack) p += q * Vector3.forward * (slideS * 0.5f * w);
+            pulled += KeepInReach(body, ref p, q, LeftOnGrip, w);
         }
+        LastPullBack = pulled;
         // walking bob, breathing and tremor while aiming, lag behind the look, recoil (about the grip)
         float speed = new Vector2(body.Velocity.x, body.Velocity.z).magnitude, walk = Mathf.Clamp01(speed / 1.5f) * (1 - 0.6f * a);
         p += q * new Vector3(Mathf.Sin(bobPhase) * 0.006f, Mathf.Abs(Mathf.Cos(bobPhase)) * 0.008f - 0.004f, 0) * walk;
@@ -710,111 +722,283 @@ public class PistolItem : ActorItem
         gunPos = p; gunRot = q;
     }
 
+    /// <summary>Draw the gun back along its bore until the right wrist (and the left on the grip, or on the slide while
+    /// racking / press-checking, weighted by <paramref name="work"/>) is within reach. Returns how far (m).</summary>
+    float KeepInReach(AstronautController body, ref Vector3 p, Quaternion q, bool leftOnGrip, float work)
+    {
+        float pulled = 0;
+        float rr = body.ArmReach(true, out var shR) * ReachUse, rl = body.ArmReach(false, out var shL) * ReachUse;
+        for (int it = 0; it < 4; it++)
+        {
+            GripWrists(body, p, q, out var wr, out var wl, out _, out _, out _, out _);
+            float excess = Vector3.Distance(wr, shR) - rr;
+            if (leftOnGrip) excess = Mathf.Max(excess, Vector3.Distance(wl, shL) - rl);
+            else if (work > 0 && (act == Act.Rack || act == Act.Check))
+            {
+                Vector3 lw = act == Act.Rack ? SlideWrist(body, p, q, out _, out _) : PinchWrist(body, p, q, out _, out _);
+                excess = Mathf.Max(excess, (Vector3.Distance(lw, shL) - rl) * work);
+            }
+            if (work > 0 && (act == Act.MagDrop || act == Act.Safety || act == Act.Cock || act == Act.Decock || act == Act.SlideStop))
+            {
+                Vector3 tw = ThumbWrist(body, p, q, out bool rightThumb, out _, out _);
+                excess = Mathf.Max(excess, (Vector3.Distance(tw, rightThumb ? shR : shL) - (rightThumb ? rr : rl)) * work);
+            }
+            if (excess <= 1e-4f) break;
+            p -= q * Vector3.forward * (excess * 1.1f);
+            pulled += excess * 1.1f;
+        }
+        return pulled;
+    }
+
+    /// <summary>Fraction of the arm's full length the wrist may be from the shoulder (a straight arm locks and looks wrong).</summary>
+    const float ReachUse = 0.97f;
+    /// <summary>m the gun was drawn back this frame to stay in the arms' reach (tests).</summary>
+    public float LastPullBack { get; private set; }
+    /// <summary>The support hand stays on the grip during this act (it is part of the reach the gun keeps within).</summary>
+    bool LeftOnGrip => act != Act.Rack && act != Act.Check && act != Act.MagInsert;
+
+    /// <summary>Both hands on the grip of a gun at (p, q): wrist targets and hand directions.</summary>
+    void GripWrists(AstronautController body, Vector3 p, Quaternion q, out Vector3 wr, out Vector3 wl, out Vector3 rf, out Vector3 rt, out Vector3 lf, out Vector3 lt)
+    {
+        Vector3 f = q * Vector3.forward, u = q * Vector3.up, r = q * Vector3.right;
+        // right hand high on the grip, web under the tang, a handshake turned onto the gun: the back of the hand along the
+        // forearm (forward, a little down), palm on the right stock and the back strap, fingers round the front strap to the
+        // left, thumb up and forward along the frame's left side (palm = fingers x thumb faces left)
+        rf = (f * 0.93f - u * 0.3f - r * 0.12f).normalized; rt = (f * 0.7f + u * 0.4f - r * 0.6f).normalized;
+        wr = body.WristForGrip(true, p + q * M1911Model.GripRight, rf, rt);
+        // support hand: wrapped over the right hand's fingers from the left, thumb forward under the slide stop
+        lf = (f * 0.45f - u * 0.6f + r * 0.55f).normalized; lt = (f * 0.95f + u * 0.15f - r * 0.1f).normalized;
+        wl = body.WristForGrip(false, p + q * M1911Model.GripLeft, lf, lt);
+    }
+
     public override void ArmTargets(AstronautController body, ref HandTarget right, ref HandTarget left)
     {
         ComputePose(body);
         Vector3 f = gunRot * Vector3.forward, u = gunRot * Vector3.up, r = gunRot * Vector3.right;
         var t = body.transform;
         float a = Mathf.SmoothStep(0, 1, Aim);
-        // right hand high on the grip, web under the tang: knuckles down the front strap, thumb forward along the frame's left side
-        Vector3 rf = (f * 0.55f - u * 0.6f - r * 0.35f).normalized, rt = (f * 0.85f + u * 0.15f - r * 0.4f).normalized;
+        GripWrists(body, gunPos, gunRot, out var wr, out var support, out var rf, out var rt, out var lf, out var lt);
         right.active = right.ik = true;
-        right.position = body.WristForGrip(true, GunToWorld(M1911Model.GripRight), rf, rt);
+        right.position = wr;
         right.fingers = rf; right.thumb = rt; right.grip = 0.95f;
         right.hasPole = true; right.pole = t.position + t.up * Mathf.Lerp(0.85f, 1.15f, a) + t.right * Mathf.Lerp(0.5f, 0.35f, a) - t.forward * 0.1f;
-        // support hand: wrapped over the right hand's fingers from the left, thumb forward under the slide stop
-        Vector3 lf = (f * 0.45f - u * 0.6f + r * 0.55f).normalized, lt = (f * 0.95f + u * 0.15f - r * 0.1f).normalized;
-        Vector3 support = body.WristForGrip(false, GunToWorld(M1911Model.GripLeft), lf, lt);
         left.active = left.ik = true;
         left.position = support; left.fingers = lf; left.thumb = lt; left.grip = 0.85f;
         left.hasPole = true; left.pole = t.position + t.up * Mathf.Lerp(0.85f, 1.15f, a) - t.right * Mathf.Lerp(0.55f, 0.4f, a) - t.forward * 0.1f;
         handMagShown = false;
+        float T = ActT;
         switch (act)
         {
-            case Act.Rack: SlideHand(body, ref left, support); break;
-            case Act.Check: PinchHand(body, ref left, support); break;
+            case Act.Rack: SlideHand(body, ref left, support, lf, lt); break;
+            case Act.Check: PinchHand(body, ref left, support, lf, lt); break;
             case Act.MagInsert: MagHand(body, ref left, support, lf, lt); break;
             case Act.MagDrop:
             {
-                // the support hand comes off a little (out of the magazine's way) and back
-                float x = Mathf.Sin(Mathf.PI * Seg(ActT, 0, Duration(Act.MagDrop)));
-                left.position = support - u * 0.03f * x - r * 0.05f * x; left.grip = Mathf.Lerp(0.85f, 0.4f, x);
+                Vector3 b = ThumbWrist(body, gunPos, gunRot, out _, out var tf, out var tt);
+                ThumbOn(ref right, wr, rf, rt, b, tf, tt, 0.6f * Seg(T, 0, MagDropAt - 0.03f) * (1 - Seg(T, MagDropAt + 0.12f, Duration(act))), 0.95f, 0.8f);
+                // the support hand eases off (out of the magazine's way) and back
+                float x = Mathf.Sin(Mathf.PI * Seg(T, 0, Duration(act)));
+                left.position = support - u * 0.015f * x - r * 0.02f * x; left.grip = Mathf.Lerp(0.85f, 0.5f, x);
+                break;
+            }
+            case Act.Safety:
+            {
+                Vector3 b = ThumbWrist(body, gunPos, gunRot, out _, out var tf, out var tt);
+                // the body has no thumb joint of its own to flex: the hand only leans a third of the way towards it
+                ThumbOn(ref right, wr, rf, rt, b, tf, tt, 0.35f * Seg(T, 0, SafetyFrom) * (1 - Seg(T, SafetyAt + 0.04f, Duration(act))), 0.95f, 0.95f);
+                break;
+            }
+            case Act.Cock: case Act.Decock:
+            {
+                Vector3 b = ThumbWrist(body, gunPos, gunRot, out _, out var tf, out var tt);
+                float on = act == Act.Cock ? CockFrom : DecockFrom, off = act == Act.Cock ? CockDoneAt + 0.02f : DecockAt + 0.02f;
+                ThumbOn(ref left, support, lf, lt, b, tf, tt, Seg(T, 0, on) * (1 - Seg(T, off, Duration(act))), 0.85f, 0.3f);
+                break;
+            }
+            case Act.SlideStop:
+            {
+                Vector3 b = ThumbWrist(body, gunPos, gunRot, out _, out var tf, out var tt);
+                ThumbOn(ref left, support, lf, lt, b, tf, tt, Seg(T, 0, StopFrom) * (1 - Seg(T, StopAt + 0.04f, Duration(act))), 0.85f, 0.6f);
                 break;
             }
         }
+        LastWristTargets = (right.position, left.position);
     }
 
-    // left hand over the top of the slide at its rear serrations (palm down, fingers down the right side, thumb on the left
-    // pointing back), pulling it; to it from the grip, and back after
-    void SlideHand(AstronautController body, ref HandTarget left, Vector3 support)
+    /// <summary>The wrist targets handed to the body last (tests: did the hands get there?).</summary>
+    public (Vector3 right, Vector3 left) LastWristTargets { get; private set; }
+
+    /// <summary>The thumb jobs, for a gun at (p, q): which hand, where its wrist goes to put the thumb on the part, and how the
+    /// hand is turned. Magazine catch: the right thumb turns in onto the button and presses it (the hand shifts round the grip,
+    /// the support hand holds the gun meanwhile). Safety: the right thumb on its shelf pushes it down (off) or up from under it
+    /// (on). Hammer: the support thumb comes up over the back of the gun onto the spur and rides it (back to cock; held back,
+    /// trigger, then let down to decock). Slide stop: the support thumb rides up onto its pad and presses it down.</summary>
+    Vector3 ThumbWrist(AstronautController body, Vector3 p, Quaternion q, out bool right, out Vector3 tf, out Vector3 tt)
     {
-        Vector3 f = gunRot * Vector3.forward, u = gunRot * Vector3.up, r = gunRot * Vector3.right;
-        Vector3 fingers = (r * 0.75f - u * 0.6f).normalized, thumb = (-f * 0.85f - u * 0.4f).normalized;
-        Vector3 grip = GunToWorld(new Vector3(0.002f, M1911Model.SlideTop + 0.006f, M1911Model.SlideRear + 0.014f - slideS));
-        Vector3 onSlide = body.WristForGrip(false, grip, fingers, thumb);
-        Vector3 lift = u * 0.04f - r * 0.03f;
-        float w;
-        if (releaseAt < 0) w = Seg(ActT, 0, Reach);
-        else w = 1 - Seg(Time.time - releaseAt, 0, HandBack);
-        // let go: the hand opens and springs up off the slide on its way back
-        left.position = Arc(support, onSlide + (releaseAt >= 0 ? lift * 0.6f : Vector3.zero), w, lift);
-        if (w > 0.5f) { left.fingers = fingers; left.thumb = thumb; }
-        left.grip = releaseAt < 0 && w >= 1 ? 0.8f : 0.35f;
+        Vector3 f = q * Vector3.forward, u = q * Vector3.up, r = q * Vector3.right;
+        Vector3 W(Vector3 local) => p + q * local;
+        float T = ActT;
+        switch (act)
+        {
+            case Act.MagDrop:
+            {
+                right = true;
+                tf = (f * 0.93f - u * 0.3f - r * 0.12f).normalized; tt = (f * 0.35f - r * 0.9f - u * 0.25f).normalized;
+                bool press = T > MagDropAt - 0.03f && T < MagDropAt + 0.12f;
+                return body.WristForThumbTip(true, W(M1911Model.CatchPos + new Vector3(press ? -0.0025f : -0.0065f, 0, 0)), tf, tt);
+            }
+            case Act.Safety:
+            {
+                right = true;
+                tf = (f * 0.93f - u * 0.3f - r * 0.12f).normalized; tt = (f * 0.7f + u * 0.4f - r * 0.6f).normalized;
+                float ang = safety != null ? safety.localEulerAngles.x : 0;
+                return body.WristForThumbTip(true, W(M1911Model.SafetyPivot + Quaternion.Euler(ang, 0, 0) * new Vector3(-0.0045f, 0, 0.02f)) + u * (Safe ? 0.004f : -0.004f), tf, tt);
+            }
+            case Act.Cock: case Act.Decock:
+            {
+                right = false;
+                tf = (r * 0.8f + f * 0.2f - u * 0.5f).normalized; tt = (-f * 0.6f + u * 0.7f - r * 0.2f).normalized;
+                return body.WristForThumbTip(false, W(M1911Model.HammerPivot + Quaternion.Euler(hammerAngle, 0, 0) * new Vector3(0, 0.026f, -0.012f)), tf, tt);
+            }
+            case Act.SlideStop:
+            {
+                right = false;
+                tf = (f * 0.45f - u * 0.6f + r * 0.55f).normalized; tt = (f * 0.8f + u * 0.35f - r * 0.2f).normalized;
+                float ang = stopLever != null ? stopLever.localEulerAngles.x : 0;
+                return body.WristForThumbTip(false, W(M1911Model.StopPivot + Quaternion.Euler(ang, 0, 0) * new Vector3(-0.0042f, 0.006f, -0.028f)), tf, tt);
+            }
+            default: right = true; tf = f; tt = u; return p;
+        }
     }
 
-    // press check, the 1911 pinch: the support hand under the gun, thumb in the front of the trigger guard, index finger on
-    // the front of the slide (its lower edge by the recoil spring plug): squeezing moves the slide back 10 mm; nothing of the
-    // hand is over the port
-    void PinchHand(AstronautController body, ref HandTarget left, Vector3 support)
+    /// <summary>A hand that leaves its place on the grip (a, its directions) to put its thumb on a part (b), by weight x.</summary>
+    static void ThumbOn(ref HandTarget h, Vector3 a, Vector3 af, Vector3 at, Vector3 b, Vector3 bf, Vector3 bt, float x, float gripA, float gripB)
     {
-        Vector3 f = gunRot * Vector3.forward, u = gunRot * Vector3.up, r = gunRot * Vector3.right;
-        Vector3 fingers = (u * 0.75f + f * 0.45f - r * 0.2f).normalized, thumb = (-f * 0.9f + u * 0.2f).normalized;
-        Vector3 grip = GunToWorld(new Vector3(-0.014f, 0.012f, 0.1f - slideS * 0.5f));
-        Vector3 at = body.WristForGrip(false, grip, fingers, thumb);
-        float w = releaseAt < 0 ? Seg(ActT, 0, Reach) : 1 - Seg(Time.time - releaseAt, 0, HandBack);
-        left.position = Arc(support, at, w, -u * 0.03f - r * 0.03f);
-        if (w > 0.4f) { left.fingers = fingers; left.thumb = thumb; }
-        left.grip = Mathf.Lerp(0.85f, 0.6f, w);
+        float e = Ease(x);
+        h.position = Vector3.Lerp(a, b, e);
+        var q = Quaternion.Slerp(Quaternion.LookRotation(af, at), Quaternion.LookRotation(bf, bt), e);
+        h.fingers = q * Vector3.forward; h.thumb = q * Vector3.up; h.grip = Mathf.Lerp(gripA, gripB, e);
     }
 
-    // the support hand fetches a magazine from the pouch on the belt (front left) and pushes it into the well
+    /// <summary>A hand going from one place and turn to another (an arc through <paramref name="bulge"/>), turning on the way.</summary>
+    static void Move(ref HandTarget h, Vector3 a, Vector3 af, Vector3 at, Vector3 b, Vector3 bf, Vector3 bt, float x, Vector3 bulge)
+    {
+        h.position = Arc(a, b, x, bulge);
+        var q = Quaternion.Slerp(Quaternion.LookRotation(af, at), Quaternion.LookRotation(bf, bt), Ease(x));
+        h.fingers = q * Vector3.forward; h.thumb = q * Vector3.up;
+    }
+
+    // overhand rack: the support hand over the top of the slide at its rear serrations (palm down on it, fingers down the
+    // right side, heel of the hand on the left, thumb pointing back), clamps it and pulls it back (push-pull, see ComputePose);
+    // let go at the back, the hand opens and springs up off the slide on its way back to the grip
+    Vector3 SlideWrist(AstronautController body, Vector3 p, Quaternion q, out Vector3 fingers, out Vector3 thumb)
+    {
+        Vector3 f = q * Vector3.forward, u = q * Vector3.up, r = q * Vector3.right;
+        fingers = (r * 0.75f - u * 0.6f + f * 0.1f).normalized; thumb = (-f * 0.85f - u * 0.4f).normalized;
+        return body.WristForGrip(false, p + q * new Vector3(0.002f, M1911Model.SlideTop + 0.004f, M1911Model.SlideRear + 0.016f - slideS), fingers, thumb);
+    }
+
+    void SlideHand(AstronautController body, ref HandTarget left, Vector3 support, Vector3 lf, Vector3 lt)
+    {
+        Vector3 u = gunRot * Vector3.up, r = gunRot * Vector3.right;
+        Vector3 onSlide = SlideWrist(body, gunPos, gunRot, out var fingers, out var thumb);
+        Vector3 lift = u * 0.05f - r * 0.02f;
+        if (releaseAt < 0)
+        {
+            Move(ref left, support, lf, lt, onSlide, fingers, thumb, Seg(ActT, 0, Reach), lift);
+            left.grip = handOnSlide ? 0.8f : Mathf.Lerp(0.85f, 0.3f, Seg(ActT, 0, Reach));
+        }
+        else
+        {
+            float x = Seg(Time.time - releaseAt, 0, HandBack);
+            Move(ref left, onSlide + lift * 0.5f, fingers, thumb, support, lf, lt, x, lift * 0.5f);
+            left.grip = Mathf.Lerp(0.2f, 0.85f, x);
+        }
+    }
+
+    // press check, the 1911 pinch: the support hand under the dust cover, palm up, thumb back into the front of the trigger
+    // guard, the fingers curled up round the front of the slide by the bushing: squeezing draws the slide back 10 mm (the
+    // fingers go with it), and nothing of the hand is over the port
+    Vector3 PinchWrist(AstronautController body, Vector3 p, Quaternion q, out Vector3 fingers, out Vector3 thumb)
+    {
+        Vector3 f = q * Vector3.forward, u = q * Vector3.up, r = q * Vector3.right;
+        fingers = (f * 0.85f + u * 0.45f).normalized; thumb = (-r * 0.7f - f * 0.45f).normalized;
+        return body.WristForGrip(false, p + q * new Vector3(-0.004f, 0.008f, 0.075f - slideS * 0.8f), fingers, thumb);
+    }
+
+    void PinchHand(AstronautController body, ref HandTarget left, Vector3 support, Vector3 lf, Vector3 lt)
+    {
+        Vector3 u = gunRot * Vector3.up, r = gunRot * Vector3.right;
+        Vector3 at = PinchWrist(body, gunPos, gunRot, out var fingers, out var thumb);
+        float x = releaseAt < 0 ? Seg(ActT, 0, Reach) : 1 - Seg(Time.time - releaseAt, 0, HandBack);
+        Move(ref left, support, lf, lt, at, fingers, thumb, x, -u * 0.04f - r * 0.02f);
+        left.grip = Mathf.Lerp(0.85f, handOnSlide ? 0.8f : 0.55f, x);
+    }
+
+    // the support hand fetches a magazine from the pouch on the belt (front left) and pushes it into the well: it reaches down
+    // over the pouch (fingers down, palm to the body) and draws the magazine up by its top, turns it upright on the way
+    // (the hand under it, index side along its front), puts it in the well and seats it with the heel of the palm on the
+    // floorplate, then wraps straight back round the grip
     void MagHand(AstronautController body, ref HandTarget left, Vector3 support, Vector3 lf, Vector3 lt)
     {
         float t = ActT;
         Quaternion B = body.transform.rotation;
+        Vector3 bU = B * Vector3.up, bR = B * Vector3.right, bF = B * Vector3.forward;
         Vector3 pouch = body.Look.position + B * new Vector3(-0.13f, -0.6f, 0.1f);
         Quaternion pouchRot = B * Quaternion.Euler(-8, 0, 0);
         Quaternion seatRot = gunRot * M1911Model.MagSeatRot;
         Vector3 seat = GunToWorld(M1911Model.MagSeat);
-        Vector3 below = seat - seatRot * Vector3.up * 0.06f + seatRot * Vector3.forward * 0.004f;
-        Vector3 outward = -(B * Vector3.right) * 0.07f + B * Vector3.forward * 0.05f;
-        // the hand on the magazine: metacarpals up its side, palm on its left side, thumb back (holds it by the lower half)
-        Vector3 HandOn(Vector3 magTop, Quaternion magRot, out Vector3 fingers, out Vector3 thumb)
+        Vector3 below = seat - seatRot * Vector3.up * 0.05f + seatRot * Vector3.forward * 0.006f;
+        Vector3 outward = -bR * 0.06f + bF * 0.06f;
+        // the hand on the magazine, in the magazine's frame: from above by its top (at the pouch), and from under it
+        // (carrying and inserting): grip point, fingers, thumb
+        Vector3 Hold(Vector3 magTop, Quaternion magRot, float upright, out Vector3 fingers, out Vector3 thumb)
         {
-            fingers = magRot * Vector3.up; thumb = -(magRot * Vector3.forward);
-            return body.WristForGrip(false, magTop + magRot * new Vector3(-0.004f, -0.075f, -0.004f), fingers, thumb);
+            var qa = Quaternion.LookRotation(-bU, bR);                                      // fingers down, palm to the body
+            var qm = Quaternion.LookRotation(Vector3.Slerp(bF, -bU, 0.3f), bU);            // halfway: fingers forward
+            var qb = Quaternion.LookRotation(magRot * Vector3.up, -(magRot * Vector3.forward));   // under it, fingers up its side
+            var qh = upright < 0.5f ? Quaternion.Slerp(qa, qm, Ease(upright * 2)) : Quaternion.Slerp(qm, qb, Ease(upright * 2 - 1));
+            fingers = qh * Vector3.forward; thumb = qh * Vector3.up;
+            Vector3 gp = magTop + magRot * Vector3.Lerp(new Vector3(0, -0.028f, 0.002f), new Vector3(-0.004f, -0.075f, -0.004f), Ease(upright));
+            return body.WristForGrip(false, gp, fingers, thumb);
         }
-        Vector3 pouchWrist = HandOn(pouch, pouchRot, out var pf, out var pt);
-        if (t < MToPouch) { left.position = Arc(support, pouchWrist, Seg(t, 0, MToPouch), outward); left.grip = 0.3f; return; }
-        Vector3 magPos; Quaternion magRot;
-        if (t < MGrab) { magPos = pouch; magRot = pouchRot; }
-        else if (t < MUnder) { float x = Seg(t, MGrab, MUnder); magPos = Arc(pouch, below, x, outward); magRot = Quaternion.Slerp(pouchRot, seatRot, Ease(x)); }
-        else if (t < MSeated) { magPos = Vector3.Lerp(below, seat, Ease(Seg(t, MUnder, MSeated))); magRot = seatRot; }
-        else
+        if (t < MToPouch)
         {
-            // seated: the palm slaps the floorplate, then the hand goes back round the grip
-            Vector3 baseP = seat - seatRot * Vector3.up * (M1911Model.MagLength + 0.004f);
-            Vector3 palmUpF = seatRot * Vector3.forward, palmUpT = -(seatRot * Vector3.right);
-            Vector3 slap = body.WristForGrip(false, baseP - seatRot * Vector3.up * 0.012f, palmUpF, palmUpT);
-            if (t < MSlap) { float x = Seg(t, MSeated, MSlap); left.position = Vector3.Lerp(slap - seatRot * Vector3.up * 0.03f, slap, x * x); left.fingers = palmUpF; left.thumb = palmUpT; left.grip = 0.2f; return; }
-            float y = Seg(t, MSlap, MBack);
-            left.position = Arc(slap, support, y, -(gunRot * Vector3.right) * 0.04f);
-            if (y < 0.5f) { left.fingers = palmUpF; left.thumb = palmUpT; } else { left.fingers = lf; left.thumb = lt; }
-            left.grip = Mathf.Lerp(0.2f, 0.85f, y);
+            Vector3 pw = Hold(pouch, pouchRot, 0, out var pf, out var pt);
+            Move(ref left, support, lf, lt, pw, pf, pt, Seg(t, 0, MToPouch), outward);
+            left.grip = Mathf.Lerp(0.85f, 0.3f, Seg(t, 0, MToPouch * 0.5f));
             return;
         }
-        left.position = HandOn(magPos, magRot, out var mf, out var mt);
-        left.fingers = mf; left.thumb = mt; left.grip = 0.7f;
+        Vector3 magPos; Quaternion magRot; float upr;
+        if (t < MGrab) { magPos = pouch + pouchRot * Vector3.up * 0.03f * Ease(Seg(t, MGrab - 0.05f, MGrab)); magRot = pouchRot; upr = 0; }
+        else if (t < MUnder)
+        {
+            float x = Seg(t, MGrab, MUnder);
+            magPos = Arc(pouch + pouchRot * Vector3.up * 0.03f, below, x, outward + bU * 0.03f); magRot = Quaternion.Slerp(pouchRot, seatRot, Ease(x)); upr = Ease(Seg(x, 0, 0.75f));
+        }
+        else if (t < MSeated) { magPos = Vector3.Lerp(below, seat, Ease(Seg(t, MUnder, MSeated))); magRot = seatRot; upr = 1; }
+        else
+        {
+            // seated: the heel of the palm drives the floorplate home (fingers forward round the front strap), then the hand
+            // wraps back round the grip
+            Vector3 plate = seat - seatRot * Vector3.up * M1911Model.MagLength;
+            Vector3 hf = (seatRot * Vector3.forward * 0.9f + seatRot * Vector3.up * 0.3f).normalized, ht = -(seatRot * Vector3.right);
+            Vector3 slap = body.WristForGrip(false, plate - seatRot * Vector3.up * 0.022f + seatRot * Vector3.forward * 0.05f, hf, ht);
+            if (t < MSlap)
+            {
+                float x = Seg(t, MSeated, MSlap);
+                Vector3 from = Hold(seat, seatRot, 1, out var sf, out var st);
+                Move(ref left, from, sf, st, slap, hf, ht, x * x, seatRot * Vector3.down * 0.02f);
+                left.grip = Mathf.Lerp(0.7f, 0.45f, x);
+                return;
+            }
+            float y = Seg(t, MSlap, MBack);
+            Move(ref left, slap, hf, ht, support, lf, lt, y, -(gunRot * Vector3.right) * 0.02f);
+            left.grip = Mathf.Lerp(0.45f, 0.85f, y);
+            return;
+        }
+        left.position = Hold(magPos, magRot, upr, out var mf, out var mt);
+        left.fingers = mf; left.thumb = mt; left.grip = Mathf.Lerp(0.75f, 0.7f, upr);
         handMagShown = true; handMagPos = magPos; handMagRot = magRot;
     }
 
