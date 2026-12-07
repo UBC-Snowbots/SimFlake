@@ -17,6 +17,7 @@ fixed, and what is still open). `CLAUDE.md` keeps a short overview and a pointer
 | [robots.md](robots.md) | Scenes list, rover prefabs (chassis_2024, mini_rover and chassis_2026 builders: zero pose, rocker differential, looks, hulls, estimates), adding a robot, importing URDFs |
 | [worlds.md](worlds.md) | ChassisPlayground features, procedural sky / time of day / weather (`SkyEnvironment`), BadlandsTraversal builder |
 | [astrobiology.md](astrobiology.md) | The ASTROBIOLOGY task (rules 1.b, Q&A, where URC holds it, our C2 and why, places worth a look, the NRCS soil survey of the site, TaskSite task switching, RoverFlake2's science contract, what's still to come) |
+| [servicing.md](servicing.md) | The SERVICING task (rules 1.d, Q&A, the course we picked south of the autonomy C2, the lander, the static stand-ins for drawer / panel / fuel hose / tube / cache, what's still to come) |
 | [urc-site.md](urc-site.md) | UrcAutonomySite: real data pipeline, frame, soil map, ground relief, stones (size-frequency law, stamped into the soil, tyre rays, sinking, loose stones), ride measurements, limits |
 | [title-screen.md](title-screen.md) | Title screen: scene builder, truck and props, menu, night lights, how START hands over to the world, test flags |
 | [sim-menu.md](sim-menu.md) | Esc menu tabs, rover swap, ADVANCED tuning page, keyboard drive, cameras, `--sim-menu-shots`, local saves |

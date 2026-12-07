@@ -5,9 +5,10 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 /// <summary>
-/// A world that holds more than one URC task (UrcAutonomySite: AUTONOMY, ASTROBIOLOGY), each with its own C2, rover start
+/// A world that holds more than one URC task (UrcAutonomySite: AUTONOMY, ASTROBIOLOGY, SERVICING), each with its own C2, rover start
 /// and objects. The task is picked on the title screen (TASK row), in Esc > ROVER AND WORLD, by the multiplayer host, or with
-/// <c>--task astrobiology</c>; the scene's first task is the default.
+/// <c>--task astrobiology</c> / <c>--task servicing</c>; the scene's first task is the default. A task may share the first one's C2
+/// (servicing: no <see cref="Task.origin"/>, the scene stays where it is saved).
 ///
 /// In Awake, before any other script of the world starts (execution order -10000), the chosen task:
 ///   - switches its own objects on and the other tasks' off (<see cref="Task.only"/>),
@@ -17,7 +18,7 @@ using UnityEngine.SceneManagement;
 ///     precision far from the origin (850 m out: ~0.06 mm, enough for sub-mm faces to z-fight), so each task is centred on
 ///     its own area, as the saved scene is centred on the first task's (claude/urc-site.md, "Shifted scene").
 /// Positions are marker transforms under each task's group, so they move with the scene wherever it is shifted (the builder
-/// works in site coordinates). Built by UrcSiteBuilder (BuildTasks); see claude/astrobiology.md.
+/// works in site coordinates). Built by UrcSiteBuilder (BuildTasks); see claude/astrobiology.md and claude/servicing.md.
 /// </summary>
 [DefaultExecutionOrder(-10000)]
 public class TaskSite : MonoBehaviour
@@ -25,7 +26,7 @@ public class TaskSite : MonoBehaviour
     [Serializable]
     public class Task
     {
-        public string id;                   // "autonomy", "astrobiology": what --task and the menus use
+        public string id;                   // "autonomy", "astrobiology", "servicing": what --task and the menus use
         [Tooltip("Becomes the Unity origin when this task is chosen (its C2). None = the scene stays where it is saved.")]
         public Transform origin;
         [Tooltip("Rover start: position on the ground, facing the way the rover leaves.")]
@@ -55,6 +56,7 @@ public class TaskSite : MonoBehaviour
         {
             ("autonomy", "AUTONOMY", "Route finding to two AR posts, astronaut assistance (rules 1.e). C2 on the URC staging area; the staged servicing lander."),
             ("astrobiology", "ASTROBIOLOGY", "Pick sites of biological interest within 0.5 km of the C2 (rules 1.b): badlands, a wash, a butte. Sites are not marked."),
+            ("servicing", "SERVICING", "Equipment servicing (rules 1.d): the mock lander 90 m south of the autonomy C2. Keyboard, locks, valve, controls work; drawer, panel, hose, cache are static stand-ins."),
         },
     };
 

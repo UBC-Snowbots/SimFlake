@@ -62,15 +62,15 @@ the rules and what each mission needs, and `claude/urc-interactables.md` for eve
   read signs held by astronauts (actors + `SignItem` already exist), search large areas, out of radio line of sight. Terrain
   up to 1 km with drops and steep loose slopes. The URC North site in the same lidar tile is the obvious place
   (`tools/urc_site/fetch_data.py` + `process_data.py` for a new area, then a builder like `UrcSiteBuilder`).
-- **Equipment servicing (1.d):** a mock lander within 100 m on flat ground: drawer for a cache, latch panel, keyboard
-  typing with 2 cm ArUco 4x4_50 tags, key between tubular locks (1 cm tags), 1.5" cam-lock hose, 1/4-turn valve, buttons,
-  switches, knobs. Mostly arm work (`ArmController`, breakage, gripper squeeze).
+- **Equipment servicing (1.d):** the task and its course exist (2026-12-07, `servicing.md`: the autonomy C2, the mock lander 90 m
+  south; keyboard, locks + key, valve, buttons / switches / knobs work). Still wanted: working drawer, latched hinged panel, cache
+  (lid, lock, handle) and sample tube, push-on 1.5" cam-lock hose (static stand-ins now), a scoring helper.
 - **Astrobiology (1.b):** the task and its site exist (2026-12-06, `astrobiology.md`: own C2 on the URC site, staked 0.5 km boundary,
   places worth a look, the NRCS soil survey in `nrcs_soils.json`). Still wanted: the ROVER LAB from the team's CAD as a URDF (no
   placeholder), a sub-surface / sample model (digging into the soil grid with the survey's horizons, biology ground truth), a PTZ
   panorama camera on RoverFlake2's `/ip_camera` + `/ptz/control`, a scoring helper. Details in `astrobiology.md`, "Not done".
 - **Other competitions:** CIRC-style worlds (BadlandsTraversal is a start), ERC.
-- A new task on an existing site: a `TaskSite` entry (markers, `only` objects) from the builder plus `TaskSite.Catalog`; see `astrobiology.md`.
+- A new task on an existing site: a `TaskSite` entry (markers, `only` objects) from the builder plus `TaskSite.Catalog`; see `astrobiology.md`, `servicing.md` (same C2, no shift).
 - Every new world: add it to the player build list (scenes in `SimFlake > Build Linux Player`, the personal build's
   `-scenes` list), give it a `SkyEnvironment`, and a `WorldBlurb` line in `SimMenu`.
 

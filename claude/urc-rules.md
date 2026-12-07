@@ -102,7 +102,7 @@ Positions are site coordinates (metres from the centre of the square mile); the 
 | Rock pick hammer | (-514, 554) | 1.e.viii | The `RockPick_KEILEOHO` prop (since 2026-11-30): the linked KEILEOHO 32 oz rock pick, 300 mm, 0.885 kg from its shape, lying on its side, with `/sim/hammer/pose` and `/sim/hammer/lifted` (Fetch's "lifted off the ground"). See `claude/props.md`. Swap it in place after changing the prefab: `UrcSiteBuilder.UpdateHammerFromCommandLine` (no world rebuild). |
 | C2 station + 3 m mast | (-608, 588) | 2.c.iv, 1.e.xvi | Canopy, tables, laptops. The mast is what the T2 line-of-sight check uses. |
 | Start gate, drone pad, mission start | see csv | 1.e.xii, xiv | Posts, pad, blue flag |
-| Equipment servicing props (staged) | (-601.7, 590.9), 7 m in front-left of the C2 (Unity (-1.7, 0.9)) | 1.d, 1.e.viii | Since 2026-12-01, for pictures and a start on the real task: the **mock lander** (the Warehouse's PLACEHOLDER: keyboard panel with tags and e-paper display, tubular locks and key, valve, buttons, switches, knobs; `/sim/keyboard/*`, `/sim/lander/*`) on a steel plinth, a second rock pick hammer **without** ROS, an AR post with **id 3**. The lander faces away from the C2, so the C2 is behind it seen from the front. `UrcSiteBuilder.BuildServicingProps`; rebuild in place with `UpdateServicingFromCommandLine [-screenshots dir]`. Photo setup: `--servicing-photo` (`claude/props.md`). Disable the group for autonomy runs if an extra tag near the start gets in the way. |
+| Equipment servicing props (staged) | (-601.7, 590.9), 7 m in front-left of the C2 (Unity (-1.7, 0.9)) | 1.d, 1.e.viii | Since 2026-12-01, for pictures and a start on the real task: the **mock lander** (the Warehouse's PLACEHOLDER: keyboard panel with tags and e-paper display, tubular locks and key, valve, buttons, switches, knobs; `/sim/keyboard/*`, `/sim/lander/*`) on a steel plinth, a second rock pick hammer **without** ROS, an AR post with **id 3**. The lander faces away from the C2, so the C2 is behind it seen from the front. `UrcSiteBuilder.BuildServicingProps`; rebuild in place with `UpdateServicingFromCommandLine [-screenshots dir]`. Photo setup: `--servicing-photo` (`claude/props.md`). Disable the group for autonomy runs if an extra tag near the start gets in the way. Since 2026-12-07 the SERVICING task has its own lander out on a course (`claude/servicing.md`); this group is autonomy-only. |
 | T1 / T2 AR posts | (-259, 300) / (-191, 234) | 1.e.xv-xvi | `ArucoMarker_75cm` prefab, ids 1 and 2. The builder checks that T2 has no line of sight to the mast. |
 | Square-mile corners | ±785, ±777 | 1.e.xiii | Orange posts |
 
@@ -115,8 +115,8 @@ Everything in the table above was made up following the rules. URC publishes the
 - No rover LED (1.e.ii); the sim has no topic for it yet.
 - Fetch and Give need the arm on the rover (`--rover-config arm`). Picking up the hammer has never been tried in this scene, and the
   gripper may not close small enough for its 17-19 mm shank (`claude/props.md`, Not done).
-- The delivery and equipment-servicing missions have no task yet (the servicing props are staged by the autonomy C2). The URC North
-  site in the same lidar tile is the obvious place for a delivery course. **Astrobiology** is a task on the same site since 2026-12-06
+- The delivery mission has no task yet. The URC North site in the same lidar tile is the obvious place for a delivery course.
+  **Equipment servicing** is a task since 2026-12-07 (the autonomy C2, the lander 90 m south, `--task servicing`): `claude/servicing.md`. **Astrobiology** is a task on the same site since 2026-12-06
   (its own C2, picked on the title or with `--task astrobiology`): `claude/astrobiology.md`.
 
 ## Notes for the playable astronaut (written before it was built; built: walking, sign, device, suit camera, hotbar, input modes)

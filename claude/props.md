@@ -340,6 +340,8 @@ centre, the sheet facing -z (the rover).
   - a smooth 300° knob: 0.02 N m friction.
   All the numbers are estimates.
 - **Not built yet:** the drawer (E4), the latched hinged panel (E5), the cam-lock hose inlet (E9), the cache and sample tube (E2, E3).
+  On the URC site's SERVICING course they stand as static stand-ins (no joints, sizes guessed; `claude/servicing.md`); this lander
+  (Warehouse, autonomy C2) doesn't have them.
 
 **How the controls work:** each moving part is a Rigidbody on a ConfigurableJoint to the world (`PropJoints`):
 - **Buttons:** slide. **Knobs, selector, valve:** hinge. **Toggles:** hinge about the switch's x.

@@ -7,7 +7,7 @@ namespace SimFlake.Net
     /// </summary>
     public static class NetProtocol
     {
-        public const int Version = 7;   // 7: Welcome carries the task (TaskSite)
+        public const int Version = 8;   // 7: Welcome carries the task (TaskSite); 8: the SERVICING task (an older client wouldn't know it)
         public const int DefaultPort = 9400;
         public const string HelloMagic = "SIMFLAKE";
 

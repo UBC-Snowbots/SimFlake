@@ -181,8 +181,10 @@ namespace SimFlake.EditorTools
             EnsureCamera();
             WriteWaypointFile();
             WriteAstroFile();
+            WriteServicingFile();
             Verify();
             VerifyAstro();
+            VerifyServicing();
 
             ToUnityFrame(scene);
             AssetDatabase.SaveAssets();
@@ -350,6 +352,7 @@ namespace SimFlake.EditorTools
             for (float t = -0.15f; t <= 1f; t += 0.05f) { var q = Vector2.Lerp(Gate, MissionStart, t); keepClear.Add(new Vector3(q.x, q.y, 3f)); }
             foreach (var t in Targets) keepClear.Add(new Vector3(t.p.x, t.p.y, 2.5f));
             SnapAstro();        // the astrobiology task's C2 and start (UrcSiteBuilderTasks.cs)
+            SnapServicing();    // the servicing task's lander and start (UrcSiteBuilderServicing.cs)
         }
 
         static bool Clear(float x, float z, float margin = 0)
@@ -976,12 +979,7 @@ namespace SimFlake.EditorTools
 
             // the mock lander (LanderBuilder: the Warehouse one, a PLACEHOLDER layout) with the keyboard panel, the locks and key, the
             // valve, buttons, switches and knobs, on a steel plinth sunk into the ground (the ground isn't flat under its 1.2 x 0.6 m)
-            float pw = LanderBuilder.Width + 0.1f, pd = LanderBuilder.Depth + 0.1f, pz = LanderBuilder.Depth / 2;
-            float top = Enumerable.Range(0, 9).Max(k => Ground(W((k % 3 - 1) * pw / 2, pz + (k / 3 - 1) * pd / 2)));
-            var plinth = Group(g, "Plinth", new Vector3(at3.x, top, at3.z), yaw);
-            Prim(PrimitiveType.Cube, plinth, "plinth (steel, sunk into the ground)", new Vector3(0, -0.06f, pz), new Vector3(pw, 0.14f, pd), M("StandSteel", new Color(0.2f, 0.22f, 0.24f), 0.4f, 0.5f));
-            LanderBuilder.Build(g, g, g.InverseTransformPoint(new Vector3(at3.x, top + 0.01f, at3.z)), 0,
-                (n, c, metallic, smooth) => M(n, c, smooth, metallic));
+            LanderOnPlinth(g, at3, yaw);
 
             // the rock pick hammer, lying on the ground in front of the lander, a little to the left
             var hp = W(-0.35f, -0.8f);

@@ -413,7 +413,7 @@ public partial class SimMenu : MonoBehaviour
         switch (scene)
         {
             case "BadlandsTraversal": return "1.5 km URC/CIRC-style traversal: escarpment, wash, hoodoos, dunes. Mini rover, soil centre tile.";
-            case "UrcAutonomySite": return "The real URC 2027 square mile north of MDRS from lidar + aerial photo: AUTONOMY and ASTROBIOLOGY tasks. Stones, soil.";
+            case "UrcAutonomySite": return "The real URC 2027 square mile north of MDRS from lidar + aerial photo: AUTONOMY, ASTROBIOLOGY and SERVICING tasks. Stones, soil.";
             case "SoilYard": return "Mini rover on test lanes of Utah soils: ruts, sinkage, ramps.";
             case "ChassisPlayground": return "chassis_2024 with drops, slopes and a sand rock pit.";
             case "WaypointTask": return "chassis_2024 with GPS, lidar and cameras: waypoint task.";

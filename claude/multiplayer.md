@@ -176,7 +176,7 @@ hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera o
   (100 ms; +10 ms per late frame up to 350 ms, back down 1 ms/s after 5 calm seconds). `SnapshotBuffer` interpolates (lerp/slerp)
   and holds the newest when late.
 - `NetProtocol`: message ids and layouts; bump `Version` on any change (v7, 2026-12-06: Welcome ends with the world's task, `TaskSite`:
-  the client loads the same task, so its scene is shifted the same way). `NetBuffer`: little-endian writer/reader + quantisers.
+  the client loads the same task, so its scene is shifted the same way; v8, 2026-12-07: the SERVICING task, which a v7 client wouldn't know). `NetBuffer`: little-endian writer/reader + quantisers.
 - `RosConnection.SetOffline(true)` on a client: publishers and subscriptions still work, nothing is sent, rosbridge never launched.
 - Phase 4 (`NetSessionLobby.cs`): `Chat` (client -> host, rate limited 5 in a burst then 1/s, 200 chars, control characters
   dropped; the UI breaks rich-text tags) and `ChatLine` (host -> all, kind bit 0 notice, bit 1 history); `Kick` = transport

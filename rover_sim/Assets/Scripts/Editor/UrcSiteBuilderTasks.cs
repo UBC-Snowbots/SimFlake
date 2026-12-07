@@ -10,8 +10,9 @@ using UnityEngine;
 namespace SimFlake.EditorTools
 {
     /// <summary>
-    /// The URC tasks that share the site (<see cref="TaskSite"/>): AUTONOMY (the layout in UrcSiteBuilder.cs, the scene's default)
-    /// and ASTROBIOLOGY (rules 1.b), each with its own C2 and rover start; the player picks one on the title (TASK) or with --task.
+    /// The URC tasks that share the site (<see cref="TaskSite"/>): AUTONOMY (the layout in UrcSiteBuilder.cs, the scene's default),
+    /// ASTROBIOLOGY (rules 1.b, its own C2) and EQUIPMENT SERVICING (rules 1.d, the autonomy C2, UrcSiteBuilderServicing.cs), each with
+    /// its own rover start; the player picks one on the title (TASK) or with --task.
     ///
     /// Astrobiology: teams pick sites of biological interest within 0.5 km of the C2 (1.b.ii), with radio line of sight from the
     /// C2 (3.d.ii). The sites are not marked, only the overall site (Q&A Astro Q5). URC hasn't said where the course will be; the C2
@@ -31,7 +32,8 @@ namespace SimFlake.EditorTools
         static Vector2 AstroStart, AstroAstronaut, AstroCamera;
         static float AstroYaw;
 
-        public const string TasksName = "Tasks (TaskSite: AUTONOMY / ASTROBIOLOGY)";
+        public const string TasksName = "Tasks (TaskSite: AUTONOMY / ASTROBIOLOGY / SERVICING)";
+        static readonly string[] OldTasksNames = { "Tasks (TaskSite: AUTONOMY / ASTROBIOLOGY)" };
         public const string AstroName = "Astrobiology site (rules 1.b)";
         public const string AutonomyMarkersName = "Autonomy task (markers)";
 
@@ -100,14 +102,6 @@ namespace SimFlake.EditorTools
         /// and BuildTargets, whose autonomy-only objects it collects by name).</summary>
         static void BuildTasks()
         {
-            Transform Marker(Transform parent, string name, Vector3 pos, float yaw)
-            {
-                var t = new GameObject(name).transform;
-                t.SetParent(parent, false);
-                t.SetPositionAndRotation(pos, Quaternion.Euler(0, yaw, 0));
-                return t;
-            }
-
             // AUTONOMY: the scene as saved (no shift); its rover start is where EnsureRovers puts the rovers
             var autoMarkers = new GameObject(AutonomyMarkersName).transform;
             autoMarkers.SetParent(root, false);
@@ -116,7 +110,7 @@ namespace SimFlake.EditorTools
             var autonomy = new TaskSite.Task
             {
                 id = "autonomy",
-                roverStart = Marker(autoMarkers, "rover start", OnGround(RoverStart), Mathf.Atan2(gdir.x, gdir.y) * Mathf.Rad2Deg),
+                roverStart = TaskMarker(autoMarkers, "rover start", OnGround(RoverStart), Mathf.Atan2(gdir.x, gdir.y) * Mathf.Rad2Deg),
                 latitude = alat, longitude = alon, altitude = Ground(RoverStart) + Y0,
             };
             string[] autoOnly = { "Targets (AR posts)", "Start gate", "Drone landing pad", "Mission start (route finding, GNSS given)",
@@ -136,23 +130,27 @@ namespace SimFlake.EditorTools
             LatLon(AstroStart.x, AstroStart.y, out double blat, out double blon);
             var markers = new GameObject("Task markers").transform;
             markers.SetParent(astro, false);
-            var cam = Marker(markers, "camera", OnGround(AstroCamera, 3.2f), 0);
+            var cam = TaskMarker(markers, "camera", OnGround(AstroCamera, 3.2f), 0);
             cam.LookAt(OnGround((AstroC2 + AstroStart) / 2, 0.8f));
             var astrobiology = new TaskSite.Task
             {
                 id = "astrobiology",
-                origin = Marker(markers, "origin (the C2: Unity 0, 0, 0 in this task)", new Vector3(AstroC2.x, 0, AstroC2.y), 0),
-                roverStart = Marker(markers, "rover start", OnGround(AstroStart), AstroYaw),
+                origin = TaskMarker(markers, "origin (the C2: Unity 0, 0, 0 in this task)", new Vector3(AstroC2.x, 0, AstroC2.y), 0),
+                roverStart = TaskMarker(markers, "rover start", OnGround(AstroStart), AstroYaw),
                 latitude = blat, longitude = blon, altitude = Ground(AstroStart) + Y0,
-                astronaut = Marker(markers, "astronaut", OnGround(AstroAstronaut, 0.05f), AstroYaw),
+                astronaut = TaskMarker(markers, "astronaut", OnGround(AstroAstronaut, 0.05f), AstroYaw),
                 viewCamera = cam,
                 only = new[] { astro.gameObject },
             };
 
+            // EQUIPMENT SERVICING: the autonomy C2, the lander ~90 m south on an adjacent course (UrcSiteBuilderServicing.cs)
+            var servicing = BuildServicingTask();
+
             var go = new GameObject(TasksName);
             go.transform.SetParent(root, false);
-            go.AddComponent<TaskSite>().tasks = new[] { autonomy, astrobiology };
+            go.AddComponent<TaskSite>().tasks = new[] { autonomy, astrobiology, servicing };
             astro.gameObject.SetActive(false);      // the saved scene shows the default task; TaskSite switches at load
+            foreach (var o in servicing.only) o.SetActive(false);
         }
 
         /// <summary>The overall site, marked (Q&A Astro Q5): wooden survey lath with orange flagging every 25 m round the 0.5 km
@@ -194,13 +192,13 @@ namespace SimFlake.EditorTools
             {
                 UpdateTasks();
                 string shots = Arg("-screenshots");
-                if (!string.IsNullOrEmpty(shots)) AstroShots(shots);
+                if (!string.IsNullOrEmpty(shots)) { AstroShots(shots); ServicingTaskShots(shots); }
                 EditorApplication.Exit(0);
             }
             catch (System.Exception e) { Debug.LogException(e); EditorApplication.Exit(1); }
         }
 
-        /// <summary>(Re)builds the tasks (TaskSite, the astrobiology site) in the saved scene without rebuilding the world, and adds the
+        /// <summary>(Re)builds the tasks (TaskSite, the astrobiology site, the servicing course) in the saved scene without rebuilding the world, and adds the
         /// astrobiology clear zones to the StoneField. Shrubs aren't touched: the C2 is snapped to a spot without any.</summary>
         static void UpdateTasks()
         {
@@ -214,7 +212,7 @@ namespace SimFlake.EditorTools
             Random.InitState(2028);
             LoadData();
             SnapLayout();
-            foreach (var n in new[] { TasksName, AstroName, AutonomyMarkersName })
+            foreach (var n in new[] { TasksName, AstroName, AutonomyMarkersName, ServicingCourseName }.Concat(OldTasksNames))
                 foreach (var t in root.GetComponentsInChildren<Transform>(true).Where(t => t.name == n).ToArray())
                     if (t != null) Object.DestroyImmediate(t.gameObject);
             // the objects BuildTasks switches per task must be on to be found (and on is how the saved scene shows the default task)
@@ -224,14 +222,23 @@ namespace SimFlake.EditorTools
             var sf = root.GetComponentInChildren<StoneField>(true);
             if (sf != null)
             {
-                var zones = (sf.clearZones ?? new Vector3[0]).Where(z => new Vector2(z.x + shift.x - AstroC2.x, z.y + shift.z - AstroC2.y).magnitude > 40f).ToList();
-                foreach (var p in new[] { (AstroC2, 9f), (AstroStart, 4f) }) zones.Add(new Vector3(p.Item1.x - shift.x, p.Item1.y - shift.z, p.Item2));
+                // (earlier runs' zones out first: those round the astrobiology C2, the servicing lander, and at the servicing start / station)
+                var svcSmall = new[] { (SvcStart, 4f), (SvcStation, 2.5f) };
+                var zones = (sf.clearZones ?? new Vector3[0]).Where(z =>
+                {
+                    var s = new Vector2(z.x + shift.x, z.y + shift.z);
+                    return (s - AstroC2).magnitude > 40f && (s - SvcLander).magnitude > 20f && !svcSmall.Any(q => (s - q.Item1).magnitude < 0.5f && Mathf.Abs(z.z - q.Item2) < 0.01f);
+                }).ToList();
+                foreach (var p in new[] { (AstroC2, 9f), (AstroStart, 4f), (SvcLander, 6f) }.Concat(svcSmall)) zones.Add(new Vector3(p.Item1.x - shift.x, p.Item1.y - shift.z, p.Item2));
                 sf.clearZones = zones.ToArray();
                 EditorUtility.SetDirty(sf);
             }
             foreach (var g in scene.GetRootGameObjects()) g.transform.position -= shift;     // back to the saved frame (zones are already in it)
             WriteAstroFile();
             VerifyAstro();
+            WriteServicingFile();
+            VerifyServicing();
+            AssetDatabase.SaveAssets();
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             Debug.Log($"[UrcSite] tasks updated in place\n{report}");

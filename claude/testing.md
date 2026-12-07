@@ -21,8 +21,9 @@ tools/drive_bench.sh                         # drivetrain test bench (no ROS), s
                                              # gets speed made good + ride roughness, <dir> gets pictures (Tools/PlayShots.cs):
                                              # 0a-0c = close-ups of the rover before it drives, then the drive and terrain views
 ```
-Any player run takes `--world <Scene>` and, for a world with several tasks, `--task <id>` (URC site: `autonomy` (default) or
-`astrobiology`; the scene is re-centred on that task's C2, so `--play-shots-at` is in its frame: `claude/astrobiology.md`).
+Any player run takes `--world <Scene>` and, for a world with several tasks, `--task <id>` (URC site: `autonomy` (default),
+`astrobiology` or `servicing`; the scene is re-centred on that task's C2, so `--play-shots-at` is in its frame: `claude/astrobiology.md`;
+servicing shares the autonomy C2, so its frame is the autonomy one: `claude/servicing.md`).
 SimMenu picture tests (`--shotgun-shots`, `--gun-anim-shots`, `--actor-shots`, ...) in `-batchmode` with graphics (no `-nographics`) save camera-only
 pictures (no menus or HUD: IMGUI needs a window), 640x480, on the GPU at full speed; windowed runs keep the menus. A nested X server
 (Xephyr, software GL, ~1 fps) is too slow for tests with timing checks (the Konami code's 1.5 s key gap fails there).
