@@ -4,7 +4,9 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
+using System.Diagnostics;
 using LiteNetLib;
+using LiteNetLib.Layers;
 using LiteNetLib.Utils;
 
 namespace SimFlake.Net
@@ -23,11 +25,19 @@ namespace SimFlake.Net
         readonly LiteNetManager manager;
         readonly Dictionary<int, LiteNetPeer> peers = new Dictionary<int, LiteNetPeer>();
         readonly Dictionary<int, byte[]> helloByPeer = new Dictionary<int, byte[]>();
+        /// <summary>Per peer: unreliable messages sent [0] and received [1] (the link diagnostics' loss counts).</summary>
+        readonly Dictionary<int, long[]> unreliableCount = new Dictionary<int, long[]>();
         bool host;
+
+        /// <summary>Tests only (<c>--net-sim-loss pct</c>, <c>--net-sim-outage start:seconds</c>): drop that share of every packet
+        /// that comes in, and everything during the outage (seconds after this transport was made). Set before constructing.</summary>
+        public static float SimLossPercent;
+        public static float SimOutageStart = -1, SimOutageSeconds;
 
         public LiteNetTransport()
         {
-            manager = new LiteNetManager(this)
+            PacketLayerBase layer = SimLossPercent > 0 || SimOutageSeconds > 0 ? new DropLayer(SimLossPercent, SimOutageStart, SimOutageSeconds) : null;
+            manager = new LiteNetManager(this, layer)
             {
                 UnconnectedMessagesEnabled = true,
                 AutoRecycle = true,
@@ -83,6 +93,7 @@ namespace SimFlake.Net
             if (manager.IsRunning) manager.Stop(true);
             peers.Clear();
             helloByPeer.Clear();
+            unreliableCount.Clear();
         }
 
         public void Dispose() => Stop();
@@ -93,6 +104,7 @@ namespace SimFlake.Net
         {
             if (!peers.TryGetValue(peer, out var p)) return;
             p.Send(data, 0, length, delivery == NetDelivery.Reliable ? DeliveryMethod.ReliableOrdered : DeliveryMethod.Unreliable);
+            if (delivery == NetDelivery.Unreliable && unreliableCount.TryGetValue(peer, out var c)) c[0]++;
             BytesSent += length;
             if (length > 0) Traffic.Sent(data[0], length);
         }
@@ -105,6 +117,19 @@ namespace SimFlake.Net
         }
 
         public int RoundTripMs(int peer) => peers.TryGetValue(peer, out var p) ? p.RoundTripTime : -1;
+
+        public bool Link(int peer, out NetLinkInfo info)
+        {
+            info = default;
+            if (!peers.TryGetValue(peer, out var p)) return false;
+            unreliableCount.TryGetValue(peer, out var c);
+            info.RttMs = p.RoundTripTime;
+            info.SilenceMs = p.TimeSinceLastPacket;
+            info.UnreliableSent = c != null ? c[0] : 0;
+            info.UnreliableReceived = c != null ? c[1] : 0;
+            info.Resent = p.Statistics.PacketLoss;
+            return true;
+        }
 
         public void Discover(int port)
         {
@@ -154,6 +179,7 @@ namespace SimFlake.Net
         void ILiteNetEventListener.OnPeerConnected(LiteNetPeer peer)
         {
             peers[peer.Id] = peer;
+            unreliableCount[peer.Id] = new long[2];
             helloByPeer.TryGetValue(peer.Id, out var hello);
             helloByPeer.Remove(peer.Id);
             Connected?.Invoke(peer.Id, hello ?? Array.Empty<byte>());
@@ -162,6 +188,7 @@ namespace SimFlake.Net
         void ILiteNetEventListener.OnPeerDisconnected(LiteNetPeer peer, DisconnectInfo info)
         {
             peers.Remove(peer.Id);
+            unreliableCount.Remove(peer.Id);
             string reason = info.Reason.ToString();
             if (info.AdditionalData != null && info.AdditionalData.AvailableBytes > 0)
                 reason = Encoding.UTF8.GetString(info.AdditionalData.GetRemainingBytes());
@@ -176,6 +203,7 @@ namespace SimFlake.Net
             var buf = new byte[n];
             Buffer.BlockCopy(reader.RawData, reader.Position, buf, 0, n);
             if (n > 0) Traffic.Received(buf[0], n);
+            if (deliveryMethod == DeliveryMethod.Unreliable && unreliableCount.TryGetValue(peer.Id, out var c)) c[1]++;
             Received?.Invoke(peer.Id, buf, n);
         }
 
@@ -198,6 +226,24 @@ namespace SimFlake.Net
                 Buffer.BlockCopy(data, AnswerTag.Length, body, 0, body.Length);
                 Discovered?.Invoke(remote, body);
             }
+        }
+
+        /// <summary>Test layer: loses incoming packets (all kinds: data, acks, pings) at random and during one outage.</summary>
+        sealed class DropLayer : PacketLayerBase
+        {
+            readonly float percent, outStart, outSeconds;
+            readonly Stopwatch clock = Stopwatch.StartNew();
+            readonly Random rng = new Random();
+            public DropLayer(float percent, float outStart, float outSeconds) : base(0) { this.percent = percent; this.outStart = outStart; this.outSeconds = outSeconds; }
+
+            public override void ProcessInboundPacket(ref IPEndPoint endPoint, ref byte[] data, ref int length)
+            {
+                double t = clock.Elapsed.TotalSeconds;
+                if (outSeconds > 0 && t >= outStart && t < outStart + outSeconds) { length = 0; return; }
+                if (percent > 0) lock (rng) if (rng.NextDouble() * 100 < percent) length = 0;      // receive threads (v4, v6)
+            }
+
+            public override void ProcessOutBoundPacket(ref IPEndPoint endPoint, ref byte[] data, ref int offset, ref int length) { }
         }
 
         static bool StartsWith(byte[] data, byte[] tag)

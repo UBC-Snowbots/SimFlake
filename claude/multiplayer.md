@@ -203,6 +203,31 @@ hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera o
     pokes, pickups and shots are ignored (`deadNames`, per world). The host's puppet of a dead player relays its ragdoll's bones
     (`NetActorPuppet.WriteBody`).
 
+### Link diagnostics (2026-12-10: a Windows player over ZeroTier kept dropping)
+
+`NetSessionLink.cs`. The transport drops a peer after **8 s with nothing from it** (`DisconnectTimeout`, reason `Timeout`); nothing
+else in the game drops anyone (KICK is the only removal). LiteNetLib answers pings on its own threads, so a stalled frame or
+an unfocused window can't cause it: a timeout is the network (a relayed ZeroTier path, Wi-Fi power saving, a firewall).
+- Per peer: round trip, **loss each way** and **silences** (nothing at all: data, acks, pings). Loss: each side sends `LinkReport`
+  (unreliable, 1/s: unreliable messages it sent before it u32, the loss it measures on yours in 0.5 % steps u8, 255 unknown);
+  the receiver compares with what it got over the last 5 s (shown from 20 messages up). Only unreliable messages count
+  (reliable ones are resent until they arrive; their resends are logged). Older builds skip the unknown id: no protocol bump.
+- Log (Player.log; on Windows `%USERPROFILE%\AppData\LocalLow\DefaultCompany\rover_sim\Player.log`): `[Net] link <name>: rtt,
+  loss in / out, longest silence, reliable resends` every 15 s; a warning at each silence over 1.5 s and when it ends; `ended`
+  with a summary when the link goes (worst loss, longest silence, last packet). A client that times out gets "nothing came from
+  the host for 8 s, a network problem (before it: loss ...)" on its title page instead of a bare "Timeout".
+- Esc > NETWORK: the host's PLAYERS rows and the client's LINK TO HOST line (orange from 5 % loss or a silence over 1.5 s, red
+  while silent). LiteNetLib's round trip rises under loss (a lost pong counts as a slow one): judge by the loss.
+- Asking a player who drops: the message on their title page, their Player.log, and on Windows `zerotier-cli peers` (admin
+  terminal) while connected: the host's node should be `DIRECT`; `RELAY` = through ZeroTier's roots (slow, lossy; often a
+  firewall blocking ZeroTier's UDP 9993, or a strict NAT such as campus Wi-Fi or a phone hotspot). Also: Wi-Fi adapter power
+  saving off, the ZeroTier network set to Private in Windows (it shows as an "Unidentified network", Public).
+- Test flags (either side, incoming only): `--net-sim-loss <pct>` (every packet kind), `--net-sim-outage <start s>:<seconds>`
+  (all of it, from when the transport starts; `LiteNetTransport.DropLayer`); windowed `--net-menu-shot <dir>` (the NETWORK tab
+  12 s after the link is up). 2026-12-10, loopback, URC site: client `--net-sim-loss 10 --net-sim-outage 40:3` measured 8.5-9.2 %
+  in, the host saw 9-16 % out (reported back), the 3.0 s silence logged both ways, PASS; `--net-sim-outage 40:10` timed out
+  after 8.0 s with the new message.
+
 ### Bandwidth (measured 2026-12-05, `--net-test-traffic 15`, URC site, chassis_2026 + arm, KB/s)
 
 Per client, by what travels (payload by message id on the host; LiteNetLib's own headers/acks/pings add ~0.5 %):

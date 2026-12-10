@@ -41,9 +41,9 @@ public partial class SimMenu : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Create()
     {
-        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots"), gunShots = Arg("--shotgun-shots"), titleShots = Arg("--title-shots"), charShots = Arg("--character-shots"), parkourShots = Arg("--parkour-shots"), itemShots = Arg("--item-shots"), hammerShots = Arg("--hammer-item-shots"), animShots = Arg("--gun-anim-shots"), pistolShots = Arg("--pistol-shots"), pistolAnim = Arg("--pistol-anim");
+        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots"), gunShots = Arg("--shotgun-shots"), titleShots = Arg("--title-shots"), charShots = Arg("--character-shots"), parkourShots = Arg("--parkour-shots"), itemShots = Arg("--item-shots"), hammerShots = Arg("--hammer-item-shots"), animShots = Arg("--gun-anim-shots"), pistolShots = Arg("--pistol-shots"), pistolAnim = Arg("--pistol-anim"), netShot = Arg("--net-menu-shot");
         bool netTestMenu = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-menu") >= 0;   // the net test's death view without a window
-        if ((Application.isBatchMode && !netTestMenu && shots == null && actorShots == null && gunShots == null && titleShots == null && charShots == null && parkourShots == null && itemShots == null && hammerShots == null && animShots == null && pistolShots == null && pistolAnim == null) || Instance != null) return;
+        if ((Application.isBatchMode && !netTestMenu && shots == null && actorShots == null && gunShots == null && titleShots == null && charShots == null && parkourShots == null && itemShots == null && hammerShots == null && animShots == null && pistolShots == null && pistolAnim == null && netShot == null) || Instance != null) return;
         var go = new GameObject("SimFlake Menu");
         DontDestroyOnLoad(go);
         var menu = go.AddComponent<SimMenu>();
@@ -58,6 +58,7 @@ public partial class SimMenu : MonoBehaviour
         else if (animShots != null) menu.StartCoroutine(menu.GunAnimShots(animShots));
         else if (pistolShots != null) menu.StartCoroutine(menu.PistolShots(pistolShots));
         else if (pistolAnim != null) menu.StartCoroutine(menu.PistolAnim(pistolAnim));
+        else if (netShot != null) menu.StartCoroutine(menu.NetMenuShot(netShot));
     }
 
     static string Arg(string n) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }

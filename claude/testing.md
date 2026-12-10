@@ -47,6 +47,6 @@ Multiplayer: a host with `--net-host --net-test-drive 1 [--net-test-swap 8] --ne
 `--net-join <addr> --net-test <dir> [--net-test-walk | --net-test-chase] [--net-test-astronauts N]` (PASS/FAIL, pictures with graphics),
 host `--net-test-host-shots <dir>`, `tools/net_compare.py [--own own.csv]`, `--net-discover`; phase 3: client `--net-test-props`,
 `--net-test-client-drive`, host `--net-test-break`, `--net-test-kick`, `--net-allow-drive`, both `--net-test-mute`; phase 4: `--net-test-chat`,
-`--net-test-expect-chat`, host `--net-test-kick-player name:s`, client `--net-test-expect-kick`, both `--net-test-traffic <s>` (bandwidth by message); phase 5: client `--net-test-gun`,
+`--net-test-expect-chat`, host `--net-test-kick-player name:s`, client `--net-test-expect-kick`, both `--net-test-traffic <s>` (bandwidth by message), `--net-sim-loss <pct>`, `--net-sim-outage <s>:<s>`, windowed `--net-menu-shot <dir>` (link diagnostics); phase 5: client `--net-test-gun`,
 `--net-test-expect-death`: `claude/multiplayer.md`. Real key presses (chat, menus) in a nested X server: `tools/xkeys.py`, Xephyr
 (`claude/multiplayer.md`, Testing). Updater: `--update-url`, `--update-now` (`claude/players.md`).

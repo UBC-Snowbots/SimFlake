@@ -85,6 +85,10 @@ namespace SimFlake.Net
         public const byte Fire = 52;
         /// <summary>text (at most <see cref="ChatMax"/> characters): a chat line; the host sends it to everyone as ChatLine</summary>
         public const byte Chat = 34;
+        /// <summary>Both directions, unreliable, about once a second: unreliable messages I sent you before this one u32, the share
+        /// of yours that reached me u8 (percent lost, 255 = not known yet). Link diagnostics (<c>NetSessionLink.cs</c>); older
+        /// builds ignore it (unknown ids are skipped), so no version bump.</summary>
+        public const byte LinkReport = 35;
         public const int ChatMax = 200;
         /// <summary>world seq u16: the client has loaded that world and wants its state</summary>
         public const byte Ready = 2;

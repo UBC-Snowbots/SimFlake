@@ -139,6 +139,13 @@ namespace SimFlake.Net
         {
             var name = Arg("--net-name");
             if (!string.IsNullOrEmpty(name)) PlayerName = name;
+            // tests: lose incoming packets (link diagnostics, timeouts)
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (float.TryParse(Arg("--net-sim-loss") ?? "", System.Globalization.NumberStyles.Float, inv, out float loss)) LiteNetTransport.SimLossPercent = loss;
+            var outage = (Arg("--net-sim-outage") ?? "").Split(':');
+            if (outage.Length == 2 && float.TryParse(outage[0], System.Globalization.NumberStyles.Float, inv, out float o0)
+                && float.TryParse(outage[1], System.Globalization.NumberStyles.Float, inv, out float o1))
+            { LiteNetTransport.SimOutageStart = o0; LiteNetTransport.SimOutageSeconds = o1; }
             if (Flag("--net-host"))
             {
                 var s = Ensure();
@@ -634,6 +641,7 @@ namespace SimFlake.Net
                 string name = "player", build = "";
                 try { r.Set(hello, hello.Length); r.Str(); r.U16(); build = r.Str(); name = r.Str(); } catch (FormatException) { }
                 peers[peer] = new Peer { Id = peer, Name = name, Build = build };
+                LinkOpen(peer);
                 hadClient = true;
                 if (build != BuildId) Debug.LogWarning($"[Net] {name} runs another build ('{build}' vs '{BuildId}'): fine if it is the same commit");
                 Debug.Log($"[Net] {name} joined ({peers.Count} client{(peers.Count == 1 ? "" : "s")})");
@@ -646,6 +654,7 @@ namespace SimFlake.Net
             else
             {
                 hostPeer = peer; joined = true;
+                LinkOpen(peer);
                 Status = $"connected to {HostAddress}, waiting for the world";
                 Debug.Log("[Net] connected to " + HostAddress);
             }
@@ -653,6 +662,7 @@ namespace SimFlake.Net
 
         void OnDisconnected(int peer, string reason)
         {
+            var link = LinkClose(peer, reason);
             if (role == Role.Host)
             {
                 if (peers.TryGetValue(peer, out var p))
@@ -666,7 +676,12 @@ namespace SimFlake.Net
                 if (p != null && !p.Kicked) Notice($"{p.Name} left");
                 nextPlayers = 0;
             }
-            else pendingLeave = joined ? $"disconnected from {HostAddress}: {reason}" : $"couldn't join {HostAddress}: {reason}";
+            else if (!joined) pendingLeave = $"couldn't join {HostAddress}: {reason}";
+            else if (reason == "Timeout" && link != null)
+                pendingLeave = $"disconnected from {HostAddress}: nothing came from the host for {link.SilenceNow:0} s, a network problem " +
+                               $"(before it: loss {Pct(link.LossIn)} in / {Pct(link.LossOut)} out, worst {link.LossWorst:0.#} %; " +
+                               "see the [Net] link lines in Player.log)";
+            else pendingLeave = $"disconnected from {HostAddress}: {reason}";
         }
 
         void OnReceived(int peer, byte[] data, int length)
@@ -676,6 +691,7 @@ namespace SimFlake.Net
             try
             {
                 byte id = r.U8();
+                if (id == NetProtocol.LinkReport) { LinkReceive(peer); return; }
                 if (role == Role.Host) HostReceive(peer, id);
                 else if (role == Role.Client && peer == hostPeer) ClientReceive(id);
             }
@@ -838,6 +854,7 @@ namespace SimFlake.Net
                 Status = why;
                 return;
             }
+            LinkUpdate();
             if (role == Role.Host) HostUpdate();
             else if (role == Role.Client) ClientUpdate();
         }
@@ -846,6 +863,7 @@ namespace SimFlake.Net
         public void Leave(bool toTitle = true)
         {
             var was = role;
+            LinkCloseAll("left");
             if (transport != null) { transport.Stop(); transport.Dispose(); transport = null; }
             role = Role.Off;
             foreach (var p in peers.Values) { DropPeerWorld(p); DropOwn(p); }

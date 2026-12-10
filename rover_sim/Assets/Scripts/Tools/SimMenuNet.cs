@@ -18,6 +18,22 @@ public partial class SimMenu
     GUIStyle sNetField;
     float netRateT; long netSent0, netRecv0; float netUp, netDown;
 
+    /// <summary>--net-menu-shot dir (windowed): 12 s after the first link is up (host: a client joined; client: connected),
+    /// a picture of the NETWORK tab with its link line (menu_network_host.png / menu_network_client.png).</summary>
+    System.Collections.IEnumerator NetMenuShot(string dir)
+    {
+        System.IO.Directory.CreateDirectory(dir);
+        float t0 = Time.unscaledTime;
+        bool Up() { var s = NetSession.Instance; return s != null && (NetSession.IsHost ? s.ClientCount > 0 : s.HostLink != null && s.ClientReady); }
+        while (!Up() && Time.unscaledTime - t0 < 180f) yield return null;
+        for (float t = 0; t < 12f; t += Time.unscaledDeltaTime) yield return null;
+        SetOpen(true); tab = NetworkTab;
+        for (int i = 0; i < 10; i++) yield return null;
+        yield return Grab(dir, NetSession.IsHost ? "menu_network_host" : "menu_network_client");
+        SetOpen(false);
+        Debug.Log("[SimMenu] network tab picture taken");
+    }
+
     /// <summary>A short message at the top of the screen (anyone joined / left, disconnects). No-op without a menu (batchmode).</summary>
     public static void NetToast(string msg) { if (Instance != null) Instance.Toast(msg); }
 
@@ -213,7 +229,7 @@ public partial class SimMenu
             EndRow();
             if (full) Hint("Off: players who join only control their own astronaut. On: their arrow keys drive the rover too (as yours do).");
         }
-        else Hint($"Host {s.HostName} at {s.HostAddress}, round trip {s.RoundTripMs} ms. You are an astronaut: Tab switches to " +
+        else Hint($"Host {s.HostName} at {s.HostAddress}. You are an astronaut: Tab switches to " +
                   "following the rover and back. " + (s.HostLetsDrive ? "The host lets players drive: arrow keys." : "Only the host drives the rover.") +
                   " Props, the hammer and the soil are shared: the host runs them, you press, turn and pick up through it.");
         Section("PLAYERS");
@@ -225,8 +241,10 @@ public partial class SimMenu
             {
                 n++;
                 GUILayout.BeginHorizontal();
-                GUILayout.Label($"·  {name}" + (rtt >= 0 ? $"  <color=#7a9499>{rtt} ms</color>" : ""), sLabel, GUILayout.Width(full ? 320 : 220));
+                var link = s.LinkOf(id);
+                GUILayout.Label($"·  {name}" + (link == null && rtt >= 0 ? $"  <color=#7a9499>{rtt} ms</color>" : ""), sLabel, GUILayout.Width(full ? 220 : 160));
                 if (GUILayout.Button("KICK", sSegOff, GUILayout.Width(70), GUILayout.Height(24))) s.Kick(id);
+                GUILayout.Label("  " + NetSession.LinkText(link), sLabel);
                 GUILayout.FlexibleSpace();
                 GUILayout.EndHorizontal();
             }
@@ -234,6 +252,7 @@ public partial class SimMenu
         }
         else
         {
+            if (s.HostLink != null) GUILayout.Label("LINK TO HOST  " + NetSession.LinkText(s.HostLink), sLabel);
             foreach (var (name, isHost, rtt) in s.Players)
                 GUILayout.Label($"{(isHost ? "★" : "·")}  {name}" + (isHost ? "  <color=#7a9499>(host)</color>" : rtt >= 0 ? $"  <color=#7a9499>{rtt} ms</color>" : ""), sLabel);
             if (s.Players.Count == 0) Hint("...");

@@ -7,6 +7,19 @@ namespace SimFlake.Net
     /// Unreliable ones may be lost or arrive out of order and must fit one packet (<see cref="INetTransport.MaxUnreliable"/>).</summary>
     public enum NetDelivery { Reliable, Unreliable }
 
+    /// <summary>Health of one connection, read by <see cref="NetSession"/>'s link diagnostics (see <c>NetSessionLink.cs</c>).</summary>
+    public struct NetLinkInfo
+    {
+        /// <summary>Round trip, ms (the library's average).</summary>
+        public int RttMs;
+        /// <summary>Time since anything (data, ack, ping) last came from the peer, ms. The library drops the peer past its timeout.</summary>
+        public float SilenceMs;
+        /// <summary>Unreliable messages we sent to / got from this peer since it connected (loss is measured on these).</summary>
+        public long UnreliableSent, UnreliableReceived;
+        /// <summary>Reliable packets we had to send again (each one was lost on the way, or its ack was).</summary>
+        public long Resent;
+    }
+
     /// <summary>
     /// What the multiplayer code needs from a network library, and nothing more. Everything above this (NetSession, the sync
     /// code) only sees peer ids and byte arrays, so the library underneath (LiteNetLib today, see
@@ -30,6 +43,8 @@ namespace SimFlake.Net
         int MaxUnreliable { get; }
         /// <summary>Round trip time to a peer in ms, or -1.</summary>
         int RoundTripMs(int peer);
+        /// <summary>The link to a connected peer; false if there is none.</summary>
+        bool Link(int peer, out NetLinkInfo info);
         long BytesSent { get; }
         long BytesReceived { get; }
         /// <summary>Payload bytes and messages by message id (what our code sent and got).</summary>
