@@ -675,8 +675,10 @@ public class PistolItem : ActorItem
             default: pos = HipLocal; euler = new Vector3(0, 0, 8); return;      // thumb jobs: a slight cant
         }
     }
-    /// <summary>Ready (not aiming): both hands, low in front of the chest, in the lower right of a first-person view.</summary>
-    static readonly Vector3 HipLocal = new Vector3(0.06f, -0.165f, 0.38f);
+    /// <summary>Ready (not aiming): both hands, low in front of the chest, arms nearly straight (wrists a little below the
+    /// shoulders: these arms are short, held higher or closer the elbows have to bend out to the sides), at the bottom of a
+    /// first-person view.</summary>
+    static readonly Vector3 HipLocal = new Vector3(0.05f, -0.2f, 0.4f);
 
     float raisedAt = -10f;
     // heft: ~1.1 kg, the centre of mass a little ahead of the hands round the grip, 0.22 m long, both hands on one grip
@@ -686,8 +688,11 @@ public class PistolItem : ActorItem
     void ComputePose(AstronautController body)
     {
         var L = body.Look;
-        // ready: low in front of the chest, both hands, pointing where the eyes look
-        Vector3 hipPos = L.TransformPoint(HipLocal);
+        // ready: low in front of the chest, both hands, pointing where the eyes look. It follows half of the look's pitch
+        // (a low ready stays at chest height: looking up it drops in the view, looking down it comes up), so looking up
+        // doesn't lift it out of the arms' reach and pull it back into the face
+        Quaternion readyFrame = Quaternion.Slerp(body.transform.rotation, L.rotation, 0.5f);
+        Vector3 hipPos = L.position + readyFrame * HipLocal;
         Vector3 aimPt = ShotgunItem.AimPointOf(body);
         Vector3 fwd = aimPt - hipPos;
         if (fwd.sqrMagnitude < 0.25f) fwd = L.forward;
@@ -697,7 +702,7 @@ public class PistolItem : ActorItem
         if (rc > 0)
         {
             float fp = body.InFirstPerson ? 0.4f : 1f;    // seen from inside the head only a little (it stays in view)
-            hipPos += L.rotation * new Vector3(-0.02f, -0.03f, -0.09f) * (rc * fp);
+            hipPos += readyFrame * new Vector3(-0.02f, -0.03f, -0.09f) * (rc * fp);
             hipRot = hipRot * Quaternion.Euler(25f * rc * fp, -6f * rc * fp, 0);
         }
         body.Carried(ref hipPos, ref hipRot);   // moves with the chest, swings with its weight
@@ -714,8 +719,10 @@ public class PistolItem : ActorItem
         if (w > 0)
         {
             WorkPose(out var wp, out var we);
-            p = Vector3.Lerp(p, L.TransformPoint(wp), w);
-            q = Quaternion.Slerp(q, L.rotation * Quaternion.Euler(we), w);
+            // thumb jobs (safety, slide stop) stay at the ready, in its frame; the rest come up into the look's
+            Quaternion wf = wp == HipLocal ? readyFrame : L.rotation;
+            p = Vector3.Lerp(p, L.position + wf * wp, w);
+            q = Quaternion.Slerp(q, wf * Quaternion.Euler(we), w);
             // racking: push-pull, the gun hand pushes the frame forward as the support hand pulls the slide back (half each)
             if (act == Act.Rack) p += q * Vector3.forward * (slideS * 0.5f * w);
             pulled += KeepInReach(body, ref p, q, LeftOnGrip, w);
@@ -796,10 +803,19 @@ public class PistolItem : ActorItem
         right.active = right.ik = true;
         right.position = wr;
         right.fingers = rf; right.thumb = rt; right.grip = 0.95f;
-        right.hasPole = true; right.pole = t.position + t.up * Mathf.Lerp(0.85f, 1.15f, a) + t.right * Mathf.Lerp(0.5f, 0.35f, a) - t.forward * 0.1f;
+        // elbows: at the ready and aiming they point down from the shoulders, a little out (arms hanging forward to the gun,
+        // the forearms come up into a first-person view from below, not across it from the sides); working the gun (rack,
+        // magazine, ...) out to the sides as those moves were made with
+        float wk = WorkWeight;
+        body.ArmReach(true, out var shR); body.ArmReach(false, out var shL);
+        Vector3 downR = shR - t.up * 0.45f + t.right * Mathf.Lerp(0.12f, 0.22f, a) - t.forward * 0.05f;
+        Vector3 downL = shL - t.up * 0.45f - t.right * Mathf.Lerp(0.12f, 0.22f, a) - t.forward * 0.05f;
+        right.hasPole = true;
+        right.pole = Vector3.Lerp(downR, t.position + t.up * Mathf.Lerp(0.85f, 1.15f, a) + t.right * Mathf.Lerp(0.5f, 0.35f, a) - t.forward * 0.1f, wk);
         left.active = left.ik = true;
         left.position = support; left.fingers = lf; left.thumb = lt; left.grip = 0.85f;
-        left.hasPole = true; left.pole = t.position + t.up * Mathf.Lerp(0.85f, 1.15f, a) - t.right * Mathf.Lerp(0.55f, 0.4f, a) - t.forward * 0.1f;
+        left.hasPole = true;
+        left.pole = Vector3.Lerp(downL, t.position + t.up * Mathf.Lerp(0.85f, 1.15f, a) - t.right * Mathf.Lerp(0.55f, 0.4f, a) - t.forward * 0.1f, wk);
         handMagShown = false;
         float T = ActT;
         switch (act)

@@ -1,6 +1,7 @@
 using UnityEngine;
 
-// SimMenu: --pistol-anim <dir> [--pistol-anim-dt 0.1] [--pistol-anim-only rack,mag_insert,...]: the M1911A1's hand and gun
+// SimMenu: --pistol-anim <dir> [--pistol-anim-dt 0.1] [--pistol-anim-only rack,mag_insert,...] [--pistol-anim-fov 80]
+// [--pistol-anim-pitch 4 (deg, + = down)] [--pistol-anim-parkour] [--character-save <look.json>]: the M1911A1's hand and gun
 // animations, for looking at them. Every dt of game time (60 fps underneath) one picture of three views side by side: first
 // person | close from the right | from the front left (both fixed to the body), over close on the gun's right side | its
 // left side | from above (fixed to the gun: how the hands sit on it).
@@ -34,7 +35,8 @@ public partial class SimMenu
             if (sun != null) { Vector3 toSun = -sun.transform.forward; toSun.y = 0; if (toSun.sqrMagnitude > 1e-4f) yaw = Quaternion.LookRotation(toSun).eulerAngles.y - 50f; }
             a.Teleport(p, yaw);
         }
-        a.scriptPitch = 4;
+        a.scriptPitch = float.TryParse(Arg("--pistol-anim-pitch"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var pitch0) ? pitch0 : 4;
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "--pistol-anim-parkour") >= 0) a.SetParkour(true);
         a.SetView(AstronautController.ViewMode.FirstPerson);
         gun.steady = true;
         Time.captureDeltaTime = 1f / 60f;
@@ -87,10 +89,24 @@ public partial class SimMenu
             }
         }
 
+        // --pistol-anim-fov <deg>: also a big first-person picture <name>_fp.png at that field of view (what a player with a
+        // wide view sees: near arms stretch towards the edges)
+        float bigFov = float.TryParse(Arg("--pistol-anim-fov"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var bf) ? bf : 0f;
         System.Collections.IEnumerator Shot(string name)
         {
             yield return new WaitForEndOfFrame();
             PlaceCams();
+            if (bigFov > 0 && ViewCamera() != null)
+            {
+                var vc = ViewCamera();
+                float fov0 = vc.fieldOfView;
+                var big = RenderTexture.GetTemporary(1200, 790, 24);
+                var bt = new Texture2D(1200, 790, TextureFormat.RGB24, false);
+                vc.fieldOfView = bigFov; vc.targetTexture = big; vc.aspect = 1200f / 790f; vc.Render(); vc.targetTexture = null; vc.ResetAspect(); vc.fieldOfView = fov0;
+                RenderTexture.active = big; bt.ReadPixels(new Rect(0, 0, 1200, 790), 0, 0); bt.Apply(); RenderTexture.active = null;
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, name + "_fp.png"), bt.EncodeToPNG());
+                RenderTexture.ReleaseTemporary(big); Destroy(bt);
+            }
             var cams = new[] { ViewCamera(), side, front, close, closeL, closeT };
             for (int k = 0; k < 6; k++)
             {

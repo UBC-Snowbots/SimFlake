@@ -119,12 +119,13 @@ public class CharacterLook : MonoBehaviour
     }
     static string savePath;
 
-    /// <summary>Test runs that render the default look don't read the user's save.</summary>
+    /// <summary>Test runs that render the default look don't read the user's save (unless given one: --character-save).</summary>
     static bool IgnoreSave
     {
         get
         {
             var a = Environment.GetCommandLineArgs();
+            if (Array.IndexOf(a, "--character-save") >= 0) return false;
             return Array.IndexOf(a, "--actor-shots") >= 0 || Array.IndexOf(a, "--shotgun-shots") >= 0 || Array.IndexOf(a, "--parkour-shots") >= 0 || Array.IndexOf(a, "--item-shots") >= 0 || Array.IndexOf(a, "--gun-anim-shots") >= 0 || Array.IndexOf(a, "--pistol-anim") >= 0 || Array.IndexOf(a, "--ragdoll-shots") >= 0 || Array.IndexOf(a, "--gun-run-shots") >= 0;
         }
     }

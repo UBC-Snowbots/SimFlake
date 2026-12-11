@@ -45,6 +45,15 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   drawn fingers-down from the pouch, turned upright on the way, seated with the heel of the palm; press check = pinch under the
   dust cover; cock / decock / slide stop / magazine catch put a thumb tip on the part (`AstronautController.WristForThumbTip`).
   Hands turn smoothly between holds (no snapping). No separate thumb joint: the safety only leans the hand a third of the way.
+  Ready and aim arms (2026-12-11, the user: "the pistol arms look like crap"): the ready was held above the shoulders (wrists
+  9 cm higher) and followed the look's pitch fully, so looking up lifted it out of reach and `KeepInReach` drew it back into
+  the face, elbows flared out sideways, forearms flat across the view (worst on the Feminine body and a wide FOV). Now the
+  ready (`HipLocal` (0.05, -0.2, 0.4)) follows half the look's pitch (`readyFrame`; thumb jobs stay in it), arms nearly
+  straight, and at the ready / aiming the elbows point down from the shoulders a little out (forearms come up into the view
+  from below); the work acts (rack, magazine, cock, ...) keep their old sideways poles (blended by `WorkWeight`).
+  `--pistol-anim` takes `--pistol-anim-fov <deg>` (also a big first-person picture `<name>_fp.png` at that FOV),
+  `--pistol-anim-pitch <deg>` (+ = down), `--pistol-anim-parkour`; any test takes `--character-save <look.json>` to wear that
+  look instead of the default (e.g. a copy of the user's `character.json`).
   **Hand size:** every body's hands are drawn at `AstronautController.HandScale` = 0.75 (the wrist bone scaled each LateUpdate,
   fingers and skin follow; 2026-12-07): wrist to knuckles 0.114 m instead of the model's 0.152 m (a real hand ~0.10 m). Holds
   measure the bones, so they follow; the pistol's grip points (`M1911Model.GripRight/GripLeft`) were retuned for it.
