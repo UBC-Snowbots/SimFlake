@@ -6,8 +6,9 @@ using UnityEngine;
 /// run time: 11 rigid bodies (pelvis, chest, head, upper and lower arms and legs) with capsule colliders sized from the
 /// bones, joined by CharacterJoints, ~85 kg in all (a person in a suit). Bones in between (belly, shoulders, neck, hands,
 /// feet) keep their pose relative to their parent. The bodies collide with the world (and the rover: it can drive over a
-/// body) but not with each other. Used when someone dies (<see cref="ActorHealth.Die"/>): the Animator and controller must be
-/// off first. On a network client the host's ragdoll arrives as bone poses (physics is the host's).
+/// body) but not with each other. Used when someone dies (<see cref="ActorHealth.Die"/>) and when a living astronaut goes limp
+/// (K, <c>AstronautLimp.cs</c>; <see cref="Remove"/> takes it apart again to get up): the Animator and controller must be off
+/// first. On a network client the host's ragdoll arrives as bone poses (physics is the host's).
 /// </summary>
 public static class Ragdoll
 {
@@ -36,18 +37,7 @@ public static class Ragdoll
         var byName = new Dictionary<string, Transform>();
         foreach (var t in skeleton.GetComponentsInChildren<Transform>(true)) if (!byName.ContainsKey(t.name)) byName[t.name] = t;
         if (!byName.ContainsKey("Hips") && byName.TryGetValue("Body", out var body)) byName["Hips"] = body;
-        // the pelvis body goes on the topmost skinned bone above the hips ("Body" in this rig): a skinned bone left standing
-        // stretches the mesh up to where the person stood. Its collider is still round the hips.
-        Transform pelvis = null;
-        if (byName.TryGetValue("Hips", out var hips))
-        {
-            var actor = skeleton.GetComponentInParent<CharacterLook>();
-            var used = new HashSet<Transform>();
-            foreach (var smr in (actor != null ? actor.transform : skeleton).GetComponentsInChildren<SkinnedMeshRenderer>(true))
-                foreach (var b in smr.bones) if (b != null) used.Add(b);
-            pelvis = hips;
-            while (pelvis.parent != null && pelvis.parent != skeleton && used.Contains(pelvis.parent)) pelvis = pelvis.parent;
-        }
+        Transform pelvis = byName.ContainsKey("Hips") ? Pelvis(skeleton) : null;
         var rbs = new Dictionary<string, Rigidbody>();
         var cols = new List<Collider>();
         foreach (var s in Segs)
@@ -104,13 +94,51 @@ public static class Ragdoll
         // the parts of one body don't collide with each other (their joints hold them)
         for (int i = 0; i < cols.Count; i++) for (int k = i + 1; k < cols.Count; k++) Physics.IgnoreCollision(cols[i], cols[k]);
         // the shots that killed push the part they hit
-        if (pushes != null)
-            foreach (var (p, imp) in pushes)
-            {
-                Rigidbody best = null; float bd = float.PositiveInfinity;
-                foreach (var rb in bodies) { float d = (rb.worldCenterOfMass - p).sqrMagnitude; if (d < bd) { bd = d; best = rb; } }
-                if (best != null) best.AddForceAtPosition(imp, p, ForceMode.Impulse);
-            }
+        if (pushes != null) foreach (var (p, imp) in pushes) Push(bodies, p, imp);
         return bodies;
+    }
+
+    /// <summary>The bone the pelvis body goes on: the topmost skinned bone above the hips ("Body" in this rig). A skinned
+    /// bone left standing stretches the mesh up to where the person stood. Its collider is still round the hips.</summary>
+    public static Transform Pelvis(Transform skeleton)
+    {
+        if (skeleton == null) return null;
+        Transform hips = null, body = null;
+        foreach (var t in skeleton.GetComponentsInChildren<Transform>(true))
+        {
+            if (hips == null && t.name == "Hips") hips = t;
+            if (body == null && t.name == "Body") body = t;
+        }
+        if (hips == null) hips = body;
+        if (hips == null) return null;
+        var actor = skeleton.GetComponentInParent<CharacterLook>();
+        var used = new HashSet<Transform>();
+        foreach (var smr in (actor != null ? actor.transform : skeleton).GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            foreach (var b in smr.bones) if (b != null) used.Add(b);
+        var pelvis = hips;
+        while (pelvis.parent != null && pelvis.parent != skeleton && used.Contains(pelvis.parent)) pelvis = pelvis.parent;
+        return pelvis;
+    }
+
+    /// <summary>An impulse at a point: on the body whose centre of mass is nearest (a shot, a push).</summary>
+    public static void Push(List<Rigidbody> bodies, Vector3 point, Vector3 impulse)
+    {
+        Rigidbody best = null; float bd = float.PositiveInfinity;
+        foreach (var rb in bodies) { if (rb == null) continue; float d = (rb.worldCenterOfMass - point).sqrMagnitude; if (d < bd) { bd = d; best = rb; } }
+        if (best != null) best.AddForceAtPosition(impulse, point, ForceMode.Impulse);
+    }
+
+    /// <summary>Take a ragdoll apart again (getting up): joints, colliders and bodies go, the bones stay where they lie.
+    /// At once, so nothing simulates them after the animation has them back.</summary>
+    public static void Remove(List<Rigidbody> bodies)
+    {
+        foreach (var rb in bodies) if (rb != null) foreach (var j in rb.GetComponents<CharacterJoint>()) Object.DestroyImmediate(j);
+        foreach (var rb in bodies)
+        {
+            if (rb == null) continue;
+            foreach (var c in rb.GetComponents<Collider>()) Object.DestroyImmediate(c);
+            Object.DestroyImmediate(rb);
+        }
+        bodies.Clear();
     }
 }

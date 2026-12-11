@@ -114,6 +114,23 @@ namespace SimFlake.Net
             }
         }
 
+        /// <summary>Host, with the snapshots: each limp client astronaut's ragdoll (the puppet here) back to its player.</summary>
+        void HostLimpPoses(double t)
+        {
+            foreach (var p in peers.Values)
+            {
+                if (!p.Ready || p.WorldSeq != worldSeq) continue;
+                foreach (var kv in p.Own)
+                {
+                    var a = kv.Value;
+                    if (!a.Limp || a.Dead || a.Go == null) continue;
+                    w.Reset(); w.U8(NetProtocol.LimpPose); w.U16(worldSeq); w.U16(kv.Key); w.F64(t);
+                    if (!a.WriteBody(w) || w.Length > transport.MaxUnreliable) continue;
+                    transport.Send(p.Id, w.Data, w.Length, NetDelivery.Unreliable);
+                }
+            }
+        }
+
         /// <summary>The host's own astronaut fired (ShotgunItem): show it to everyone.</summary>
         public void HostShot(Actor shooter, Vector3 origin, Vector3 dir, int seed, ShotgunItem.BlastSpec spec)
         {
@@ -200,6 +217,18 @@ namespace SimFlake.Net
                     SendToReady(NetDelivery.Reliable, p.Id);
                     return true;
                 }
+                case NetProtocol.Limp:
+                {
+                    if (r.U16() != worldSeq || dead) return true;
+                    int own = r.U16(); bool on = r.U8() != 0; Vector3 v = r.Vec3();
+                    if (!(v.sqrMagnitude < 400f)) v = Vector3.zero;          // NaN or silly: drop where it stands
+                    if (p.Own.TryGetValue(own, out var a) && !a.Dead && a.Go != null)
+                    {
+                        a.SetLimp(on, v);
+                        Debug.Log($"[Net] {p.Name} {(on ? $"went limp ({v.magnitude:0.0} m/s)" : "is getting up")}");
+                    }
+                    return true;
+                }
                 case NetProtocol.ItemTake:
                 {
                     if (r.U16() != worldSeq) return true;
@@ -236,6 +265,21 @@ namespace SimFlake.Net
             WriteSpec(w, spec);
             transport.Send(hostPeer, w.Data, w.Length, NetDelivery.Reliable);
         }
+
+        /// <summary>K on a client: our astronaut goes limp (the host makes the ragdoll and sends it back as
+        /// <see cref="NetProtocol.LimpPose"/>) or gets up. False if the host doesn't know that astronaut yet.</summary>
+        public bool SendLimp(Actor a, bool on, Vector3 velocity)
+        {
+            if (!IsClient || !clientReady || YouAreDead || hostPeer < 0) return false;
+            var e = ownActors.EntryOf(a);
+            if (e == null || e.Layout == 0) return false;          // not sent to the host yet
+            w.Reset(); w.U8(NetProtocol.Limp); w.U16(clientSeq); w.U16(e.Id); w.U8((byte)(on ? 1 : 0)); w.Vec3(velocity);
+            transport.Send(hostPeer, w.Data, w.Length, NetDelivery.Reliable);
+            limpPoseT = double.NegativeInfinity;
+            return true;
+        }
+        double limpPoseT = double.NegativeInfinity;
+        Vector3[] limpPos = new Vector3[0]; Quaternion[] limpRot = new Quaternion[0];
 
         /// <summary>The command device's code on a client: the host drops the thing (everyone sees the same one).</summary>
         public void RequestItemDrop(string label)
@@ -309,6 +353,25 @@ namespace SimFlake.Net
                     Transform shooter = puppets.TryGetValue(sid, out var sp) && sp.Go != null ? sp.Go.transform : null;
                     ShotgunItem.Report(origin, dir, spec);
                     ShotgunItem.Blast(origin, dir, seed, spec, shooter, sp != null ? sp.Name : "", false);
+                    return true;
+                }
+                case NetProtocol.LimpPose:
+                {
+                    if (r.U16() != clientSeq) return true;
+                    int own = r.U16(); double t = r.F64();
+                    if (t <= limpPoseT) return true;                     // an older one, late
+                    NetActorsHost.Entry e = null;
+                    foreach (var x in ownActors.Entries) if (x.Id == own) e = x;
+                    if (e == null || !(e.Actor is AstronautController ac) || ac.LimpNow != AstronautController.LimpState.Limp) return true;
+                    limpPoseT = t;
+                    Vector3 rp = r.Vec3(); Quaternion rq = r.Rot(); Vector3 sp = r.SmallVec3(); Quaternion sq = r.Rot();
+                    if (r.Bool()) { r.SmallVec3(); r.Rot(); }
+                    if (r.U8() != 255) { r.I32(); r.SmallVec3(); r.Rot(); }
+                    int n = r.U8();
+                    if (n != e.Bones.Length) return true;                // a new look on the way: its bone list differs
+                    if (limpPos.Length < n) { limpPos = new Vector3[n]; limpRot = new Quaternion[n]; }
+                    for (int i = 0; i < n; i++) { limpPos[i] = r.SmallVec3(); limpRot[i] = r.Rot(); }
+                    ac.NetLimpPose(rp, rq, sp, sq, e.Bones, limpPos, limpRot, n);
                     return true;
                 }
                 case NetProtocol.Hurt:

@@ -13,6 +13,7 @@ using UnityEngine.Rendering;
 ///   WASD walk, Shift run, Space jump, Ctrl crouch (hold), mouse look, V first / third person, M suit camera mount,
 ///   P suit camera picture-in-picture, 1-9 / scroll hotbar, LMB / RMB use the item. Tab (SimMenu) gives control back.
 ///   Parkour mode (AstronautParkour.cs): jump, look down, tap Ctrl three times in the air.
+///   K go limp (a ragdoll), K again get up (AstronautLimp.cs).
 ///
 /// Animation: the model's own clips (Idle, Walk, Run, Run_Back/Left/Right) blended by the walking velocity through a
 /// PlayableGraph, all locomotion clips on one shared phase so the feet don't slide. The model has no jump or crouch
@@ -292,6 +293,7 @@ public partial class AstronautController : Actor
             else SimMenu.NetToast("YOU DIED");
         }
         scripted = false;
+        limp = LimpState.None; getUpQueued = false;      // a limp body just stays down (its ragdoll is the dead one)
         if (cc != null) cc.enabled = false;
         if (graph.IsValid()) graph.Stop();
         if (animator != null) animator.enabled = false;
@@ -376,6 +378,7 @@ public partial class AstronautController : Actor
     void Update()
     {
         if (Dead) return;
+        if (LimpUpdate()) return;
         bool input = HasInput && !scripted;
         if (HasInput && Cursor.lockState != CursorLockMode.Locked) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
 
@@ -512,6 +515,7 @@ public partial class AstronautController : Actor
         if (Dead) return;
         if (armL != null && armL.wrist != null) armL.wrist.localScale = armL.wristScale * HandScale;
         if (armR != null && armR.wrist != null) armR.wrist.localScale = armR.wristScale * HandScale;
+        if (LimpLateUpdate()) return;
         if (bodyBone != null && legL.upper != null)
         {
             Vector3 up = transform.up;
@@ -760,11 +764,12 @@ public partial class AstronautController : Actor
     }
     readonly HashSet<Renderer> headRenderers = new HashSet<Renderer>(), suitCamRenderers = new HashSet<Renderer>();
 
-    public override Vector3 Focus => transform.position + Vector3.up * 1.2f;
+    public override Vector3 Focus => limp == LimpState.Limp ? HipsPosition + Vector3.up * 0.2f : transform.position + Vector3.up * 1.2f;
 
     /// <summary>Put the astronaut somewhere else (tests, spawning).</summary>
     public void Teleport(Vector3 p, float newYaw)
     {
+        EndLimpNow();
         cc.enabled = false;
         mantle.active = false;
         transform.SetPositionAndRotation(p, Quaternion.Euler(0, newYaw, 0));

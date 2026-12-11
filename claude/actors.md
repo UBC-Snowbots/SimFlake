@@ -65,6 +65,29 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   (the eye's pose relative to the head bone at the moment of death, following that bone; the head and helmet hidden from this
   camera only). On a network client it follows the host's body puppet once it arrives (the view holds still until then).
   Tab or V leaves the body and follows the rover. In multiplayer the host decides all of it (`claude/multiplayer.md`, phase 5).
+- **Ragdoll on purpose: K, and getting up** (`Actors/AstronautLimp.cs`, part of `AstronautController`; 2026-12-10): K makes
+  the living astronaut go limp: the same ragdoll as a death (`ActorHealth.MakeRagdoll` -> `Ragdoll.Make`), carrying on at the
+  speed it had (run and drop: it tumbles forward), the item in hand put away, controller / Animator / footprints off. You keep
+  the body: first person stays in the eyes (the eye's pose on the head bone, the mouse looks round +-90 / +-75 deg), V orbits a
+  camera round the hips. Hits still count and push the body (`ActorHealth.Damage` pushes the ragdoll at once); a death while
+  limp keeps that ragdoll (no second one); the quick hit reject is centred on the hips (a limp body lies away from its root).
+  K again = get up, as soon as the pelvis moves slower than 0.5 m/s (at most 2.5 s wait): `Ragdoll.Remove` takes it apart
+  (joints, colliders, bodies, immediately), the root goes under the hips facing the feet (on the back) or the head (face down:
+  chest's belly side from its pose at going limp), the pelvis is put back where it lay, and a ~2.7 s get-up animation runs.
+  The model has no get-up clips: like the mantle, keyframes (`SupineKeys`, `ProneKeys`) of the hip centre (root frame),
+  pelvis tilt, spine bend (spread over Abdomen / Torso / Chest), head, ankle targets with knee directions (two-bone IK) and
+  palm-down hand targets, Catmull-Rom between keys, on top of the idle clip; the first 0.45 s blends every bone from the
+  ragdoll's pose. On the back: prop up on the hands, sit up with the knees drawn in, rock over the feet into a squat (hands
+  forward), stand. Face down: push up, hands and knees, kneel on the right knee with the left foot forward (hand on the knee),
+  stand. The last key hands back to the clip (weight 0); the item comes back, walking resumes. HUD: RAGDOLL / GETTING UP and
+  `[K] RAGDOLL` on the key line. `Teleport` stands up at once (`EndLimpNow`, the pose from before going limp).
+  Multiplayer: physics is the host's, so a client asks it (`Limp`), the host ragdolls its puppet and sends the bones back
+  (`LimpPose`); the getting up is the client's own (`claude/multiplayer.md`, phase 5).
+  **Test:** `<player> -batchmode --world WaypointTask --ragdoll-shots <dir> [--ragdoll-dt 0.15]` (graphics, no window needed):
+  shoved onto the back, running and shoved face down, limp and shot in the thigh (hurt, moved, still gets up), and last killed
+  while limp (same ragdoll, K does nothing). Checks lying (hips < 0.45 m), the side it gets up from, item away and back,
+  standing (hips 0.75-1.05 m), walking after; pictures `<case>_up_<ms>.png` (side | front | first person). 2026-12-10: all
+  pass; up in ~3.0 s after K (2.7 s animation), hips 0.91-0.93 m after, 1.31 m walked in the next second.
 - **Model:** Quaternius Ultimate Modular Men (CC0, `ThirdParty/Quaternius/UltimateModularMen`, 11 FBX from poly.pizza, 86 MB because each
   embeds the 24 clips; licence file next to them): Casual, Hoodie, Worker, Farmer, Beach, Punk, Adventurer, Business, Swat, King, SpaceSuit.
   All share one 62-bone skeleton (same bone order). Skeleton, Animator and clips come from `Spacesuit.fbx`; the others give meshes only.

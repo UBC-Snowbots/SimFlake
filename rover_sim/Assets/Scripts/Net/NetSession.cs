@@ -421,6 +421,7 @@ namespace SimFlake.Net
             if (roverHost.WriteSnap(w, worldSeq, t)) SendSnap();
             foreach (var e in actorsHost.Entries)
                 if (NetActorsHost.WriteSnap(w, NetProtocol.ActorSnap, worldSeq, t, e)) SendSnap(e.Owner);
+            HostLimpPoses(t);
             HostWorldCapture(t);
         }
 

@@ -202,6 +202,12 @@ hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera o
     (`ActorSpawn` flags bit 0 = dead, so it now goes to that player too), sends `Died`; a dead player's `OwnSpawn`, drive input,
     pokes, pickups and shots are ignored (`deadNames`, per world). The host's puppet of a dead player relays its ragdoll's bones
     (`NetActorPuppet.WriteBody`).
+  - Ragdoll on purpose (K, `claude/actors.md`; protocol v9, 2026-12-10): a client's K sends `Limp` (53, reliable: own id, on/off,
+    velocity); the host's `NetActorPuppet.SetLimp` makes the ragdoll on its puppet (lidar capsule off meanwhile; snapshots no
+    longer pose it, `WriteSampled` relays the ragdoll like a body) and every snapshot tick sends that player `LimpPose` (48,
+    unreliable: own id, host time, root + skeleton + bones as in ActorSnap, ~900 B), which poses the client's own astronaut
+    (smoothed, older ones dropped). K again: the client sends `Limp` off and animates its own getting up; the host takes the
+    ragdoll apart and the snapshots pose the puppet again. The host's own astronaut is an ordinary ragdoll in its snapshots.
 
 ### Link diagnostics (2026-12-10: a Windows player over ZeroTier kept dropping)
 
@@ -292,6 +298,10 @@ Testing keys for real (chat): `tools/xkeys.py` sends key presses to the sim's wi
 work (focus moves to their apps; the script stops then): run the player inside a nested X server instead,
 `Xephyr :99 -screen 1000x600 -ac -nolisten tcp &` then `DISPLAY=:99 <player> -screen-fullscreen 0 ...` (llvmpipe, a few fps;
 no window manager: give the window the input focus yourself). `--debug-keys` logs the key events the chat sees.
+
+Ragdoll flag: client `--net-test-limp` (goes limp: must lie, hips < 0.5 m, from the host's poses; gets up: must stand and walk
+1 m/s); the host with `--net-test-log` logs its puppet's hips 2.5 s after each change (2026-12-10, URC site, localhost: client
+lay 0.18 m, host puppet 0.15 m; up from face down in 3.2 s, client hips 0.96 m, host 0.90 m; walked 1.31 m).
 
 Phase 2 flags: client `--net-test-walk` (its astronaut walks a circle holding the sign raised, tag 7; writes `own.csv`),
 `--net-test-chase` (runs at the rover), `--net-test-astronauts N` (must see N other astronauts at once); host

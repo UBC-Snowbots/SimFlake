@@ -265,6 +265,8 @@ namespace SimFlake.Net
         public ActorHealth Health { get; private set; }
         /// <summary>A body: on the host its ragdoll moves it (not the snapshots any more); on a client the spawn said so.</summary>
         public bool Dead { get; private set; }
+        /// <summary>Host: the player went limp (K): the host's ragdoll moves it until they get up (<see cref="SetLimp"/>).</summary>
+        public bool Limp { get; private set; }
         /// <summary>Posed from at least one snapshot (not standing in the prefab's rest pose).</summary>
         public bool Shown => sampled;
         /// <summary>The sender's hotbar, item names in order (a runtime item, e.g. the shotgun, is shown from its kind).</summary>
@@ -374,6 +376,18 @@ namespace SimFlake.Net
             items = prefabItems; shownSlot = -1; itemSlot = 255;
             if (body != null) { Object.Destroy(body); body = null; }
             if (Go != null && Go.TryGetComponent(out CapsuleCollider cap)) Object.Destroy(cap);
+        }
+
+        /// <summary>Host: the player's astronaut goes limp (a ragdoll here, physics is the host's, moving at <paramref name="velocity"/>)
+        /// or gets up (the ragdoll comes apart; the client animates the getting up, the snapshots pose it again).</summary>
+        public void SetLimp(bool on, Vector3 velocity)
+        {
+            if (!forHost || Dead || Go == null || Health == null || on == Limp) return;
+            Limp = on;
+            var cap = Go.GetComponent<CapsuleCollider>();
+            if (cap != null) cap.enabled = !on;                 // the lidar sees the ragdoll's colliders meanwhile
+            if (on) Health.MakeRagdoll(velocity);
+            else Health.RemoveRagdoll();
         }
 
         GameObject Build(CharacterLook.Data data)
@@ -491,7 +505,7 @@ namespace SimFlake.Net
 
         public void Apply(double renderTime)
         {
-            if (forHost && Dead) return;                    // the ragdoll has it
+            if (forHost && (Dead || Limp)) return;          // the ragdoll has it
             if (Go == null || !Buffer.Sample(renderTime, pos, rot)) return;
             sampled = true;
             if (Skeleton != mappedSkeleton) MapBones();     // the model was swapped (another body type)
@@ -529,7 +543,7 @@ namespace SimFlake.Net
         public bool WriteSampled(NetWriter w)
         {
             if (Go == null || !sampled) return false;
-            if (Dead) return WriteBody(w);
+            if (Dead || Limp) return WriteBody(w);
             w.Vec3(pos[0]); w.Rot(rot[0]);
             w.SmallVec3(pos[1]); w.Rot(rot[1]);
             w.Bool(hasSuit);
@@ -541,8 +555,8 @@ namespace SimFlake.Net
             return true;
         }
 
-        /// <summary>Host: a dead player's body as it lies now (the ragdoll moves the bones), in the snapshot layout.</summary>
-        bool WriteBody(NetWriter w)
+        /// <summary>Host: a dead (or limp) player's body as it lies now (the ragdoll moves the bones), in the snapshot layout.</summary>
+        public bool WriteBody(NetWriter w)
         {
             var root = Go.transform;
             var skel = Skeleton;

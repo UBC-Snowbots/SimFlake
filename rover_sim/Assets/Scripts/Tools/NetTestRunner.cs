@@ -65,6 +65,63 @@ public class NetTestRunner : MonoBehaviour
         t.expectDeath = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-expect-death") >= 0;
         t.hostName = Arg("--net-test-host-name") ?? "Rowan";
         t.hostControl = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-control") >= 0;
+        t.limpTest = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-limp") >= 0;
+    }
+
+    // ragdoll (K): client --net-test-limp; the host logs how its puppets of limp players lie
+    bool limpTest;
+    readonly System.Collections.Generic.Dictionary<NetActorPuppet, (bool limp, float since, bool logged)> hostLimp =
+        new System.Collections.Generic.Dictionary<NetActorPuppet, (bool, float, bool)>();
+
+    /// <summary>Host: 2.5 s after a player goes limp (or gets up) log how high its puppet's hips are (the host's ragdoll, then
+    /// the client's getting up through the snapshots).</summary>
+    void HostLimpTick()
+    {
+        foreach (var (player, p, _) in NetSession.Instance.RemoteAstronauts)
+        {
+            if (p.Go == null || p.Dead) continue;
+            if (!hostLimp.TryGetValue(p, out var st) || st.limp != p.Limp) st = (p.Limp, Time.realtimeSinceStartup, false);
+            if (!st.logged && Time.realtimeSinceStartup - st.since > (p.Limp ? 2.5f : 4f) && hostLimp.ContainsKey(p))
+            {
+                st.logged = true;
+                bool lying = Lying(p.Go, out float hh);
+                Debug.Log($"[NetTest] host: {player}'s astronaut {(p.Limp ? "limp" : "not limp")}, hips {hh:0.00} m above the ground ({(lying ? "lying" : "up")})");
+            }
+            hostLimp[p] = st;
+        }
+    }
+
+    /// <summary>Client --net-test-limp: go limp (the host's ragdoll must lay our astronaut down here), get up (it must stand
+    /// and walk again).</summary>
+    IEnumerator LimpTest(NetSession net, bool[] result)
+    {
+        result[0] = false;
+        var me = net.OwnAstronaut as AstronautController;
+        if (me == null) { Debug.Log("[NetTest] limp: no own astronaut"); yield break; }
+        me.scripted = true; me.scriptMove = Vector2.zero;
+        yield return new WaitForSecondsRealtime(1f);
+        bool went = me.GoLimp();
+        float t0 = Time.realtimeSinceStartup, hh = 0; bool lying = false;
+        while (went && Time.realtimeSinceStartup - t0 < 5f) { if (Time.realtimeSinceStartup - t0 > 1.5f && (lying = Lying(me.gameObject, out hh))) break; yield return null; }
+        Lying(me.gameObject, out hh);
+        Debug.Log($"[NetTest] limp: went limp {went}; lies {(lying ? "yes" : "NO")} (hips {hh:0.00} m) {Time.realtimeSinceStartup - t0:0.0} s later");
+        yield return new WaitForSecondsRealtime(2.5f);       // the host logs its puppet lying
+        me.GetUp();
+        t0 = Time.realtimeSinceStartup;
+        while (me.IsLimp && Time.realtimeSinceStartup - t0 < 8f) yield return null;
+        bool up = !me.IsLimp;
+        yield return new WaitForSecondsRealtime(0.5f);
+        bool stillLying = Lying(me.gameObject, out float hh2);
+        Debug.Log($"[NetTest] limp: got up {(up ? "yes" : "NO")} in {Time.realtimeSinceStartup - t0:0.0} s ({(me.GetUpFaceUp ? "from the back" : "face down")}), hips {hh2:0.00} m");
+        Vector3 p0 = me.transform.position;
+        me.scriptMove = new Vector2(0, 1);
+        yield return new WaitForSecondsRealtime(1f);
+        me.scriptMove = Vector2.zero;
+        float walked = Vector3.ProjectOnPlane(me.transform.position - p0, Vector3.up).magnitude;
+        Debug.Log($"[NetTest] limp: walked {walked:0.00} m in 1 s after");
+        yield return new WaitForSecondsRealtime(4.5f);       // the host logs its puppet standing
+        result[0] = went && lying && up && !stillLying && hh2 > 0.75f && walked > 0.5f;
+        Debug.Log($"[NetTest] limp: {(result[0] ? "PASS" : "FAIL")}");
     }
 
     // phase 5: weapons, health, death
@@ -215,7 +272,7 @@ public class NetTestRunner : MonoBehaviour
         if (hostControl && NetSession.IsHost && SimMenu.Instance != null) HostControlTick();
         if ((walk || chase) && NetSession.IsClient && NetSession.Instance.OwnAstronaut is AstronautController own) WalkOwn(own);
         if (hostShots != null && NetSession.IsHost) HostShotsTick();
-        if (NetSession.IsHost && hostLog != null) HostPhase3();
+        if (NetSession.IsHost && hostLog != null) { HostPhase3(); HostLimpTick(); }
         if (drive < 0 || !NetSession.IsHost) return;
         // the astronaut walks in a circle (real walk animation: the bones move), the rover drives a curve
         foreach (var act in Actor.All)
@@ -507,6 +564,7 @@ public class NetTestRunner : MonoBehaviour
         bool phase3 = true;
         if (gun) { var res = new bool[1]; yield return GunTest(net, res); phase3 &= res[0]; }
         if (expectDeath) { var res = new bool[1]; yield return DeathTest(net, res); phase3 &= res[0]; }
+        if (limpTest) { var res = new bool[1]; yield return LimpTest(net, res); phase3 &= res[0]; }
         if (expectChat != null)
         {
             for (float tc = Time.realtimeSinceStartup; !heardChat && Time.realtimeSinceStartup - tc < 10f;) yield return null;

@@ -7,7 +7,7 @@ namespace SimFlake.Net
     /// </summary>
     public static class NetProtocol
     {
-        public const int Version = 8;   // 7: Welcome carries the task (TaskSite); 8: the SERVICING task (an older client wouldn't know it)
+        public const int Version = 9;   // 7: Welcome carries the task (TaskSite); 8: the SERVICING task (an older client wouldn't know it); 9: Limp / LimpPose
         public const int DefaultPort = 9400;
         public const string HelloMagic = "SIMFLAKE";
 
@@ -83,6 +83,9 @@ namespace SimFlake.Net
         public const byte ItemDropRequest = 51;
         /// <summary>world seq u16, then as Shot from the muzzle on (no shooter id): I fired; the host runs the pellets (damage)</summary>
         public const byte Fire = 52;
+        /// <summary>world seq u16, the client's own actor id u16, limp u8 (1 = go limp, 0 = getting up), velocity vec3: K on a client.
+        /// The host makes (or takes apart) the ragdoll of its puppet of that astronaut (physics is the host's)</summary>
+        public const byte Limp = 53;
         /// <summary>text (at most <see cref="ChatMax"/> characters): a chat line; the host sends it to everyone as ChatLine</summary>
         public const byte Chat = 34;
         /// <summary>Both directions, unreliable, about once a second: unreliable messages I sent you before this one u32, the share
@@ -122,6 +125,9 @@ namespace SimFlake.Net
 
         /// <summary>world seq u16, host time f64, count u8, per item: id u16, position, rotation</summary>
         public const byte ItemSnap = 46;
+        /// <summary>world seq u16, the client's own actor id u16, host time f64, then as ActorSnap from the root on (no suit camera,
+        /// nothing in hand): the host's ragdoll of a limp client's astronaut, to that client only (it poses its own astronaut by it)</summary>
+        public const byte LimpPose = 48;
 
         // ---- unreliable, host -> client (world, phase 3)
         /// <summary>world seq u16, host time f64, count u8, per body: id u32 (hash of its scene path), position, rotation</summary>

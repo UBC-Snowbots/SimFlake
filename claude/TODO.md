@@ -40,18 +40,25 @@ section 11: hardpack still a bit crackly, mini rover motor pitch a bit low). Sti
 - **Ambience:** wind (would need a wind model; SkyEnvironment's weather could drive it), distant sounds at the C2.
 - If assets are ever added: only CC0 / clearly licensed, under `Assets/ThirdParty/` with a licence file. Keep the total small.
 
-## Astronaut lie-down pose
+## Astronaut lie-down pose (calm)
 
-The astronaut lying on the ground (resting, or "astronaut down" for the rover to find).
+Lying down on purpose (resting, or "astronaut down" for the rover to find), not falling.
 
-- **Already there:** poses are `ActorPose` (`Scripts/Actors/ActorPose.cs`, wheel on hold T, 7 free places), but they only
-  move the arms (hand targets + IK on top of the walking animation).
-- **To build:** a whole-body pose. Options: hold the last frame of the model's `Death` clip (it falls over; check how it
-  ends) as an extra input on the PlayableGraph mixer, or a hand-made static pose (bone rotations saved from the editor).
-  The `CharacterController` can't lie down: switch it off and use a lying box/capsule collider (the rover's lidar must
-  still see the body), keep the root on the ground, no walking while lying (any move key = get up, with a transition).
-  First person while lying: camera from the head bone looking up. Hiding in first person and the arms' IK must stand
-  down while lying.
+- **Already there:** K goes limp (a ragdoll: lies wherever it falls, the lidar sees its colliders, first person from the
+  head) and K again gets up with a keyframed animation (`Actors/AstronautLimp.cs`, `claude/actors.md`).
+- **To build:** a controlled lie-down: the get-up keys played backwards (`SupineKeys` from the end) into a still lying
+  pose instead of a flop, then the same get-up.
+
+## Limbs shot off
+
+The user's plan (2026-12-10): arms, legs and the head can be shot off.
+
+- **Already there:** body parts per hit (`ActorHealth.Parts`, damage per part), ragdolls with one rigid body per limb segment
+  (`Ragdoll.Make`: upper / lower arms and legs, head, joined by CharacterJoints), alive (K) or dead.
+- **To build:** health per limb; past it the limb comes off: break its joint (or make the ragdoll then), hide the limb's
+  skin (the Quaternius parts are whole meshes: scale the bone to zero on the body and copy the limb out as its own mesh
+  with a cap), a loose rigid body for the piece; what a missing leg / arm does to walking and holding; multiplayer
+  (host decides, a message per lost limb, debris-like sync of the piece).
 
 ## More task worlds
 

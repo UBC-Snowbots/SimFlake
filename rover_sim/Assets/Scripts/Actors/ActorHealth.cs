@@ -70,8 +70,11 @@ public class ActorHealth : MonoBehaviour
     readonly List<(Vector3 point, Vector3 impulse)> pushes = new List<(Vector3, Vector3)>();
     float lastHitAt = -100;
     public string Cause { get; private set; }
-    /// <summary>The ragdoll's bodies once dead (empty before).</summary>
+    /// <summary>The ragdoll's bodies: once dead, or while limp (K, <c>AstronautLimp.cs</c>); empty otherwise.</summary>
     public List<Rigidbody> RagdollBodies { get; private set; } = new List<Rigidbody>();
+    /// <summary>The body is a ragdoll now (dead or limp).</summary>
+    public bool Ragdolled => RagdollBodies.Count > 0;
+    Transform hipsBone;
 
     void OnEnable() { if (!All.Contains(this)) All.Add(this); }
     void OnDisable() { All.Remove(this); }
@@ -86,6 +89,7 @@ public class ActorHealth : MonoBehaviour
         mappedFor = skel;
         var byName = new Dictionary<string, Transform>();
         foreach (var t in skel.GetComponentsInChildren<Transform>(true)) if (!byName.ContainsKey(t.name)) byName[t.name] = t;
+        byName.TryGetValue("Hips", out hipsBone);
         pa = new Transform[Parts.Length]; pb = new Transform[Parts.Length];
         for (int i = 0; i < Parts.Length; i++)
         {
@@ -101,8 +105,8 @@ public class ActorHealth : MonoBehaviour
         dist = maxDist;
         if (Dead) return -1;
         Map();
-        // cheap reject: a 1.3 m sphere round the body's middle
-        Vector3 mid = transform.position + transform.up * 0.95f;
+        // cheap reject: a 1.3 m sphere round the body's middle (the hips: a limp body lies away from its root)
+        Vector3 mid = hipsBone != null ? hipsBone.position : transform.position + transform.up * 0.95f;
         Vector3 toMid = mid - ray.origin;
         float along = Vector3.Dot(toMid, ray.direction);
         if (along < -1.5f || along > maxDist + 1.5f || (toMid - ray.direction * along).sqrMagnitude > 1.3f * 1.3f) return -1;
@@ -152,8 +156,8 @@ public class ActorHealth : MonoBehaviour
         float dmg = Parts[part].pellet * Mathf.Max(0, scale);
         Health -= dmg;
         lastHitAt = Time.time;
-        pushes.Add((point, impulse));
-        if (pushes.Count > 32) pushes.RemoveAt(0);
+        if (Ragdolled) Ragdoll.Push(RagdollBodies, point, impulse);       // limp: the shot moves the body now
+        else { pushes.Add((point, impulse)); if (pushes.Count > 32) pushes.RemoveAt(0); }
         Hurt?.Invoke(this, dmg);
         if (Health <= 0) Die(string.IsNullOrEmpty(by) ? Parts[part].name : $"shot by {by} ({Parts[part].name})");
     }
@@ -165,9 +169,25 @@ public class ActorHealth : MonoBehaviour
         Dead = true; Health = 0; Cause = cause;
         Debug.Log($"[Health] {Name ?? name} died: {cause}");
         Dying?.Invoke();
-        RagdollBodies = Ragdoll.Make(Skeleton, Velocity(), pushes);
+        if (!Ragdolled) RagdollBodies = Ragdoll.Make(Skeleton, Velocity(), pushes);    // already limp: that ragdoll falls on
         pushes.Clear();
         Died?.Invoke(this, cause);
+    }
+
+    /// <summary>Go limp while alive (only where <see cref="Authoritative"/>: physics is the host's): the skeleton becomes a
+    /// ragdoll moving at <paramref name="velocity"/>. The caller has stopped its Animator and controller.</summary>
+    public void MakeRagdoll(Vector3 velocity)
+    {
+        if (Ragdolled || Dead) return;
+        RagdollBodies = Ragdoll.Make(Skeleton, velocity, pushes);
+        pushes.Clear();
+    }
+
+    /// <summary>Getting up: the ragdoll comes apart, the bones stay where they lie (the animation takes them from there).</summary>
+    public void RemoveRagdoll()
+    {
+        if (Dead || !Ragdolled) return;
+        Ragdoll.Remove(RagdollBodies);
     }
 
     Vector3 Velocity() => TryGetComponent(out AstronautController a) ? a.Velocity : Vector3.zero;

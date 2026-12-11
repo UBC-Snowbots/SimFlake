@@ -203,14 +203,17 @@ public partial class SimMenu
             GUI.Label(new Rect(r.x + 5, r.y + 2, 20, 16), (i + 1).ToString(), sSlotKey);
         }
         var cur = hb != null ? hb.Current : null;
-        string status = a.Pose != null ? $"POSE: <b>{a.Pose.Name}</b>   [{KeyName(poseKey)}] TAP TO STOP, HOLD FOR THE WHEEL"
+        string status = a.IsLimp ? (a.LimpNow == AstronautController.LimpState.GettingUp ? "GETTING UP"
+                                    : a.GetUpQueued ? "GETTING UP WHEN THE BODY STOPS"
+                                    : $"<b>RAGDOLL</b>   [{KeyName(AstronautController.LimpKey)}] GET UP   [V] {(a.view == AstronautController.ViewMode.FirstPerson ? "WATCH THE BODY" : "EYES")}")
+                      : a.Pose != null ? $"POSE: <b>{a.Pose.Name}</b>   [{KeyName(poseKey)}] TAP TO STOP, HOLD FOR THE WHEEL"
                       : cur != null ? cur.Status : $"EMPTY HANDS   [{KeyName(poseKey)}] HOLD FOR POSES";
         Fill(new Rect(x0, y0 - 34, w, 26), new Color(0.02f, 0.07f, 0.10f, 0.6f));
         GUI.Label(new Rect(x0, y0 - 34, w, 26), status, sItemStatus);
         if (wheelOpen) DrawPoseWheel(a);
         GUI.Label(new Rect(x0, viewH - 20, w, 18),
             (a.Parkour ? "<color=#ff9a3c><b>PARKOUR</b></color>   " : "") + $"[{KeyName(controlKey)}] ROVER   [V] {(a.view == AstronautController.ViewMode.FirstPerson ? "THIRD" : "FIRST")} PERSON   " +
-            $"[M] SUIT CAMERA: {a.suitCameraMount.ToString().ToUpperInvariant()}   [P] {(a.showSuitCamera ? "HIDE" : "SHOW")} SUIT CAMERA   [ESC] MENU",
+            $"[M] SUIT CAMERA: {a.suitCameraMount.ToString().ToUpperInvariant()}   [P] {(a.showSuitCamera ? "HIDE" : "SHOW")} SUIT CAMERA   [{KeyName(AstronautController.LimpKey)}] RAGDOLL   [ESC] MENU",
             new GUIStyle(sSub) { alignment = TextAnchor.MiddleCenter });
 
         // suit camera picture-in-picture: exactly what goes out on the image topic

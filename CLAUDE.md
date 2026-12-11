@@ -134,7 +134,7 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
   `claude/soil.md` (includes how it was built and mistakes not to repeat).
 - **Arm:** stepper motors with lost steps, gripper squeeze, Newton-Euler breakage, mounting on the rover: `claude/arm.md`.
 - **Chassis breakage** (wheels, bogies, rockers, mast come off under load): `claude/chassis-breakage.md`.
-- **Playable astronaut** (character creator, items, footprints in soil): `claude/actors.md`.
+- **Playable astronaut** (character creator, items, footprints in soil, K = go limp as a ragdoll / get up): `claude/actors.md`.
 - **Sound** is synthesised from the physics (no audio files): `claude/sound-model.md`.
 - **Performance** (URC site is main-thread bound; F7 HUD, `--perf-bench`, detail knobs): `claude/perf-plan.md`.
 - **Windows / macOS players** (cross-built from Linux, untested on hardware; ROS processes are Linux only), **releases**
