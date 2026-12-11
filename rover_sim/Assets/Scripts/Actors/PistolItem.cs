@@ -380,6 +380,7 @@ public class PistolItem : ActorItem
     {
         if (Owner == null || model == null) return;
         RobotDamage.EnsureAll();
+        raisedAt = Time.time;   // up out of the run carry: the bullet goes along the bore
         ComputePose(Owner); PoseWorld(Owner);
         Chamber = Round.Fired;
         ShotsFired++;
@@ -677,6 +678,11 @@ public class PistolItem : ActorItem
     /// <summary>Ready (not aiming): both hands, low in front of the chest, in the lower right of a first-person view.</summary>
     static readonly Vector3 HipLocal = new Vector3(0.06f, -0.165f, 0.38f);
 
+    float raisedAt = -10f;
+    // heft: ~1.1 kg, the centre of mass a little ahead of the hands round the grip, 0.22 m long, both hands on one grip
+    public override Heft HeldHeft => new Heft { mass = M1911Model.Mass, comAhead = 0.03f, length = 0.22f, handSpan = 0f };
+    public override bool HandsStayRunning => true;
+
     void ComputePose(AstronautController body)
     {
         var L = body.Look;
@@ -686,6 +692,15 @@ public class PistolItem : ActorItem
         Vector3 fwd = aimPt - hipPos;
         if (fwd.sqrMagnitude < 0.25f) fwd = L.forward;
         Quaternion hipRot = Quaternion.LookRotation(fwd.normalized, L.up);
+        // running: drawn in to the chest, the muzzle down ahead (compressed ready); a shot brings it up (Fire) for a while
+        float rc = body.RunCarry * Mathf.SmoothStep(0, 1, (Time.time - raisedAt - 1f) / 0.4f);
+        if (rc > 0)
+        {
+            float fp = body.InFirstPerson ? 0.4f : 1f;    // seen from inside the head only a little (it stays in view)
+            hipPos += L.rotation * new Vector3(-0.02f, -0.03f, -0.09f) * (rc * fp);
+            hipRot = hipRot * Quaternion.Euler(25f * rc * fp, -6f * rc * fp, 0);
+        }
+        body.Carried(ref hipPos, ref hipRot);   // moves with the chest, swings with its weight
         float a = Mathf.SmoothStep(0, 1, Aim);
         // at the eye: arms out, the sight line (notch -> blade) through the eye along the look
         Quaternion adsRot = L.rotation;

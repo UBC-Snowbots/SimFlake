@@ -66,6 +66,16 @@ public abstract class ActorItem : MonoBehaviour
         public float animBlend;    // 0 = the arm goes to the target .. 1 = it keeps its animation (in-between: on the way)
     }
 
+    /// <summary>How a thing held in the hands swings when the body runs (<see cref="AstronautController.Carried"/>): mass (kg),
+    /// how far its centre of mass is ahead of the hold along it (m), its length (m) and the distance between the hands
+    /// along it (m; 0 = one grip). Mass 0: it doesn't swing.</summary>
+    public struct Heft { public float mass, comAhead, length, handSpan; }
+    public virtual Heft HeldHeft => default;
+
+    /// <summary>The hands stay on the item when the body runs flat out in parkour mode (a gun, a hammer: the item is placed
+    /// by itself, not in the hand), instead of pumping (or swinging free at a jog) with the arms.</summary>
+    public virtual bool HandsStayRunning => false;
+
     /// <summary>Fill in what the hands should do this frame (called after the body's animation, before
     /// <see cref="PoseWorld"/>). Default: nothing, the arms swing with the walk.</summary>
     public virtual void ArmTargets(AstronautController body, ref HandTarget right, ref HandTarget left) { }

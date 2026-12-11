@@ -632,6 +632,20 @@ public class ShotgunItem : ActorItem
     static readonly Vector3 Pouch = new Vector3(-0.14f, -0.62f, 0.12f);
     static readonly Quaternion PouchShell = Quaternion.Euler(75, -20, 0);    // a shell drawn up out of it: pointing down-forward
 
+    // the run carry (port arms), from the eye in the body's frame: the gun's origin (at the grip), its bore and its top
+    // (facing out, away from the chest)
+    static readonly Vector3 PortPos = new Vector3(0.06f, -0.42f, 0.06f), PortDir = new Vector3(-0.8f, 0.4f, 0.45f), PortUp = new Vector3(0.25f, 0.45f, 0.85f),
+                            PortPosFp = new Vector3(0.08f, -0.40f, 0.08f), PortDirFp = new Vector3(-0.45f, 0.28f, 0.85f);
+    float raisedAt = -10f;
+    /// <summary>0 .. 1 into the run carry: the body's pace, but not for 1 s after a shot (then back over 0.4 s).</summary>
+    float RunDip(AstronautController body) => body.RunCarry * Mathf.SmoothStep(0, 1, (Time.time - raisedAt - 1f) / 0.4f);
+
+    // heft (estimates): the Mossberg 1.0 m, centre of mass ~0.2 m ahead of the grip (the receiver's front), the left hand
+    // ~0.3 m ahead of the right; the sawn-off double ~0.7 m, ~0.12 m ahead, the hands ~0.27 m apart
+    public override Heft HeldHeft => pump ? new Heft { mass = MossbergModel.Mass, comAhead = 0.2f, length = 1.0f, handSpan = 0.3f }
+                                          : new Heft { mass = 2.7f, comAhead = 0.12f, length = 0.7f, handSpan = 0.27f };
+    public override bool HandsStayRunning => true;
+
     void ComputePose(AstronautController body)
     {
         var L = body.Look;
@@ -644,20 +658,70 @@ public class ShotgunItem : ActorItem
         Vector3 fwd = aim - hipPos;
         if (fwd.sqrMagnitude < 0.25f) fwd = L.forward;
         Quaternion hipRot = Quaternion.LookRotation(fwd.normalized, L.up) * Quaternion.Euler(-14f * rec + 3f * sb, 0, -4f * sb);
+        // running: into the run carry; a shot brings it straight up to the hip (FireAt) and it stays there a while
+        float rc = RunDip(body) * (1 - rel);
+        float port = Mathf.SmoothStep(0, 1, rc);
+        if (rc > 0)
+        {
+            // running: port arms, against the torso (it doesn't tip with the look, it leans with a sprint): right hand on the
+            // grip in front of the right hip, the gun diagonal across the chest, muzzle up to the left, the left hand on the
+            // forend in front of the left shoulder. Held out at the hip the forend is ~0.6 m from the left shoulder; these
+            // arms reach 0.42 m
+            // (seen from inside the head: turned more ahead, so the barrel crosses the lower left of the view)
+            bool fpv = body.InFirstPerson;
+            body.TorsoPose(fpv ? PortPosFp : PortPos, Quaternion.LookRotation(fpv ? PortDirFp : PortDir, PortUp), out var portPos, out var portRot);
+            body.Carried(ref portPos, ref portRot, false);
+            body.Carried(ref hipPos, ref hipRot);
+            hipPos = Vector3.Lerp(hipPos, portPos, port);
+            hipRot = Quaternion.Slerp(hipRot, portRot, port);
+        }
+        else body.Carried(ref hipPos, ref hipRot);   // moves with the chest, swings with its weight
         if (rel > 0)
         {
             Quaternion B = body.transform.rotation;
-            hipPos = Vector3.Lerp(hipPos, L.position + B * (pump ? PumpLoadPos : DoubleLoadPos), rel);
-            hipRot = Quaternion.Slerp(hipRot, B * (pump ? PumpLoadRot : DoubleLoadRot), rel);
+            Vector3 lp = L.position + B * (pump ? PumpLoadPos : DoubleLoadPos);
+            Quaternion lr = B * (pump ? PumpLoadRot : DoubleLoadRot);
+            body.Carried(ref lp, ref lr);
+            hipPos = Vector3.Lerp(hipPos, lp, rel);
+            hipRot = Quaternion.Slerp(hipRot, lr, rel);
         }
         float a = Mathf.SmoothStep(0, 1, Aim);
-        if (a <= 0) { gunPos = hipPos; gunRot = hipRot; return; }
-        // at the eye: the line of sight (rear notch -> bead) runs through the eye along the look, so the bead sits on
-        // whatever the view's centre is (= the aim point the pellets converge on); recoil kicks the muzzle up and back
-        Quaternion adsRot = L.rotation * Quaternion.Euler(-9f * rec + 2f * sb, 0, 0);
-        Vector3 adsPos = L.position + adsRot * new Vector3(0, -Sight, aimEyeToGrip - 0.05f * rec - 0.01f * sb);
-        gunPos = Vector3.Lerp(hipPos, adsPos, a);
-        gunRot = Quaternion.Slerp(hipRot, adsRot, a);
+        if (a <= 0) { gunPos = hipPos; gunRot = hipRot; }
+        else
+        {
+            // at the eye: the line of sight (rear notch -> bead) runs through the eye along the look, so the bead sits on
+            // whatever the view's centre is (= the aim point the pellets converge on); recoil kicks the muzzle up and back
+            Quaternion adsRot = L.rotation * Quaternion.Euler(-9f * rec + 2f * sb, 0, 0);
+            Vector3 adsPos = L.position + adsRot * new Vector3(0, -Sight, aimEyeToGrip - 0.05f * rec - 0.01f * sb);
+            gunPos = Vector3.Lerp(hipPos, adsPos, a);
+            gunRot = Quaternion.Slerp(hipRot, adsRot, a);
+        }
+        // in the run carry the left hand must reach the forend however the sprint swings the shoulders: the gun moves
+        // towards the left shoulder until it does (the right arm has slack there). Not at the hip: that hold is out of these
+        // arms' reach (the left hand falls short of the forend) and stays as it was
+        float w = port * (1 - a);
+        if (w > 0)
+        {
+            float reach = body.ArmReach(false, out var shL) * 0.97f;
+            for (int it = 0; it < 3; it++)
+            {
+                Vector3 d = shL - ForendWrist(a);
+                float excess = d.magnitude - reach;
+                if (excess <= 1e-4f) break;
+                gunPos += d.normalized * (excess * w);
+            }
+        }
+    }
+
+    /// <summary>Where the left wrist should be, held at the forend (tests: how far short of it the arm falls).</summary>
+    public Vector3 LeftWristTarget => ForendWrist(Mathf.SmoothStep(0, 1, Aim));
+
+    /// <summary>Left wrist under the forend (it moves with the barrels / the slide), palm up; a little further back aiming.</summary>
+    Vector3 ForendWrist(float a)
+    {
+        Vector3 f = gunRot * Vector3.forward, u = gunRot * Vector3.up, r = gunRot * Vector3.right;
+        Vector3 fe = GunToWorld(LocalNow(forend, Vector3.forward * 0.24f));
+        return fe - u * 0.045f - r * 0.035f - f * ((pump ? 0f : 0.03f) + 0.07f * a);
     }
 
     // shells in the left hand this frame (world), for PoseWorld
@@ -685,9 +749,8 @@ public class ShotgunItem : ActorItem
         float a = Mathf.SmoothStep(0, 1, Aim);
         right.hasPole = true; right.pole = t.position + t.up * Mathf.Lerp(0.9f, 1.25f, a) + t.right * Mathf.Lerp(0.45f, 0.55f, a) - t.forward * 0.1f;
         // left hand under the forend (it moves with the barrels / the slide), palm up, fingers round its right side
-        Vector3 fe = GunToWorld(LocalNow(forend, Vector3.forward * 0.24f));
         left.active = left.ik = true;
-        left.position = fe - u * 0.045f - r * 0.035f - f * ((pump ? 0f : 0.03f) + 0.07f * a);   // aiming: a little further back (arm's reach)
+        left.position = ForendWrist(a);
         left.fingers = (f * 0.55f + r * 0.6f + u * 0.25f).normalized;
         left.thumb = (u * 0.5f - r * 0.3f + f * 0.7f).normalized;
         left.grip = 0.75f;
@@ -892,6 +955,7 @@ public class ShotgunItem : ActorItem
     {
         if (Owner == null || model == null) return;
         RobotDamage.EnsureAll();
+        raisedAt = Time.time;   // up out of the run carry for the shot (the bore points where the pellets go)
         ComputePose(Owner); PoseWorld(Owner);
         if (pump) Chambered = Chamber.Fired;
         else barrels[barrels[0] == Chamber.Live ? 0 : 1] = Chamber.Fired;      // the right barrel first

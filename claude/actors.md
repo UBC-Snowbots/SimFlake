@@ -51,6 +51,30 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   Tests: `--shotgun-shots` (Konami code timing, menu, both guns; pictures `0a_item_menu`, `m1`..`m8`); `--gun-anim-shots <dir>`
   (frame sequences of fire, reload, pump and tube loading at 30 fps game time, third person from the side and first person, plus
   the sounds as WAVs; `tools/gun_anim_sheet.sh <dir>` makes contact sheets).
+  **Running with a gun** (`AstronautCarry.cs`, 2026-12-10; the user: "the guns just float"). Items place themselves from the
+  eye (`Look`, steadied), so at a run the gun hung dead still while the chest bounced and twisted under it; in parkour the
+  hands left it to pump or swing (it hung in the air, the hands 40-70 cm away). Now:
+  `AstronautController.Carried(ref pos, ref rot)` moves an item's pose with the chest's quick motion (the chest in the body
+  frame against a 0.3 s low-pass: bob and roll followed 80 %, twist 20 %), then adds the thing's inertia from
+  `ActorItem.HeldHeft` (mass, centre of mass ahead of the hold, length, span between the hands): a mass on the two arms'
+  springs (4000 N/m per hand, 2.5 kg of forearms and hands, damping 0.6) and its pitch/yaw about the hold (wrists 12 N m/rad
+  + the hands' springs across the span), driven by the chest's acceleration; shown through a soft limit (3 cm, 6 / 5 deg).
+  All estimates. A gun in hand also squares the shoulders (70 % of the chest's quick twist taken out: the run clip swings them
+  ~55 deg peak to peak, which carried the forend out of reach). `RunCarry` (0..1, the run's pace) puts items into a run carry:
+  the shotguns go to **port arms** (`TorsoPose`: against the torso, leaning with a sprint; right hand at the right hip, muzzle
+  up to the left, left hand on the forend; in first person turned more ahead so the barrel crosses the bottom of the view; a
+  reach guard moves it towards the left shoulder if the forend gets out of reach), the pistol to a compressed ready (in to the
+  chest, muzzle 25 deg down; 40 % of that in first person). A shot brings the gun straight up to the hip pose for 1 s
+  (`raisedAt`: the bore points where the shot goes). `ActorItem.HandsStayRunning` (guns, hammer) keeps the hands on the item
+  in the parkour sprint / jog. The hammer's carry moves with the chest too.
+  **Known, not fixed:** the shotguns' hip hold (standing) is out of these arms' reach: the left wrist is 19 cm (double) /
+  23 cm (Mossberg) short of the forend. Port arms fits (0 cm); the standing hold would need a new pose.
+  Test: `-batchmode --world ChassisPlayground --gun-run-shots <dir> [--gun-run-only double,pump,pistol]` runs with each gun
+  at the normal run and the parkour sprint, pictures from a pacing side camera and first person (`tools/gun_anim_sheet.sh`),
+  `[GunRun]` lines (wrist slide on the gun, left wrist short of the forend, bob against chest / ground, swing, chest twist,
+  inertia, hold geometry in the eye frame); exit 1 on a hand off its gun by > 3 cm. Before: double / pump left hand 9 cm
+  slide at a run, both hands 41-70 cm off every gun in the sprint; gun yaw swing ~0. After: 0 cm everywhere (pump sprint
+  needed the reach guard), yaw swing 4-8 deg at a run, muzzle dip +-2 deg per stride at a run, +-5 deg sprinting.
 - **Health, damage and death** (`ActorHealth`, `Ragdoll`; 2026-12-05): every astronaut (AstronautController adds it) and network
   puppet has hidden health, 100, back to full from nothing in 60 s. Weapons hit body parts: capsules between bones (ray maths,
   no colliders, so lidar / footing / pointing rays don't change), each with its damage per 00-buckshot pellet at full power:

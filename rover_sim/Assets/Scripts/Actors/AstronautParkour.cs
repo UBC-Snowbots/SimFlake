@@ -519,13 +519,15 @@ public partial class AstronautController
         };
     }
 
-    // Mantling: hands on the edge. Sprinting: the fists pump (the item rides along in the hand) unless aiming; jogging
-    // in parkour mode: hands free for the exaggerated swing.
+    // Mantling: hands on the edge. Sprinting: the fists pump (an item placed from the hand rides along in it) unless aiming
+    // or the item keeps its hands (ActorItem.HandsStayRunning); jogging in parkour mode: hands free for the exaggerated swing.
     void ParkourHands(ActorItem item, ref ActorItem.HandTarget rt, ref ActorItem.HandTarget lt)
     {
         if (mantle.active) { MantleHands(ref rt, ref lt); return; }
         if (!Parkour || Pose != null || item != null && item.Zoom > 1.001f) return;
-        if (sprintW > 0.3f) { rt = SprintArm(armR, 1f); lt = SprintArm(armL, -1f); }
-        else if (armBoost > 0.5f && RunBlend > 0.4f) { rt.active = false; lt.active = false; }
+        // a hand on a gun (or the hammer) stays on it: the item is placed by itself, it would hang in the air
+        bool keepR = item != null && item.HandsStayRunning && rt.active, keepL = item != null && item.HandsStayRunning && lt.active;
+        if (sprintW > 0.3f) { if (!keepR) rt = SprintArm(armR, 1f); if (!keepL) lt = SprintArm(armL, -1f); }
+        else if (armBoost > 0.5f && RunBlend > 0.4f) { if (!keepR) rt.active = false; if (!keepL) lt.active = false; }
     }
 }

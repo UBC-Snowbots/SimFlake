@@ -242,6 +242,12 @@ public class HammerItem : ActorItem
         Vector3 carryGrip = t.position + t.up * (1.0f - body.Crouch * body.crouchHipDrop) + t.forward * 0.3f + t.right * 0.2f;
         Vector3 carryUp = (t.up * 0.85f + t.forward * 0.45f).normalized;
         Vector3 carryPick = Vector3.ProjectOnPlane(-t.forward, carryUp).normalized;
+        {
+            // the carry moves with the chest (else the fist stays still while the body bounces past it at a run)
+            Quaternion cr = Quaternion.LookRotation(carryPick, carryUp);
+            body.Carried(ref carryGrip, ref cr, false);
+            carryUp = cr * Vector3.up; carryPick = cr * Vector3.forward;
+        }
 
         float s = swingStart >= 0 ? Time.time - swingStart : -1f;
         if (s > WindUp + Strike + Recover || (hitAt >= 0 && Time.time - hitAt > Recover)) { swingStart = -1f; hitAt = -1f; s = -1f; }
@@ -269,6 +275,8 @@ public class HammerItem : ActorItem
         handlePos = grip - up * GripUp;
     }
     float lastPhi, lastCock;
+
+    public override bool HandsStayRunning => true;
 
     public override void ArmTargets(AstronautController body, ref HandTarget right, ref HandTarget left)
     {

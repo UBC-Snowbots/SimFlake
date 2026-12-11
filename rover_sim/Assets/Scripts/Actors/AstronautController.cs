@@ -109,6 +109,8 @@ public partial class AstronautController : Actor
 
     // rig
     Transform bodyBone, neck, head, chest;
+    /// <summary>The chest bone of the body model (tests).</summary>
+    public Transform ChestBone => chest;
     Leg legL, legR;
     Arm armL, armR;
     Renderer[] bodyRenderers;
@@ -560,6 +562,7 @@ public partial class AstronautController : Actor
         // the item's hands: the body's own arms (everyone, the rover included, sees what the player sees)
         var item = Hotbar != null ? Hotbar.Current : null;
         var rt = new ActorItem.HandTarget(); var lt = new ActorItem.HandTarget();
+        UpdateCarry(Pose == null ? item : null);
         if (Pose != null) Pose.Targets(this, ref rt, ref lt);
         else if (item != null) item.ArmTargets(this, ref rt, ref lt);
         ParkourHands(item, ref rt, ref lt);
