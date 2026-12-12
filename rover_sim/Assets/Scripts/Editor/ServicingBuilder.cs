@@ -49,12 +49,12 @@ namespace SimFlake.EditorTools
                 Prim(PrimitiveType.Cube, rack, "rack side", new Vector3(0, y, s * (h + bz)), new Vector3(2 * h, hh, bz * 2), wood);
             }
             Group(g, "Sample tube (16 x 100 mm)", rack.TransformPoint(new Vector3(0, floor + 0.001f, 0)), rot).gameObject.AddComponent<SampleTube>();
-            Group(g, "Cache container (PLACEHOLDER)", On(0.15f) + Vector3.up * 0.002f, rot).gameObject.AddComponent<CacheContainer>();
+            Group(g, "Cache container (URC 2022 size; lid and lock PLACEHOLDER)", On(0.15f) + Vector3.up * 0.002f, rot).gameObject.AddComponent<CacheContainer>();
             return g;
         }
 
-        /// <summary>A 55 gal drum <paramref name="away"/> m to the lander's left (PLACEHOLDER: the rules don't say what the tank is) and
-        /// the 25 ft hose: out from the drum toward the lander's front, round, and back to end a metre from the inlet.</summary>
+        /// <summary>A 55 gal drum <paramref name="away"/> m left of the inlet (PLACEHOLDER: the rules don't say what the tank is) and the 25 ft
+        /// hose: out from the drum away from the lander, round, and back to end in front of the lander's left leg, pointing at it.</summary>
         public static Transform TankAndHose(Transform parent, Transform lander, float away, Func<float, float, float> ground, Mat mat)
         {
             var g = Group(parent, "Fuel tank + hose (E9)", lander.position, lander.rotation);
@@ -73,7 +73,7 @@ namespace SimFlake.EditorTools
             var hose = Group(g, "Fuel hose (DEWALT DXWP69646: 1-1/2 in x 25 ft lay-flat)", drum.position, lander.rotation);
             const float lie = FuelHose.Solid / 2 + 0.002f, turn = 0.45f;
             var w = new List<Vector3> { drum.TransformPoint(new Vector3(0, OutletY, -DrumR - 0.06f)) };
-            float z0 = dz - DrumR - 0.06f, xEnd = dx + 2 * turn + 0.25f, zEnd = dz - 0.25f, off = OutletY;
+            float z0 = dz - DrumR - 0.06f, xEnd = dx + 2 * turn + 0.25f, zEnd = dz - 0.55f, off = OutletY;
             w.Add(On(dx, z0 - 0.35f, lie));
             // straight out, a half turn, and back: the straights are as long as the hose needs to end at zEnd
             float arc = Mathf.PI * turn, used = Mathf.Sqrt(0.35f * 0.35f + off * off);

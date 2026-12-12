@@ -87,6 +87,15 @@ public sealed class PropPart
     /// <summary>A convex piece between two matching polygons (corner k of one joined to corner k of the other).</summary>
     public Transform Prism(string n, Vector3[] a, Vector3[] b, Material mat, float density)
     {
+        var m = PrismMesh(n, a, b);
+        var r = Add(n, m, mat, density, Vector3.zero, Quaternion.identity);
+        var col = r.gameObject.AddComponent<MeshCollider>(); col.sharedMesh = m; col.convex = true; col.sharedMaterial = Material;
+        return r;
+    }
+
+    /// <summary>The convex solid between two matching polygons, flat shaded.</summary>
+    public static Mesh PrismMesh(string n, Vector3[] a, Vector3[] b)
+    {
         int k = a.Length;
         var v = new System.Collections.Generic.List<Vector3>(); var t = new System.Collections.Generic.List<int>();
         Vector3 mid = Vector3.zero;
@@ -104,9 +113,7 @@ public sealed class PropPart
         for (int i = 0; i < k; i++) Face(a[i], a[(i + 1) % k], b[(i + 1) % k], b[i]);
         var m = new Mesh { name = n };
         m.SetVertices(v); m.SetTriangles(t, 0); m.RecalculateNormals(); m.RecalculateBounds();
-        var r = Add(n, m, mat, density, Vector3.zero, Quaternion.identity);
-        var col = r.gameObject.AddComponent<MeshCollider>(); col.sharedMesh = m; col.convex = true; col.sharedMaterial = Material;
-        return r;
+        return m;
     }
 
     /// <summary>Gives the part its Rigidbody with the pieces' mass (or <paramref name="total"/> kg, same distribution).</summary>

@@ -15,12 +15,13 @@ using UnityEngine;
 ///   2. sample tube: out of the rack, into the cache; 3. lid: shut by its handle; 4. lock: wing turned a quarter;
 ///   5. cache: carried by its handle into the drawer's nest, a few mm off; 6. drawer pushed shut;
 ///   7. panel: pulled while latched (must hold), latch turned, door swung open;
-///   8. hose: coupler picked off the ground, pushed onto the fuel inlet 2 mm off, let go (must stay), pulled off again;
+///   8. hose: coupler picked off the ground, pushed onto the fuel inlet 1.5 mm off, let go (must stay), pulled off again;
 ///   9. the rules' heaviest cache (under 5 kg) lifted; a cache lifted with frictionless pads (must stay: the control);
-///  10. the older controls by contact: the valve and the selector gripped and turned, a button and a toggle pushed.
+///  10. the controls by contact: the valve, the selector and the L-handle gripped and turned, a button pushed, a guarded switch's
+///      cover flipped up and its toggle pushed.
 /// Logs [ServicingTest] lines with the peak wrist force and torque each job took; exit code 1 if a check fails.
 /// <c>--servicing-only drawer,hose</c> runs some parts (drawer, cache = 1-6, panel, hose, lift, controls; sweep = how far off the
-/// coupler still goes on, only when named); <c>--servicing-trace</c> logs the insertions step by step.
+/// coupler still goes on, only when named; photo = pictures from the cameras of the two photos the lander was measured on); <c>--servicing-trace</c> logs the insertions step by step.
 /// </summary>
 [DefaultExecutionOrder(-30)]
 public class ServicingTestRunner : MonoBehaviour
@@ -75,11 +76,16 @@ public class ServicingTestRunner : MonoBehaviour
 
         open = cache.transform.position;
         Rest();
-        yield return Shot("start_lander", panel.transform, new Vector3(-0.9f, 0.5f, -1.9f), new Vector3(-0.35f, 0.15f, 0));
+        var body = drawer.GetComponentInParent<LanderRos>().transform;
+        yield return Shot("start_lander", body, new Vector3(0.5f, 1.25f, -2.9f), new Vector3(0, 0.85f, 0.4f));
+        yield return Shot("start_front", body, new Vector3(0, 0.95f, -1.25f), new Vector3(0, 0.88f, 0));
+        yield return Shot("start_controls", panel.transform, new Vector3(0.15f, 0.2f, -1.1f), new Vector3(0, 0.15f, 0));
+        yield return Shot("start_drawer", drawer.transform, new Vector3(-0.2f, 0.3f, -1.3f), new Vector3(0, 0.2f, 0));
         yield return Shot("start_station", cache.transform, new Vector3(-0.35f, 0.4f, -0.55f), new Vector3(-0.15f, 0.06f, 0));
-        yield return Shot("start_hose", inlet.transform, new Vector3(1.6f, 1.2f, 2.8f), new Vector3(0, -0.45f, 1.0f));
+        yield return Shot("start_hose", body, new Vector3(0.9f, 1.8f, -3.4f), new Vector3(-0.9f, 0.1f, -0.6f));
 
         if (Do("drawer") || Do("cache")) yield return Drawer();
+        if (Do("photo")) yield return Photos(body);
         if (Do("cache")) yield return Cache();
         if (Do("panel")) yield return Panel();
         if (Do("hose")) yield return Hose();
@@ -136,7 +142,7 @@ public class ServicingTestRunner : MonoBehaviour
             if (slippery) Check(drawer.Open < 0.003f, $"drawer: control, pads with no friction squeezing {F(sq)} N pull away: it stays shut ({Mm(drawer.Open)})");
             else
             {
-                Check(drawer.Open > 0.32f && drawer.ControlState == "open", $"drawer: gripped ({F(sq)} N a finger) and pulled: open {Mm(drawer.Open)}, {Load}");
+                Check(drawer.Open > drawer.travel - 0.03f && drawer.ControlState == "open", $"drawer: gripped ({F(sq)} N a finger) and pulled: open {Mm(drawer.Open)}, {Load}");
                 Check(slip < 0.004f, $"drawer: the bar slipped {Mm(slip)} in the pads");
                 yield return Shot("drawer_open", drawer.transform, new Vector3(-0.6f, 0.55f, -0.75f), new Vector3(0, -0.02f, -0.15f));
             }
@@ -212,13 +218,16 @@ public class ServicingTestRunner : MonoBehaviour
         yield return rig.MoveBy(Vector3.up * 0.12f);
         Check(cache.Locked && cache.LidDeg < 1.5f, $"cache: {F(cache.Mass)} kg lifted by its handle, the lid holds, {Load}");
         yield return Shot("cache_lift", c, new Vector3(-0.5f, 0.35f, -0.6f), new Vector3(0, 0.1f, 0));
-        Quaternion turn = drawer.transform.rotation * Quaternion.Inverse(c.rotation);
+        Quaternion turn = drawer.NestRotation * Quaternion.Inverse(c.rotation);      // lengthwise
         Vector3 arm = turn * (rig.Target.position - c.position);
         Quaternion tr = turn * rig.Target.rotation;
         Vector3 floor = drawer.PocketFloor + drawer.transform.right * 0.004f - drawer.transform.forward * 0.004f;   // 5.7 mm off
         yield return rig.MoveTo(new Vector3(rig.Target.position.x, floor.y + 0.28f + arm.y, rig.Target.position.z), rig.Target.rotation, 0.4f);
         Vector3 over2 = floor + Vector3.up * 0.28f + arm;
-        yield return rig.MoveTo(over2, tr, Mathf.Max(0.4f, Vector3.Distance(rig.Target.position, over2) / 30f));    // 81 m on the URC site
+        // round the lander to its drawer's side (81 m on the URC site)
+        Vector3 via = over2 - drawer.transform.forward * 0.9f;
+        yield return rig.MoveTo(via, tr, Mathf.Max(0.4f, Vector3.Distance(rig.Target.position, via) / 30f));
+        yield return rig.MoveTo(over2, tr, 0.4f);
         yield return Shot("cache_over_drawer", drawer.transform, new Vector3(-0.7f, 0.6f, -0.9f), new Vector3(0, 0.1f, -0.15f));
         rig.ResetPeaks();
         Trace("cache", () => V((c.position - drawer.PocketFloor) * 1000) + $" tilt {F(Vector3.Angle(Vector3.up, c.up))} drawer {Mm(drawer.Open)}");
@@ -250,17 +259,21 @@ public class ServicingTestRunner : MonoBehaviour
     {
         Transform t = panel.transform;
         var rot = Quaternion.LookRotation(t.forward, t.right);      // pads above and below the lever
-        Vector3 g = panel.LeverMid - t.forward * 0.006f;
+        Vector3 g = panel.LeverMid - t.forward * 0.008f;
         yield return NewRig(g - t.forward * 0.07f, rot, 0.04f);
         yield return rig.MoveTo(g, rot);
         yield return rig.Close();
-        Held("the panel lever", 0.014f);
-        yield return Shot("panel_grip", t, new Vector3(-0.35f, 0.2f, -0.5f), new Vector3(-0.08f, 0, -0.03f));
-        yield return rig.MoveBy(-t.forward * 0.02f, 0.02f, () => rig.PeakForce > 35f);
-        Check(panel.OpenDeg < 0.5f, $"panel: latched, pulled with {F(rig.PeakForce)} N: holds ({F(panel.OpenDeg)} deg)");
+        Held("the panel's latch lever", 0.018f);
+        yield return Shot("panel_grip", t, new Vector3(0.45f, 0.25f, -0.5f), new Vector3(0.1f, 0, -0.03f));
+        // dragged along the door nothing may move (pulled outward the bar just swings); then the lever out, then the door
+        yield return rig.MoveBy(t.right * 0.02f, 0.02f, () => rig.PeakForce > 35f);
+        Check(panel.OpenDeg < 0.5f && panel.LatchDeg < 5f, $"panel: latched, dragged sideways with {F(rig.PeakForce)} N: holds (door {F(panel.OpenDeg)}, latch {F(panel.LatchDeg)} deg)");
         yield return rig.MoveTo(g, rot); rig.ResetPeaks();
-        yield return rig.Swing(panel.LeverPivot, t.forward, -90f);
-        Check(!panel.Latched, $"panel: latch turned {F(panel.LatchDeg)} deg ({panel.ControlState}), {Load}");
+        yield return rig.Swing(panel.LeverPivot, -panel.HingeAxis, 45f);
+        Check(panel.Latched && panel.OpenDeg < 0.5f, $"panel: lever pulled half out ({F(panel.LatchDeg)} deg): the door still holds ({F(panel.OpenDeg)} deg), {Load}");
+        yield return rig.Swing(panel.LeverPivot, -panel.HingeAxis, 45f);
+        Check(!panel.Latched, $"panel: lever pulled out to {F(panel.LatchDeg)} deg ({panel.ControlState}), {Load}");
+        yield return Shot("panel_unlatched", t, new Vector3(0.45f, 0.25f, -0.5f), new Vector3(0.1f, 0, -0.03f));
         rig.ResetPeaks();
         yield return rig.Swing(panel.HingePoint, panel.HingeAxis, 92f, 30f);
         Check(panel.ControlState == "open", $"panel: pulled open by the lever, {F(panel.OpenDeg)} deg, {Load}");
@@ -268,7 +281,7 @@ public class ServicingTestRunner : MonoBehaviour
         yield return rig.MoveBy(-rig.Target.transform.forward * 0.1f, 0.3f);
         yield return rig.Wait(0.5f);
         Check(panel.ControlState == "open", $"panel: let go, it stays open ({F(panel.OpenDeg)} deg)");
-        yield return Shot("panel_open", t, new Vector3(-0.55f, 0.35f, -0.9f), new Vector3(0, 0, -0.05f));
+        yield return Shot("panel_open", t, new Vector3(0.45f, 0.35f, -1.1f), new Vector3(-0.1f, 0, -0.05f));
         rig.Destroy();
     }
 
@@ -290,7 +303,7 @@ public class ServicingTestRunner : MonoBehaviour
         yield return rig.MoveBy(Vector3.up * 0.25f, 0.15f);
         Check(c.position.y > g.y + 0.2f, $"hose: coupler gripped ({F(rig.Squeeze)} N) and lifted, {Load}");
 
-        // in front of the inlet, facing it, 2 mm off
+        // in front of the inlet, facing it, 1.5 mm off
         Vector3 outward = inlet.transform.forward;
         void Aim(float gap, Vector3 error, out Vector3 p, out Quaternion q)
         {
@@ -298,7 +311,7 @@ public class ServicingTestRunner : MonoBehaviour
             p = inlet.transform.position + outward * gap + error + turn * (rig.Target.position - c.position);
             q = turn * rig.Target.rotation;
         }
-        Vector3 err = inlet.transform.right * 0.0014f + Vector3.up * 0.0014f;
+        Vector3 err = (inlet.transform.right + Vector3.up) * (0.0015f * 0.7071f);      // 2 mm goes on too, but at up to 61 N (sweep)
         Aim(0.25f, Vector3.zero, out var p1, out var q1);
         yield return rig.MoveTo(new Vector3(rig.Target.position.x, p1.y, rig.Target.position.z), rig.Target.rotation, 0.3f);
         yield return rig.MoveTo(p1, q1, 0.3f);
@@ -339,8 +352,15 @@ public class ServicingTestRunner : MonoBehaviour
     {
         Transform c = hose.Coupler.transform;
         Vector3 outward = inlet.transform.forward;
-        foreach (var (mm, deg) in new[] { (0f, 0f), (1f, 0f), (2f, 0f), (3f, 0f), (4f, 0f), (5f, 0f), (6f, 0f), (7f, 0f), (0f, 2f), (0f, 4f), (0f, 6f), (2f, 2f), (2f, 4f) })
+        // offsets from eight directions each (round the axis, 45 deg apart), then tilts
+        var tries = new List<(float mm, float round, float deg)>();
+        foreach (float mm in new[] { 0.5f, 1f, 1.5f, 2f, 2.5f }) for (int k = 0; k < 8; k++) tries.Add((mm, 45 * k, 0));
+        foreach (float deg in new[] { 2f, 4f, 6f }) tries.Add((0, 0, deg));
+        tries.Add((1, 0, 2)); tries.Add((2, 0, 2));
+        var score = new SortedDictionary<float, (int on, int n, float worst)>();
+        foreach (var (mm, round, deg) in tries)
         {
+            Vector3 dir = Quaternion.AngleAxis(round, outward) * Vector3.up;
             Vector3 g = c.TransformPoint(0, 0, -0.027f);
             var rot = Quaternion.LookRotation(Vector3.down, Vector3.ProjectOnPlane(c.forward, Vector3.up).normalized);
             if (rig == null || rig.Squeeze < 5)
@@ -352,14 +372,20 @@ public class ServicingTestRunner : MonoBehaviour
             for (int pass = 0; pass < 3; pass++)
             {
                 Quaternion turn = want * Quaternion.Inverse(c.rotation);
-                Vector3 p = inlet.transform.position + outward * (pass == 0 ? 0.2f : 0.02f) + Vector3.up * (mm * 0.001f) + turn * (rig.Target.position - c.position);
+                Vector3 p = inlet.transform.position + outward * (pass == 0 ? 0.2f : 0.02f) + dir * (mm * 0.001f) + turn * (rig.Target.position - c.position);
                 yield return rig.MoveTo(p, turn * rig.Target.rotation, 0.25f);
             }
             rig.ResetPeaks();
             yield return rig.MoveBy(-outward * 0.065f, 0.05f, () => inlet.Depth > CamLock.Seat - 0.0005f || rig.PeakForce > 70f);
-            Info($"sweep: {F(mm)} mm up, {F(deg)} deg nose up: {(inlet.Connected ? "goes on" : "JAMS")} ({Mm(inlet.Depth)} deep), {Load}");
+            Info($"sweep: {F(mm)} mm off toward {F(round)} deg, {F(deg)} deg nose up: {(inlet.Connected ? "goes on" : "JAMS")} ({Mm(inlet.Depth)} deep), {Load}");
+            if (deg == 0)
+            {
+                score.TryGetValue(mm, out var s);
+                score[mm] = (s.on + (inlet.Connected ? 1 : 0), s.n + 1, Mathf.Max(s.worst, rig.PeakForce));
+            }
             yield return rig.MoveBy(outward * 0.12f, 0.15f);
         }
+        foreach (var kv in score) Info($"sweep: {F(kv.Key)} mm off: on {kv.Value.on} of {kv.Value.n}, up to {F(kv.Value.worst)} N");
         rig.Destroy(); rig = null;
         yield return new WaitForFixedUpdate();
     }
@@ -430,9 +456,23 @@ public class ServicingTestRunner : MonoBehaviour
         yield return rig.MoveBy(-t.forward * 0.06f, 0.3f);
         Check(sel.Detent == 2, $"selector: bar gripped and turned two steps ({sel.ControlState}, {F(sel.Position)} deg), {Load}");
 
+        var handle = Named("handle");
+        t = handle.transform;
+        Transform arm = handle.Part.transform;
+        rot = Quaternion.LookRotation(t.forward, arm.up);       // pads either side of the arm
+        g = arm.TransformPoint(0, 0.036f, -0.031f - 0.010f);
+        yield return NewRig(g - t.forward * 0.05f, rot, 0.035f);
+        yield return rig.MoveTo(g, rot);
+        yield return rig.Close();
+        Held("the L-handle", 0.014f);
+        yield return rig.Swing(t.position, t.forward, -90f);
+        yield return rig.OpenBy(0.01f);
+        yield return rig.MoveBy(-t.forward * 0.06f, 0.3f);
+        Check(handle.Detent == 1, $"L-handle: gripped and turned a quarter ({handle.ControlState}, {F(handle.Position)} deg), {Load}");
+
         // closed fingers push a button in and a toggle up
         var button = root.GetComponentsInChildren<PushButton>().First(x => x.ControlName == "button_green");
-        var toggle = root.GetComponentsInChildren<ToggleSwitch>().First(x => x.ControlName == "switch_1");
+        var toggle = root.GetComponentsInChildren<ToggleSwitch>().First(x => x.ControlName == "switch_5");
         t = button.transform;
         rot = Quaternion.LookRotation(t.forward, t.right);
         g = t.position - t.forward * 0.05f;
@@ -445,9 +485,23 @@ public class ServicingTestRunner : MonoBehaviour
         yield return rig.MoveBy(-t.forward * 0.06f, 0.1f);
         Check(down && button.Presses == before + 1 && !button.Down, $"button: pushed by the fingertips ({F(deepest)} mm of {F(button.travel)}), pressed {button.Presses - before} time(s), {load}");
 
+        // a guarded switch: the cover keeps the lever off; flip it up from below, then the lever
         t = toggle.transform; bool was = toggle.On;
         rot = Quaternion.LookRotation(t.forward, t.right);
-        Vector3 under = t.position - t.forward * (GripRig.PadL / 2 + 0.012f) - t.up * (toggle.On ? -0.045f : 0.045f);
+        Check(toggle.CoverDeg < 2f && !was, $"switch cover: shut ({F(toggle.CoverDeg)} deg), switch {toggle.ControlState}");
+        Vector3 lip = toggle.CoverLip - t.forward * (GripRig.PadL / 2 + 0.006f) - t.up * (GripRig.PadT + 0.004f);
+        yield return NewRig(lip - t.forward * 0.05f, rot, 0);
+        yield return rig.MoveTo(lip, rot);
+        rig.ResetPeaks();
+        Trace("cover", () => $"{F(toggle.CoverDeg)} deg, palm {V(t.InverseTransformPoint(rig.Palm.position) * 1000)}");
+        // along the cover's own arc: pushed straight up, rubber pads wedge against the lip (100 N)
+        yield return Arc(toggle.CoverHinge, t.right, 70f, () => toggle.CoverDeg > 60f);
+        load = Load;
+        yield return Shot("cover_up", t, new Vector3(0.25f, 0.12f, -0.3f), new Vector3(0, 0, -0.02f));
+        yield return rig.MoveBy(-t.forward * 0.08f, 0.2f);
+        yield return rig.Wait(0.3f);
+        Check(toggle.CoverDeg > toggle.coverOpen - 5f && toggle.On == was, $"switch cover: flipped up by the fingertips, stays up ({F(toggle.CoverDeg)} deg), {load}");
+        Vector3 under = t.position - t.forward * (GripRig.PadL / 2 + 0.012f) - t.up * (was ? -0.045f : 0.045f);
         yield return NewRig(under - t.forward * 0.05f, rot, 0);
         yield return rig.MoveTo(under, rot);
         rig.ResetPeaks();
@@ -456,7 +510,46 @@ public class ServicingTestRunner : MonoBehaviour
         yield return rig.MoveBy(-t.forward * 0.08f, 0.2f);
         yield return rig.Wait(0.2f);
         Check(toggle.On != was, $"toggle: pushed over by the fingertips ({(was ? "on" : "off")} -> {toggle.ControlState}), {load}");
+        // the cover pushed down on a switch that is on: switches it off
+        Vector3 above = toggle.CoverHinge - t.forward * (0.016f + GripRig.PadL / 2) + t.up * 0.058f;
+        yield return NewRig(above, rot, 0);
+        rig.ResetPeaks();
+        yield return Arc(toggle.CoverHinge, t.right, -95f, () => toggle.CoverDeg < 5f);
+        load = Load;
+        yield return rig.MoveBy(-t.forward * 0.08f, 0.2f);
+        yield return rig.Wait(0.3f);
+        Check(toggle.CoverDeg < 2f && !toggle.On, $"switch cover: pushed down on the switch: {F(toggle.CoverDeg)} deg, switch {toggle.ControlState}, {load}");
         rig.Destroy();
+    }
+
+    /// <summary>Carry the fingers round an axis without turning them, until <paramref name="stop"/>.</summary>
+    IEnumerator Arc(Vector3 about, Vector3 axis, float deg, Func<bool> stop)
+    {
+        Vector3 r = rig.Target.position - about;
+        for (int i = 1; i <= 20 && !stop(); i++)
+            yield return rig.MoveBy(about + Quaternion.AngleAxis(deg * i / 20, axis) * r - rig.Target.position, 0.06f, stop);
+    }
+
+    // ---- the photos ------------------------------------------------------------------------------------------------------------
+    /// <summary>The lander as the two photos it was measured on saw it (claude/servicing.md): their solved cameras, for laying the
+    /// pictures over the photos. Poses in the lander's frame; vertical field of view; the photo's size.</summary>
+    IEnumerator Photos(Transform lander)
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) yield break;
+        foreach (var (name, at, fwd, up, fov, w, h) in new[]
+        {
+            ("photo2025", new Vector3(5.9051f, 1.3984f, -1.3788f), new Vector3(-0.89697f, -0.06786f, 0.43685f), new Vector3(-0.06102f, 0.99769f, 0.0297f), 32.049f, 1318, 922),
+            ("photo2022", new Vector3(-5.5943f, 1.2385f, -0.6086f), new Vector3(0.99648f, -0.08059f, -0.02296f), new Vector3(0.08043f, 0.99673f, -0.00781f), 23.012f, 1001, 667),
+        })
+        {
+            yield return new WaitForEndOfFrame();
+            Camera_();
+            float near = cam.nearClipPlane, f0 = cam.fieldOfView;
+            cam.nearClipPlane = 4.2f; cam.fieldOfView = fov;       // past the drum and the bench
+            cam.transform.SetPositionAndRotation(lander.TransformPoint(at), lander.rotation * Quaternion.LookRotation(fwd, up));
+            Save(name, w, h);
+            cam.nearClipPlane = near; cam.fieldOfView = f0;
+        }
     }
 
     // ---- pictures ----------------------------------------------------------------------------------------------------------
@@ -464,16 +557,23 @@ public class ServicingTestRunner : MonoBehaviour
     {
         if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) yield break;
         yield return new WaitForEndOfFrame();
-        if (cam == null)
-        {
-            cam = new GameObject("Servicing test camera").AddComponent<Camera>();
-            cam.enabled = false; cam.nearClipPlane = 0.02f; cam.farClipPlane = 2000; cam.fieldOfView = 45;
-            if (Camera.main != null) { cam.clearFlags = Camera.main.clearFlags; cam.backgroundColor = Camera.main.backgroundColor; }
-        }
+        Camera_();
         var yaw = Quaternion.LookRotation(Vector3.ProjectOnPlane(frame.forward, Vector3.up), Vector3.up);
         cam.transform.position = frame.position + yaw * from;
         cam.transform.LookAt(frame.position + yaw * at, Vector3.up);
-        const int w = 1280, h = 800;
+        Save(name, 1280, 800);
+    }
+
+    void Camera_()
+    {
+        if (cam != null) return;
+        cam = new GameObject("Servicing test camera").AddComponent<Camera>();
+        cam.enabled = false; cam.nearClipPlane = 0.02f; cam.farClipPlane = 2000; cam.fieldOfView = 45;
+        if (Camera.main != null) { cam.clearFlags = Camera.main.clearFlags; cam.backgroundColor = Camera.main.backgroundColor; }
+    }
+
+    void Save(string name, int w, int h)
+    {
         var rt = new RenderTexture(w, h, 24) { antiAliasing = 4 };
         var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
         cam.targetTexture = rt; cam.Render();

@@ -70,7 +70,7 @@ the rules and what each mission needs, and `claude/urc-interactables.md` for eve
   up to 1 km with drops and steep loose slopes. The URC North site in the same lidar tile is the obvious place
   (`tools/urc_site/fetch_data.py` + `process_data.py` for a new area, then a builder like `UrcSiteBuilder`).
 - **Equipment servicing (1.d):** the task, its course and all its props work (`servicing.md`; a gripper stand-in does every job by friction).
-  Still wanted: the lander's real shape (white hexagon on blue legs, photo in `servicing.md`), the same jobs with the arm model, the
+  Still wanted: the same jobs with the arm model, the
   astronaut carrying the cache / tube / hose, a scoring helper.
 - **Astrobiology (1.b):** the task and its site exist (2026-12-06, `astrobiology.md`: own C2 on the URC site, staked 0.5 km boundary,
   places worth a look, the NRCS soil survey in `nrcs_soils.json`). Still wanted: the ROVER LAB from the team's CAD as a URDF (no

@@ -960,7 +960,7 @@ namespace SimFlake.EditorTools
 
         /// <summary>
         /// The props built so far for the Equipment Servicing mission (1.d) and the Fetch task, staged together next to the C2 (for
-        /// pictures, and a start on the real task): the mock lander (LanderBuilder, the Warehouse's PLACEHOLDER layout: keyboard panel
+        /// pictures, and a start on the real task): the mock lander (LanderBuilder, the Warehouse's: keyboard panel
         /// with tags and e-paper display, tubular locks and key, valve, buttons, switches, knobs; /sim/keyboard/*, /sim/lander/*), a rock
         /// pick hammer lying in front of it (a copy without ROS: the fetch hammer keeps /sim/hammer/*), and an AR post. The lander faces
         /// away from the C2, so the C2 is behind it seen from the front.
@@ -977,9 +977,9 @@ namespace SimFlake.EditorTools
             g.SetParent(parent, false);
             g.SetPositionAndRotation(OnGround(at), rot);
 
-            // the mock lander (LanderBuilder: the Warehouse one, a PLACEHOLDER layout) with the keyboard panel, the locks and key, the
-            // valve, buttons, switches and knobs, on a steel plinth sunk into the ground (the ground isn't flat under its 1.2 x 0.6 m)
-            LanderOnPlinth(g, at3, yaw);
+            // the mock lander (LanderBuilder: the Warehouse one) with the keyboard panel, the locks and key, the
+            // valve, buttons, switches and knobs, on its own legs
+            LanderOnLegs(g, at3, yaw);
 
             // the rock pick hammer, lying on the ground in front of the lander, a little to the left
             var hp = W(-0.35f, -0.8f);

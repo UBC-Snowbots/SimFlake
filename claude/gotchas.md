@@ -71,3 +71,8 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
   check the pad gap against the part's real thickness: a test can pass with the pads inside the part.
 - **`Rigidbody.Sleep()` on a part about to be touched** makes it a wall: PhysX only wakes it when the pair is new (~1 cm off), not on contact (`PropTouch`).
 - **`Quaternion.Angle` reads 0 below ~0.2 deg**: use the quaternion's vector part for small angles.
+- **`Resources.GetBuiltinResource<Mesh>("Cylinder.fbx")` has radius 1**, the cylinder primitive's mesh 0.5 (its file is `New-Cylinder.fbx`). Take the mesh from a primitive.
+- **Update the URC site's staged props and then its tasks:** `UpdateServicingFromCommandLine` replaces the staged group, so the autonomy task's object list
+  points at nothing until `UpdateTasksFromCommandLine` runs (seen: both landers shown in the servicing task).
+- **Editor aborts at start with `ToFileDescriptor ... fd < sysconf(_SC_OPEN_MAX)`** (2026-12-12, once): Unity's compiler pipe, before any of our code ran. Run it again, and check
+  that the step you asked for really happened.

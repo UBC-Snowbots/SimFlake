@@ -26,7 +26,7 @@ in `props.md`; what the rules say about each object (E1-E11) is in `urc-interact
   - Equip Q4: re-weigh within the 10 minutes if anything was added since Autonomy.
   - Equip Q5: confirmation (not scoring) may be asked for tasks with poor visual feedback.
   - Rover Q9: no drones. Rover Q13: the servicing course is "significantly closer" than 1 km.
-- **Not given anywhere:** the lander's look or size, where the tube and the cache start, the drawer, panel, latch, tank and hose
+- **Not given in the rules:** the lander's look or size (photos: "The lander" below), where the tube and the cache start, the drawer, panel, latch, tank and hose
   (length, kind), the inlet's place. Everything below about those is our choice.
 
 ## Where the sim puts it
@@ -57,48 +57,76 @@ in `props.md`; what the rules say about each object (E1-E11) is in `urc-interact
 
 ## What is on the course
 
-- **Mock lander:** `LanderBuilder`, the same PLACEHOLDER as in the Warehouse and by the autonomy C2, on a steel plinth, its front
-  toward the start. These work: the K552 keyboard + e-paper display (`/sim/keyboard/*`), both tubular locks and the key, the ¼-turn
-  valve, buttons, switches and knobs (`/sim/lander/*`). See `props.md`.
+- **Mock lander:** `LanderBuilder`, the same as in the Warehouse and by the autonomy C2, standing on its own legs (the builder lets each foot
+  down to the terrain, `LanderFoot` raises it onto the soil's relief at run time), its FRONT face toward the start. Next section.
 - **Working props** (2026-12-12; they replaced the static stand-ins). What each is, where its numbers come from and how it works:
   "The props" below.
-  - On every lander (`LanderBuilder`, so also in the Warehouse and by the autonomy C2): the **drawer** (E4) under the keyboard, the
-    **latched hinged panel** (E5) lower right, the **fuel inlet** (E9) on the left side, 0.55 m up, its plug 0.16 m out.
-  - On the course and in the Warehouse (`ServicingBuilder`): the **fuel tank** (a 55 gal drum, PLACEHOLDER) 2.6 m left of the lander with
-    the 25 ft **hose** laid out toward the rover's side and back, its coupler ~1.4 m from the inlet; the **sample tube** in a rack and the
+  - On every lander (`LanderBuilder`): the **drawer** (E4), the **latched hinged panel** (E5), the **fuel inlet** (E9) low on the front, 0.56 m
+    up, its plug 0.16 m out.
+  - On the course and in the Warehouse (`ServicingBuilder`): the **fuel tank** (a 55 gal drum, PLACEHOLDER) 2.6 m left of the inlet with
+    the 25 ft **hose** laid out toward the rover's side and back, its coupler ~1.5 m from the inlet; the **sample tube** in a rack and the
     open **cache** 3.2 m ahead of the rover start. The rover would case the sample there and carry the cache 81 m to the drawer. Our
     reading of "transport it to the lander".
 
-## The props (drawer, panel, cache, tube, hose)
+## The lander (`LanderBuilder`, rebuilt 2026-12-12 from photos)
 
-**The real lander** (found 2026-12-12): a photo from URC 2025 in Utah State's news story
-(<https://engineering.usu.edu/news/main-feed/2025/usu-mars-rover-team-places-among-top-teams-in-international-rover-challenge>, picture
-`mars-rover-2-web.jpg`) shows it: a white **hexagonal** sheet-metal body (marked PROTOCASE) with blue corner strips, a pyramid top and
-three blue legs. Scaled from the rover's wheels (~15 %): sides ~0.45 m, body from ~0.5 to ~1.3 m, 1.7 m to the tip. On it: the
-**open drawer** (below), black **L-handles on round red bases** on a front panel, an orange lamp, a red tray, a round orange
-button. Ours is still the flat placeholder frame; rebuilding it to the photo is in "Not done". It is the 2025 lander: 2027's may differ.
+**Sources** (the photos aren't in the repo: not ours):
+- **2025:** Utah State's news story
+  (<https://engineering.usu.edu/news/main-feed/2025/usu-mars-rover-team-places-among-top-teams-in-international-rover-challenge>, picture
+  `mars-rover-2-web.jpg`): the drawer's side, drawer open.
+- **2022:** figure 1 of J. Peck's thesis "Training Lander for Rover Arm Testing", Utah State 2025
+  (<https://digitalcommons.usu.edu/honors/1022>, opens in a browser only): the controls' side. The same lander from another side. The thesis' own
+  plywood trainer has no sizes of the real one.
+- **The cache going into the drawer:** a small picture on Waterloo's wiki page "URC Lander Research" (browser only). Its text is the 2022 rules.
+- **2022 rules** (PDF sha256 `884db5…f408`): the same task list as 2027's plus three tasks since dropped (tighten the drawer's captive 5/16 in hex screw;
+  a 4-way joystick pointing an antenna with a gauge; a USB stick into a slot) and without keys, hose, valve, tube and launch key.
+
+**How it was measured:** one hexagonal prism + roof + three feet, one free camera per photo (focal length, pose), least squares on the corners
+in both photos together: every body corner fits within 1 px, from any starting guess. Features were then read off by casting their pixels onto
+their face. **Scale** = the rovers' wheels, standing on the same ground, taken as 30 cm ones (our assumption; both photos: hexagon side 0.50-0.57 m; used **0.51**). Checks: the
+lamps' bezels come out 31 mm (22 mm industrial ones are 30), lamps in a row agree within 2 mm in height, both latches are at 0.930 m. So
+the proportions are good to a few %, absolute sizes to ~5-10 %.
+
+| | m |
+|---|---|
+| Body | hexagon, side 0.51 (0.88 across the flats), from 0.465 to 1.374 up |
+| Roof | pointed, to a 0.20 wide lid at 1.79-1.81 |
+| Legs | three, on every other face, ladder-shaped, pads 0.30 across at 0.763 from the axis |
+
+**Faces**, going right round it seen from outside (frames: `LanderBuilder.Face`):
+- **CONTROLS** (as in 2022): six buttons (red, yellow, green, twice) at 1.03 m; seven toggle switches under red flip-up covers, six at 0.96 m and
+  one at 0.89; a red knob; a small black rectangle we can't identify; the hinged door, 385 x 287 mm, middle at 0.71 m.
+- leg. **FRONT**: in 2022-2025 it held the antenna, gauge, joystick and a red tray, all for tasks the 2027 rules dropped. **Our guess:** 2027's new
+  tasks go here: locks and key at 1.115 m, the keyboard panel (keyboard 0.80, display above), valve and fuel inlet at 0.55.
+- leg. **DRAWER** (as in 2025): name plate, an L-handle and a selector on red bases at 0.93 m, the drawer (front 427 x 245 mm, middle 0.68 m).
+- leg.
+
+**Check after changing it:** `--servicing-only drawer,photo` renders `*_photo2025.jpg` and `*_photo2022.jpg` from the photos' solved cameras, same size as the
+photos: lay them over each other. It caught rungs and pads twice too fat (Unity's built-in `Cylinder.fbx` has radius 1, the primitive 0.5).
+
+## The props (drawer, panel, cache, tube, hose)
 
 | Prop | From a source | Estimates |
 |---|---|---|
-| **Drawer** `LanderDrawer` | the photo: ~0.36 x 0.20 m, ~0.35 m travel, ball-bearing side slides, dark bar pull between two red brackets, orange nest | friction 3 N, hold-in detent 15 N over 10 mm, 3 mm gap round the cache ("tight-fitting"), nest shape |
-| **Panel** `LatchedPanel` | the photo: L-handle quarter-turn latch (which panel it opens isn't certain) | 0.30 m door, latch 0.25 N m, hinge 0.08 N m |
-| **Cache** `CacheContainer` | rules: handle >= 10 cm long, <= 5 cm across (ours 120 x 25 mm); < 5 kg | everything else (PLACEHOLDER): 140 x 100 x 115 mm box, 0.72 kg, foam insert, lid, quarter-turn wing lock |
+| **Drawer** `LanderDrawer` | the photos: front 427 x 245 mm, 0.39 m travel, ball-bearing side slides, dark bar pull between two red brackets, orange nest; the cache stands lengthwise in it | friction 3 N, hold-in detent 15 N over 10 mm, 3 mm gap round the cache ("tight-fitting"), nest shape |
+| **Panel** `LatchedPanel` | the 2022 photo: 385 x 287 mm door hinged on the left, a silver lever latch (flat bar ~11 cm) over its right edge | that the bar swings out to unlatch (past 60 deg), 0.25 N m, hinge 0.08 N m |
+| **Cache** `CacheContainer` | rules: handle >= 10 cm long, <= 5 cm across (ours 120 x 25 mm); < 5 kg. Photos 2022: a black sheet-metal box marked URC, ~230 x 130 x 160 mm, handle along the lid | lid hinge, quarter-turn wing lock, foam insert (PLACEHOLDER); 1.26 kg empty. 2022's had no tube to hold: 2027's may differ |
 | **Tube** `SampleTube` | "test tube sized": a 16 x 100 mm culture tube (a standard size) | 19 mm cap, 4 cm of soil, 24 g |
 | **Hose** `FuelHose` | the rules' link is the **DEWALT DXWP69646** kit: 1-1/2 in x 25 ft, white woven polyester over PVC, lay-flat, 4.2 lb with fittings; flat width 63-66 mm (other 1-1/2 in lay-flats) | 4 mm thick empty, 0.165 kg/m (kit less fittings), bending limits |
 | **Coupler** `CamLock` | the kit's photo: black polypropylene **type C** with steel arms and pull rings (+ type E and F adapters); 109 mm long, 86 across the lugs (camlockfittings.com.au table), 0.23 kg (Eriks), bore 2-1/8 in, plug 53.4 mm; gasket 41.3 x 55.5 x 6.35 mm (Dixon), halved = 3.2 | 36 mm to the gasket, 3 mm chamfers, friction 0.35 |
 | **Tank** | nothing | 55 gal drum |
 
-The photo and the Lowe's, Amazon, Waterloo (a public wiki page "URC Lander Research") and Utah State thesis ("Training Lander for Rover Arm
-Testing") pages: the last four refuse automated reads. **Someone should open the Waterloo page and the thesis in a browser**: they may
-have real sizes.
+The Lowe's and Amazon pages refuse automated reads.
 
 **How they work** (`Scripts/Props/Servicing/`, built in code at run time; helpers `PropPart`, `PropHinge`):
 - **Nothing snaps together.** The tube in its hole, the cache in its nest and the coupler on its plug are held by contact and friction
   alone. The coupler is a ring of 16 staves round a real bore; the plug is a solid cylinder; contact offset 1 mm on both.
 - **Friction is the joint's drive** (no spring, stiff damper, force capped at the friction), so PhysX solves it with the contacts and
   parts sleep by themselves. Friction added as a force each step can't see a gripper's push, and creeps.
-- **Latches** (`CamLatch`): turned with the door / lid shut it holds; turned while open, the cam sticks out and it won't shut. An
-  unlocked cache lifted by its handle just opens its lid.
+- **Latches** (`CamLatch`): closed with the door / lid shut it holds; closed while open, its hook sticks out and it won't shut. An
+  unlocked cache lifted by its handle just opens its lid. The panel's lever pulled out unlatches it, and the same pull opens the door.
+- **Switch covers** (`ToggleSwitch.guard`): shut, the lever can't leave "off"; an over-centre click keeps them up or shut; pushed shut on a
+  switch that is on, they switch it off. LMB flips a cover over, Shift+LMB opens it.
 - **Lead-ins are one convex piece with their block.** As separate pieces, whatever slid down caught on the seam under the bevel (the
   cache stopped dead 59 mm up at exactly the clearance).
 - **Hose:** 63 flat links (63 mm wide, 8 mm thick for contact) that fold freely across their width, 16 deg per link edgewise. Asleep when
@@ -116,23 +144,33 @@ and stall squeeze (37 N a finger) on a springy wrist (20 N/mm, at most 100 N / 1
 the pads close on it and move, and friction carries the load.
 - **Controls:** the same pads with zero friction, squeezing 37 N, must *not* open the drawer or lift the cache. They don't (0.0 mm).
 - **Every grip is measured:** the gap between the pads must be the part's real thickness within 1 mm (else the pads are in it, or missed).
-- **Results 2026-12-12, PASS in both worlds** (peak load at the wrist, what an arm has to give; Warehouse numbers):
+- **Results 2026-12-12 on the rebuilt lander, PASS in both worlds** (peak load at the wrist, what an arm has to give; Warehouse numbers):
 
   | Job | Force, torque | |
   |---|---|---|
-  | Drawer open / shut | 20 N / 12 N | bar slips 0.0 mm |
-  | Tube out of the rack, into the cache | 4 N | 3 mm off the hole |
+  | Drawer open / shut | 20 N / 13 N | 29 / 22 N on the site; bar slips 0.0 mm |
+  | Tube out of the rack, into the cache | 5 N | 3 mm off the hole |
   | Lid shut by its handle | 4 N | |
-  | Lock wing a quarter turn | 12 N, 5 N m | torque mostly from the wrist not turning exactly about the wing |
-  | Cache into the nest | 60-75 N | set down 5.7 mm off |
-  | Cache at the rules' limit (4.9 kg) | 55 N | held 1 s, slip 0.1 mm |
-  | Panel latch / door | 4 N, 0.5 N m / 7 N | latched, it holds 35 N |
-  | Hose pushed on / pulled off | 50-65 N, 5 N m at 2 mm off; 6.5 N straight / 5 N (25 N on the site, dragging the hose) | stays on when let go, droops 1-3 deg |
-  | Valve lever | 15 N, 4.3 N m | |
-  | Selector, button, toggle | 13 N / 9 N / 2 N | |
-- **How far off the coupler still goes on** (`--servicing-only sweep`, this wrist, giving up at 70 N): up to **2 mm** off the axis or **6 deg**
-  tilted, not both (2 mm + 2 deg jams, 3 mm jams). A softer wrist would take more: lateral stiffness is what wedges it.
-- `--servicing-only drawer,cache,panel,hose,lift,controls`, `--servicing-trace` (insertions step by step).
+  | Lock wing a quarter turn | 13 N, 7 N m | torque mostly from the wrist not turning exactly about the wing |
+  | Cache into the nest | 37-46 N | set down 5.7 mm off; it weighs 12 N |
+  | Cache at the rules' limit (4.9 kg) | 56 N | held 1 s, slip 0.0 mm |
+  | Panel latch lever / door | 13 N, 2.2 N m / 12 N | latched, the door holds |
+  | Hose pushed on / pulled off | 52 N, 5 N m at 1.5 mm off / 5 N (20 N on the site, dragging the hose) | stays on when let go |
+  | Valve lever | 19 N, 4.2 N m | |
+  | Selector, L-handle | 12 N | |
+  | Button / switch cover up / toggle / cover pushed shut on it | 8 / 25 / 2 / 7 N | the cover must be followed round its arc: rubber fingers pushing straight up wedge on its lip (100 N) |
+- **How far off the coupler still goes on** (`--servicing-only sweep`, this wrist, giving up at 70 N; eight directions each, two worlds):
+
+  | Off the axis | Goes on | Up to |
+  |---|---|---|
+  | 1 mm | 16 of 16 | 35 N |
+  | 1.5 mm | 16 of 16 | 52 N |
+  | 2 mm | 16 of 16 | 61 N (it jammed once in the test itself) |
+  | 2.5 mm | 10 of 16 | jams |
+
+  Tilt: 2 deg goes on (43 N), 4 deg jams (an earlier run had 6 deg go on: don't count on it). A softer wrist would take more: lateral
+  stiffness is what wedges it. (The sweep's last rows, offset + tilt, are void: the grip is lost after the 4 deg jam.)
+- `--servicing-only drawer,cache,panel,hose,lift,controls,photo`, `--servicing-trace` (insertions step by step).
 - **What it found in older props** (fixed): see `props.md`, "Sleeping parts"; the valve and knobs let pads sink through them
   (`maxDepenetrationVelocity` 0.1 m/s), and their friction crept.
 
@@ -154,13 +192,14 @@ the pads close on it and move, and friction carries the load.
 
 ## Not done (wanted)
 
-- **The lander's real shape** (white hexagon on blue legs, the photo above) instead of the flat frame, and the controls on its faces.
 - **The real arm model on these props** (`arm_test`): the test uses a stand-in gripper, so reach and wrist angles aren't covered.
 - **The astronaut carrying** the tube, the cache and the hose (E); sounds for the drawer, latches and coupler.
 - **The hose on soft ground:** it lies on PhysX terrain, doesn't sink in or leave a print. Dragged, each link is a synced body in multiplayer.
 - **Cam arms** are shown hanging loose and don't collide.
-- **Questions for the team** (as in `props.md`): photos of past landers (who has been to URC?); which latch; the cache's shape; does the hose end carry the
-  type C coupler, and are its arms on; is the whole 25 ft used; what the tank is; where the tube and cache start (by the C2? on the course? on the rover?).
+- **Questions for the team** (who has been to URC?): does the door's latch swing out, slide or turn; is the cache still the black box, and what are its lid and
+  lock; where do the keyboard, locks, valve and hose inlet go; does the hose end carry the type C coupler, and are its arms on; is the whole
+  25 ft used; what the tank is; where the tube and cache start. One tape-measured length of the lander would fix the scale.
+- **Looks:** the buttons don't light up; the door's and drawer's edges are hard to see in flat light.
 - **Scoring helper:** which tasks are done, time on course (30 min), the 10-minute switch from Autonomy.
 - **Staged lander by the autonomy C2:** it was there for pictures before this task existed. It could go now that the course has a
   lander, but `--servicing-photo` without `--task servicing` still uses it, so it stays for now.

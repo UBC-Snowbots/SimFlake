@@ -123,7 +123,7 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
 - **Props** (interactable course objects, built in code; LMB presses, Shift+LMB pulls, the mouse wheel turns) and the **Warehouse** world that holds them: `claude/props.md`.
   Done: the K552 keyboard (physical keys, Outemu Blue clicks), the keyboard panel with ArUco tags and the Waveshare 4.2" e-paper launch-key display, the KEILEOHO rock pick hammer
   (URC Fetch/Give: mass from its shape, clang/thud from its modes, `--hammer-test`), the two tubular cam locks and their key (1 cm tags,
-  pins, capture, 90° turn) on a **placeholder** mock lander with a ¼-turn valve, buttons, switches and knobs (`--lander-test`);
+  pins, capture, 90° turn) on the mock lander with a ¼-turn valve, buttons, guarded switches and knobs (`--lander-test`; its shape is the real one's, measured on photos);
   drawer, latched panel, cache, sample tube, cam-lock fuel hose (`claude/servicing.md`; `--servicing-test` = a friction-only gripper does every job).
   The lander, a hammer and an AR post are also staged by the C2 in the URC site; `--servicing-photo` poses the rover, arm and astronaut for pictures.
 - **Title screen** (build index 0: pick world, rover, configuration, time of day): `claude/title-screen.md`.

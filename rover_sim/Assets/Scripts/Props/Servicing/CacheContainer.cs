@@ -4,9 +4,10 @@ using UnityEngine;
 
 /// <summary>
 /// The cache container (URC 2027 1.d.ii): the sample tube goes in, the lid closes, the lock turns, and the rover carries it to the
-/// lander's drawer. The rules give the handle (at least 10 cm long, at most 5 cm across) and the mass (under 5 kg); the body, the
-/// lid and the lock are a PLACEHOLDER: a 140 x 100 x 115 mm aluminium box with a foam insert holding the tube upright, a lid hinged at
-/// the back with a 120 x 25 mm handle on it, and a quarter-turn wing lock on the front.
+/// lander's drawer. The rules give the handle (at least 10 cm long, at most 5 cm across) and the mass (under 5 kg); the body
+/// follows the one used at URC 2022 (photos, claude/servicing.md): a black sheet-metal box marked URC, ~230 x 130 x 160 mm (scaled from
+/// a photo, ~10 %), the handle along the lid. Its lid, lock and inside aren't visible there, so those are a PLACEHOLDER: a foam insert
+/// holding the tube upright, a lid hinged at the back, a 120 x 25 mm handle, a quarter-turn wing lock on the front.
 /// Local frame: origin = the middle of its base, +y = up, the lock toward -z, the lid's hinge at +z.
 /// The lock holds the lid only when it is shut; lifting an unlocked cache by its handle just opens the lid. A free body.
 /// </summary>
@@ -14,7 +15,7 @@ public class CacheContainer : MonoBehaviour, IPropControl
 {
     public static readonly List<CacheContainer> All = new List<CacheContainer>();
     public string controlName = "cache";
-    public const float W = 0.14f, D = 0.10f, H = 0.115f, LidT = 0.008f, Foam = 0.062f, HandleUp = 0.036f;
+    public const float W = 0.23f, D = 0.13f, H = 0.150f, LidT = 0.010f, Foam = 0.062f, HandleUp = 0.036f;
     [Tooltip("Total mass, kg; 0 = what the parts weigh. The rules allow up to 5.")] public float totalMass = 0f;
     public float startLidDeg = 110f;
     [Tooltip("Starts shut and locked.")] public bool startLocked = false;
@@ -34,7 +35,7 @@ public class CacheContainer : MonoBehaviour, IPropControl
     public Vector3 WingPoint => wingSpace.TransformPoint(new Vector3(0, WingY, -D / 2 - 0.021f));
     public Vector3 HoleTop => transform.TransformPoint(new Vector3(0, Foam, 0));
     public SampleTube Tube { get; private set; }
-    public const float WingY = 0.092f;
+    public const float WingY = H - 0.023f;
     static readonly Vector3 HingeAt = new Vector3(0, H, D / 2 + 0.003f);
 
     public string ControlName => controlName;
@@ -53,7 +54,7 @@ public class CacheContainer : MonoBehaviour, IPropControl
     {
         var pm = PropPart.Friction("Cache (aluminium)", 0.4f, 0.35f);
         var rubber = PropPart.Friction("Cache handle (rubber)", 0.8f, 0.7f);
-        var alu = PropJoints.Mat(null, new Color(0.74f, 0.75f, 0.77f), 0.8f, 0.5f);
+        var alu = PropJoints.Mat(null, new Color(0.035f, 0.037f, 0.04f), 0.2f, 0.45f);       // painted black
         var foam = PropJoints.Mat(null, new Color(0.10f, 0.10f, 0.11f), 0, 0.1f);
         var black = PropJoints.Mat(null, new Color(0.05f, 0.05f, 0.055f), 0, 0.3f);
         var red = PropJoints.Mat(null, new Color(0.75f, 0.08f, 0.06f), 0, 0.4f);
@@ -78,7 +79,7 @@ public class CacheContainer : MonoBehaviour, IPropControl
         // lid: turns about +x at the top back edge (opening is positive)
         var l = new PropPart(transform, "cache lid", HingeAt, Quaternion.LookRotation(Vector3.right, Vector3.up), pm);
         lidSpace = l.Space;
-        l.Box("lid", new Vector3(0, H + LidT / 2, 0), new Vector3(W + 0.004f, LidT, D + 0.004f), alu, al * 0.45f);      // folded 3 mm
+        l.Box("lid", new Vector3(0, H + LidT / 2, 0), new Vector3(W + 0.004f, LidT, D + 0.004f), alu, al * 0.22f);      // folded 2 mm
         l.Box("lid lip over the lock", new Vector3(0, H - 0.001f, -D / 2 - 0.004f), new Vector3(0.03f, 0.016f, 0.002f), alu, al, false);
         float hy = H + LidT + HandleUp;
         foreach (float s in new[] { -1f, 1f })
@@ -90,6 +91,9 @@ public class CacheContainer : MonoBehaviour, IPropControl
         var g = new PropPart(transform, "cache lock wing", new Vector3(0, WingY, -D / 2 - 0.009f), Quaternion.identity, PropPart.Friction("Wing (plastic)", 0.45f, 0.4f));
         wingSpace = g.Space;
         g.Box("wing", new Vector3(0, WingY, -D / 2 - 0.021f), new Vector3(0.045f, 0.012f, 0.024f), red, 1400f);
+
+        Letters(b.Space, new Vector3(0, 0.062f, -D / 2 - 0.0006f), Quaternion.identity);
+        Letters(b.Space, new Vector3(0, 0.062f, D / 2 + 0.0006f), Quaternion.Euler(0, 180, 0));
 
         Body = b.Finish(); Lid = l.Finish(); Wing = g.Finish();
         if (totalMass > Mass)      // ballast: in the box's base and walls
@@ -112,6 +116,17 @@ public class CacheContainer : MonoBehaviour, IPropControl
         var turn = Wing.gameObject.AddComponent<TurnPart>();
         turn.partName = controlName + " lock"; turn.hand = lockFriction * 2.5f;
         turn.Apply = q => { Wing.WakeUp(); wing.AddTorque(-q); };
+    }
+
+    static void Letters(Transform on, Vector3 at, Quaternion rot)
+    {
+        var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        var t = new GameObject("URC").AddComponent<TextMesh>();
+        t.transform.SetParent(on, false);
+        t.transform.localPosition = at; t.transform.localRotation = rot;
+        t.text = "URC"; t.font = font; t.fontSize = 90; t.fontStyle = FontStyle.Bold; t.characterSize = 0.0078f;
+        t.anchor = TextAnchor.MiddleCenter; t.color = new Color(0.93f, 0.30f, 0.10f);
+        t.GetComponent<MeshRenderer>().sharedMaterial = WorldText.Material(font);
     }
 
     void FixedUpdate()

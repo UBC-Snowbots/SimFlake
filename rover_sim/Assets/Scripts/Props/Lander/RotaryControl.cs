@@ -8,6 +8,7 @@ using UnityEngine;
 ///   - <see cref="Style.Selector"/>: a bar knob with detents (a 22 mm industrial selector switch);
 ///   - <see cref="Style.Lever"/>: a ball valve's lever handle on a pipe (¼ turn, stops at both ends). Lever across the pipe =
 ///     closed, along it = open.
+///   - <see cref="Style.Handle"/>: a black L-handle on a round base (the real lander has one on a red base, photo URC 2025).
 /// Sizes, torques and detents are estimates; change the fields when the real lander is known. Built in code at run time.
 /// Local frame: origin = the turning part's hub (on the panel's surface for knobs, on the valve stem for the lever), +z = the
 /// turning axis into the panel, the pointer along +y at position 0.
@@ -17,7 +18,7 @@ using UnityEngine;
 /// </summary>
 public class RotaryControl : MonoBehaviour, ITurnable, IPropControl
 {
-    public enum Style { Knob, Selector, Lever }
+    public enum Style { Knob, Selector, Lever, Handle }
     public string controlName = "knob";
     public Style style = Style.Knob;
     [Header("Travel")]
@@ -38,6 +39,8 @@ public class RotaryControl : MonoBehaviour, ITurnable, IPropControl
     public float mass = 0.02f;
     public Color color = new Color(0.06f, 0.06f, 0.06f);
     public Color gripColor = new Color(0.85f, 0.1f, 0.08f);
+    [Tooltip("Selector skirt and Handle base.")] public Color baseColor = new Color(0.06f, 0.06f, 0.06f);
+    [Tooltip("The position marks printed on the panel.")] public Color tickColor = new Color(0.92f, 0.92f, 0.9f);
     public Material template;
 
     public Rigidbody Part { get; private set; }
@@ -89,13 +92,26 @@ public class RotaryControl : MonoBehaviour, ITurnable, IPropControl
             }
             case Style.Selector:
             {
-                PropJoints.Piece(t, "skirt", PropJoints.Cylinder(r, -h * 0.35f, 0, 32), body);
+                PropJoints.Piece(t, "skirt", PropJoints.Cylinder(r, -h * 0.35f, 0, 32), PropJoints.Mat(template, baseColor, 0.05f, 0.4f));
                 PropJoints.Piece(t, "bar", KeyboardMeshes.Box(new Vector3(r * 0.45f, r * 1.9f, h)), body, new Vector3(0, 0, -h * 0.5f));
                 PropJoints.Piece(t, "pointer", KeyboardMeshes.Box(new Vector3(1.5f * mm, r * 0.7f, 0.3f * mm)), white, new Vector3(0, r * 0.5f, -h - 0.1f * mm));
                 PropJoints.Hull(t, "skirt hull", PropJoints.Cylinder(r, -h * 0.35f, 0, 8), pm);
                 PropJoints.BoxCol(t, "bar box", new Vector3(0, 0, -h * 0.5f), new Vector3(r * 0.45f, r * 1.9f, h), pm);
                 com = new Vector3(0, 0, -h * 0.4f);
                 inertia = new Vector3(mass * (3 * r * r + h * h) / 12f, mass * (3 * r * r + h * h) / 12f, mass * r * r * 0.5f);
+                break;
+            }
+            case Style.Handle:
+            {
+                // the base stays; a hub and an arm standing off it turn, the arm along +y
+                float L = leverLength * mm, a = 14 * mm;
+                PropJoints.Piece(root, "base", PropJoints.Cylinder(r, -8 * mm, 0, 32), PropJoints.Mat(template, baseColor, 0, 0.4f));
+                PropJoints.Piece(t, "hub", PropJoints.Cylinder(0.6f * r, -h, -8 * mm, 24), body);
+                PropJoints.Piece(t, "arm", KeyboardMeshes.Box(new Vector3(a, L, a)), body, new Vector3(0, L * 0.5f - a * 0.5f, -h + a * 0.5f));
+                PropJoints.Hull(t, "hub hull", PropJoints.Cylinder(0.6f * r, -h, -8 * mm, 8), pm);
+                PropJoints.BoxCol(t, "arm box", new Vector3(0, L * 0.5f - a * 0.5f, -h + a * 0.5f), new Vector3(a, L, a), pm);
+                com = new Vector3(0, L * 0.4f, -h * 0.6f);
+                inertia = new Vector3(mass * L * L / 12f, mass * h * h / 12f, mass * L * L / 12f);
                 break;
             }
             default:
@@ -120,6 +136,7 @@ public class RotaryControl : MonoBehaviour, ITurnable, IPropControl
         Part.interpolation = RigidbodyInterpolation.Interpolate;
         Part.solverIterations = 32; Part.maxDepenetrationVelocity = 3f;     // Body's 0.1 m/s let a gripper's pads sink through the lever
         Part.useGravity = style == Style.Lever;   // the lever's weight acts on the valve; knobs are balanced
+        var tick = PropJoints.Mat(template, tickColor, 0, 0.3f);
         // ticks round the knob for the detent positions / the range ends (printed on the panel)
         if (style != Style.Lever)
         {
@@ -128,7 +145,7 @@ public class RotaryControl : MonoBehaviour, ITurnable, IPropControl
             {
                 float a = zeroDeg + dirSign * (n > 1 ? rangeDeg * i / (n - 1) : 0);
                 var q = Quaternion.AngleAxis(-a, Vector3.forward);
-                PropJoints.Piece(root, "tick", KeyboardMeshes.Box(new Vector3(1.2f * mm, 4 * mm, 0.2f * mm)), white, q * new Vector3(0, r + 4 * mm, -0.1f * mm), q);
+                PropJoints.Piece(root, "tick", KeyboardMeshes.Box(new Vector3(1.2f * mm, 4 * mm, 0.2f * mm)), tick, q * new Vector3(0, r + 4 * mm, -0.1f * mm), q);
             }
         }
         // joint: built at the middle of the range with symmetric limits (Unity clamps twist limits to ±177°, and a symmetric range

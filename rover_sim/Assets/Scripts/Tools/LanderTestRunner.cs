@@ -190,6 +190,16 @@ public class LanderTestRunner : MonoBehaviour
         foreach (var s in FindObjectsOfType<ToggleSwitch>().OrderBy(x => x.ControlName))
         {
             bool start = s.On;
+            if (s.guard)
+            {
+                yield return Hold(0.2f, () => s.Press(3f, 0));
+                s.ReleasePress();
+                yield return Steps(S(0.2f));
+                bool held = s.On == start;
+                yield return Hold(0.3f, () => s.PushCover(0.03f));
+                yield return Steps(S(0.3f));
+                Check(held && s.CoverDeg > s.coverOpen - 5f, $"{s.ControlName}: shut, its cover keeps it {s.ControlState} against 3 N; flipped up it stays up ({F(s.CoverDeg)} deg)");
+            }
             yield return Hold(0.15f, () => s.Press(3f, 0));
             s.ReleasePress();
             yield return Steps(S(0.3f));
@@ -199,6 +209,16 @@ public class LanderTestRunner : MonoBehaviour
             s.ReleasePress();
             yield return Steps(S(0.3f));
             Check(flipped && Mathf.Abs(Mathf.Abs(a) - s.throwDeg) < 1.5f && s.On == start, $"{s.ControlName}: a 3 N push flips it ({(start ? "on" : "off")} -> {(flipped ? (start ? "off" : "on") : "unchanged")}), it rests at {F(a)} deg, a second push flips it back ({s.ControlState})");
+            if (s.guard)
+            {
+                yield return Hold(0.15f, () => s.Press(3f, 0));
+                s.ReleasePress();
+                yield return Steps(S(0.2f));
+                bool on = s.On;
+                yield return Hold(0.5f, () => { if (s.CoverDeg > 1f) s.PushCover(-0.09f); });
+                yield return Steps(S(0.3f));
+                Check(on && !s.On && s.CoverDeg < 2f, $"{s.ControlName}: its cover shut on it switches it off ({s.ControlState}, cover {F(s.CoverDeg)} deg)");
+            }
         }
 
         // ---- 4. selector ----------------------------------------------------------------------------------------------
@@ -291,10 +311,11 @@ public class LanderTestRunner : MonoBehaviour
         Vector3 c = front.position + Vector3.up * 0.85f;
         if (tag == "start")
         {
-            yield return Shot("front", c + out1 * 2.2f + Vector3.up * 0.2f, c, 50);
-            yield return Shot("three_quarter", c + out1 * 1.6f + front.right * 1.2f + Vector3.up * 0.4f, c, 50);
+            yield return Shot("front", c + out1 * 2.4f + Vector3.up * 0.2f, c, 50);
+            yield return Shot("three_quarter", c + out1 * 1.9f + front.right * 1.8f + Vector3.up * 0.4f, c, 50);
             var ctl = FindObjectOfType<PushButton>().transform.position;
-            yield return Shot("controls", ctl + out1 * 0.45f + Vector3.down * 0.15f, ctl + Vector3.down * 0.15f, 45);
+            Vector3 side = -FindObjectOfType<PushButton>().transform.forward;
+            yield return Shot("controls", ctl + side * 0.6f + Vector3.down * 0.15f, ctl + Vector3.down * 0.15f, 45);
             var v = FindObjectsOfType<RotaryControl>().FirstOrDefault(r => r.ControlName == "valve");
             if (v != null) yield return Shot("valve", v.transform.position + out1 * 0.4f + front.right * 0.15f + Vector3.up * 0.1f, v.transform.position, 45);
             yield return Shot("lock1_key_close", l1.transform.position + out1 * 0.09f + front.right * 0.06f + Vector3.up * 0.03f, l1.transform.position, 45);

@@ -16,7 +16,7 @@ namespace SimFlake.EditorTools
     /// goes east from the same C2; its objects are off in this task.
     ///
     /// What stands on the course:
-    ///   - the mock lander (LanderBuilder: the placeholder with the keyboard panel, the locks and key, the valve, buttons, switches,
+    ///   - the mock lander (LanderBuilder: the real one's shape, with the keyboard panel, the locks and key, the valve, buttons, switches,
     ///     knobs; /sim/keyboard/*, /sim/lander/*), its front toward the rover start;
     ///     also the drawer, the latched hinged panel and the 1.5" cam-lock fuel inlet;
     ///   - ServicingBuilder: the fuel tank with its hose lying on the ground, and the sample tube (in a rack) and the open cache
@@ -42,7 +42,7 @@ namespace SimFlake.EditorTools
             var shrubs = Csv(Src + "/shrubs.csv").Select(s => new Vector3(s[0], s[1], s[2])).ToArray();
             var boulders = Csv(Src + "/boulders.csv").Select(s => new Vector3(s[0], s[1], s[2])).ToArray();
             float Gap(Vector2 q, Vector3[] items) => items.Length == 0 ? 1e9f : items.Min(k => new Vector2(k.x - q.x, k.y - q.y).magnitude - k.z);
-            // flattest 4 m round the lander (its 1.2 x 0.6 m plinth, the tank and the rover beside it), no shrub within 5 m or boulder within 8 m
+            // flattest 4 m round the lander (its feet, 1.5 m apart, the tank and the rover beside it), no shrub within 5 m or boulder within 8 m
             Vector2 best = SvcLander; float bs = float.PositiveInfinity;
             for (float dz = -SvcSnapRadius; dz <= SvcSnapRadius; dz += 2)
             for (float dx = -SvcSnapRadius; dx <= SvcSnapRadius; dx += 2)
@@ -80,7 +80,7 @@ namespace SimFlake.EditorTools
             Vector2 f = (SvcStart - SvcLander).normalized;
             float yaw = Mathf.Atan2(-f.x, -f.y) * Mathf.Rad2Deg;
             var lg = Group(g, "Lander", OnGround(SvcLander), yaw);
-            var lander = LanderOnPlinth(lg, OnGround(SvcLander), yaw);
+            var lander = LanderOnLegs(lg, OnGround(SvcLander), yaw);
             Material Mt(string n, Color c, float metallic, float smooth) => M(n, c, smooth, metallic);
             var tank = ServicingBuilder.TankAndHose(g, lander, SvcTankAway, Ground, Mt);
             // the cache's lock (-z) toward the rover start
@@ -111,18 +111,17 @@ namespace SimFlake.EditorTools
             return t;
         }
 
-        /// <summary>The mock lander (LanderBuilder) on a steel plinth sunk into the ground (the ground isn't flat under its 1.2 x 0.6 m),
-        /// its front sheet's centre over <paramref name="at3"/>, facing -z of <paramref name="g"/> (whose rotation is <paramref name="yaw"/>).</summary>
-        static Transform LanderOnPlinth(Transform g, Vector3 at3, float yaw)
+        /// <summary>The mock lander (LanderBuilder) standing on its three legs, its front face's middle over <paramref name="at3"/>, facing -z
+        /// of <paramref name="g"/> (whose rotation is <paramref name="yaw"/>). Level: as high as the highest of its pads needs, the other
+        /// two feet let down to the ground.</summary>
+        static Transform LanderOnLegs(Transform g, Vector3 at3, float yaw)
         {
             var rot = Quaternion.Euler(0, yaw, 0);
-            Vector2 W(float x, float z) { var v = at3 + rot * new Vector3(x, 0, z); return new Vector2(v.x, v.z); }
-            float pw = LanderBuilder.Width + 0.1f, pd = LanderBuilder.Depth + 0.1f, pz = LanderBuilder.Depth / 2;
-            float top = Enumerable.Range(0, 9).Max(k => Ground(W((k % 3 - 1) * pw / 2, pz + (k / 3 - 1) * pd / 2)));
-            var plinth = Group(g, "Plinth", new Vector3(at3.x, top, at3.z), yaw);
-            Prim(PrimitiveType.Cube, plinth, "plinth (steel, sunk into the ground)", new Vector3(0, -0.06f, pz), new Vector3(pw, 0.14f, pd), M("StandSteel", new Color(0.2f, 0.22f, 0.24f), 0.4f, 0.5f));
-            return LanderBuilder.Build(g, g, g.InverseTransformPoint(new Vector3(at3.x, top + 0.01f, at3.z)), 0,
-                (n, c, metallic, smooth) => M(n, c, smooth, metallic));
+            var pads = Enumerable.Range(0, 3).Select(k => { var w = at3 + rot * LanderBuilder.Pad(k); return Ground(new Vector2(w.x, w.z)); }).ToArray();
+            float top = pads.Max();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture, "lander at ({0:F1}, {1:F1}): feet let down by {2} mm", at3.x, at3.z, string.Join(", ", pads.Select(p => ((top - p) * 1000).ToString("F0", CultureInfo.InvariantCulture)))));
+            return LanderBuilder.Build(g, g, g.InverseTransformPoint(new Vector3(at3.x, top, at3.z)), 0,
+                (n, c, metallic, smooth) => M(n, c, smooth, metallic), Ground);
         }
 
         // ------------------------------------------------------------------ points file, checks, pictures
@@ -153,10 +152,10 @@ namespace SimFlake.EditorTools
             Row("C2", C2, $"Command and control station (the autonomy one, 1.d.i), antenna mast {MastHeight:F0} m.");
             Row("ROVER START", SvcStart, $"{SvcStartFromC2:F0} m from the C2 toward the lander, facing it. GNSS origin of the rovers in this task.");
             Row("SAMPLE STATION", SvcStation, "Sample tube in a rack and the open cache container on the ground (E2 / E3).");
-            Row("MOCK LANDER", SvcLander, "Centre of the lander's front sheet: keyboard + display, locks + key, valve, buttons / switches / knobs; drawer, latched panel.");
+            Row("MOCK LANDER", SvcLander, "Middle of the lander's front face: keyboard + display, locks + key, valve, fuel inlet. Left round it: buttons, switches, latched panel; right round it: drawer, handle, selector.");
             var lander = Quaternion.Euler(0, Mathf.Atan2(-(SvcStart - SvcLander).normalized.x, -(SvcStart - SvcLander).normalized.y) * Mathf.Rad2Deg, 0);
             Vector3 tank = new Vector3(SvcLander.x, 0, SvcLander.y) + lander * new Vector3(LanderBuilder.Inlet.x - SvcTankAway, 0, LanderBuilder.Inlet.z);
-            Row("FUEL TANK", new Vector2(tank.x, tank.z), "55 gal drum with the hose to connect to the lander's left-side fuel inlet (1.5 in cam lock, E9).");
+            Row("FUEL TANK", new Vector2(tank.x, tank.z), "55 gal drum with the hose to connect to the lander's fuel inlet, low on its front (1.5 in cam lock, E9).");
             File.WriteAllText(Dir + "/servicing.csv", sb.ToString());
             AssetDatabase.ImportAsset(Dir + "/servicing.csv");
             report.Append(sb);
@@ -225,9 +224,12 @@ namespace SimFlake.EditorTools
                 ("svc_from_start", OnGround(SvcStart - d * 2f, 1.6f), OnGround(SvcLander, 0.8f)),
                 ("svc_station", OnGround(SvcStation - d * 0.9f + right * 0.5f, 0.6f), OnGround(SvcStation, 0.08f)),
                 ("svc_lander_front", LP(0.6f, 1.3f, -2.8f), LP(0, 0.7f, 0)),
-                ("svc_lander_low", LP(0.3f, 0.6f, -1.4f), LP(0.2f, 0.4f, 0)),
+                ("svc_lander_photo2025", LP(2.6f, 1.15f, -3.4f), LP(0.2f, 0.85f, 0.44f)),
+                ("svc_lander_controls", LP(-2.3f, 1.1f, 1.2f), LP(-0.38f, 0.85f, 0.66f)),
+                ("svc_lander_drawer", LP(2.3f, 1.2f, 1.2f), LP(0.38f, 0.85f, 0.66f)),
+                ("svc_lander_feet", LP(1.2f, 0.45f, -1.6f), LP(0.1f, 0.15f, 0.2f)),
                 ("svc_inlet_tank", LP(-1.5f, 1.4f, -2.6f), LP(-1.6f, 0.3f, 0.3f)),
-                ("svc_inlet_close", LP(-1.3f, 0.8f, 0.0f), LP(-0.75f, 0.55f, 0.3f)),
+                ("svc_inlet_close", LP(-0.5f, 0.85f, -0.8f), LP(0.05f, 0.55f, -0.05f)),
                 ("svc_lander_to_c2", LP(-1.6f, 2.0f, 3.5f), OnGround(C2, 1.5f)),
             })
             {

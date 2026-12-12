@@ -56,7 +56,7 @@ public class TaskSite : MonoBehaviour
         {
             ("autonomy", "AUTONOMY", "Route finding to two AR posts, astronaut assistance (rules 1.e). C2 on the URC staging area; the staged servicing lander."),
             ("astrobiology", "ASTROBIOLOGY", "Pick sites of biological interest within 0.5 km of the C2 (rules 1.b): badlands, a wash, a butte. Sites are not marked."),
-            ("servicing", "SERVICING", "Equipment servicing (rules 1.d): the mock lander 90 m south of the autonomy C2. Keyboard, locks, valve, controls work; drawer, panel, hose, cache are static stand-ins."),
+            ("servicing", "SERVICING", "Equipment servicing (rules 1.d): the mock lander 90 m south of the autonomy C2. Keyboard, locks, valve, controls, drawer, panel, hose and cache all work."),
         },
     };
 

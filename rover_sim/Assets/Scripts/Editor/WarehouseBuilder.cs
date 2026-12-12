@@ -11,7 +11,7 @@ namespace SimFlake.EditorTools
     /// Warehouse (Assets/Scenes/Warehouse.unity): an indoor steel-frame warehouse (40 x 28 m, 9 m to the eaves) where the URC
     /// course objects being recreated (claude/urc-interactables.md) are kept, to walk around and look at them (Tab = astronaut,
     /// LMB presses keys) and to develop arm autonomy against them with the rover parked in front.
-    /// Now: the Redragon K552 loose on a workbench; the mock lander (LanderBuilder, a placeholder layout) carrying the keyboard panel
+    /// Now: the Redragon K552 loose on a workbench; the mock lander (LanderBuilder, the real one's shape) carrying the keyboard panel
     /// from the rules' figure (1.d.ii: keyboard mounted vertically, 2 cm ArUco 4x4_50 tags ids 1-4 at its corners, the Waveshare
     /// 4.2-inch e-paper launch-key display above it), the two tubular locks and their key, the 1/4-turn valve, buttons, switches
     /// and knobs (with /sim/lander/*); the rock pick hammer (1.e.viii) on the floor of the rover test
@@ -139,7 +139,7 @@ namespace SimFlake.EditorTools
             BuildFurniture(root);
             var props = Group("Props", root);
             BuildKeyboardBench(props, kbPrefab);
-            // the mock lander (placeholder layout) with the keyboard panel, the locks and key, the valve, buttons, switches, knobs;
+            // the mock lander (the real one's shape, from photos) with the keyboard panel, the locks and key, the valve, buttons, switches, knobs;
             // its front faces the rover (-z), the keyboard's face where the old stand-alone panel's was
             var lander = LanderBuilder.Build(props, props, new Vector3(Panel.x, 0, Panel.y + 0.006f), 0, (n, c, m, sm) => Mat(n, c, m, sm));
             // the rest of the servicing task: the sample tube and the cache to the rover's right, the fuel tank and hose to its left
@@ -328,8 +328,8 @@ namespace SimFlake.EditorTools
             var wood = Mat("Pallet_Wood", new Color(0.66f, 0.55f, 0.38f), 0, 0.15f);
             var cardboard = Mat("Cardboard", new Color(0.62f, 0.47f, 0.3f), 0, 0.12f);
             // pallet racking along the north wall: bays for the next props
-            string[] bays = { "LANDER DRAWER + HATCH (TODO)\ncontrols, locks: on the mock lander", "SAMPLE CACHE + TUBE (TODO)\nURC 1.d.ii", "TOOLBOXES (TODO)\nURC 1.c.iii",
-                              "DELIVERY OBJECTS (TODO)\n<= 5 kg, 40 cm, 7.5 cm grip", "CAM-LOCK HOSE + TANK (TODO)\nURC 1.d.ii", "ROCK PICK HAMMER\nURC 1.e.viii (fetch one: test area)" };
+            string[] bays = { "MOCK LANDER\nURC 1.d: in the test area", "SAMPLE CACHE + TUBE\nURC 1.d.ii: in the test area", "TOOLBOXES (TODO)\nURC 1.c.iii",
+                              "DELIVERY OBJECTS (TODO)\n<= 5 kg, 40 cm, 7.5 cm grip", "CAM-LOCK HOSE + TANK\nURC 1.d.ii: in the test area", "ROCK PICK HAMMER\nURC 1.e.viii (fetch one: test area)" };
             float bayW = 2.7f, x0 = -bayW * bays.Length * 0.5f;
             var rack = Group("Pallet racking", f);
             rack.localPosition = new Vector3(0, 0, HalfZ - 1.3f);

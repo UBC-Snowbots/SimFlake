@@ -1,9 +1,9 @@
-# Props: interactable course objects (keyboard, e-paper display, rock pick hammer, locks and key, the placeholder lander) and the Warehouse world
+# Props: interactable course objects (keyboard, e-paper display, rock pick hammer, locks and key, the lander) and the Warehouse world
 
 The URC course objects being recreated (list: `claude/urc-interactables.md`). Each prop builds its meshes and textures in code at run
 time; the prefab only holds settings. Physics is real: keys and (later) buttons are rigid bodies a gripper pushes, and their sound comes
 from the same events. Written 2026-11-30, when the keyboard was built; the rock pick hammer and the e-paper display were added the same day.
-The tubular locks and key, and the placeholder mock lander with its valve, buttons, switches and knobs, were added the same day too.
+The tubular locks and key, and the mock lander with its valve, buttons, switches and knobs, were added the same day too.
 **Props are modelled to the rules and real hardware, not to what our arm can do**: the arm is designed to meet the props (the user,
 2026-11-30). Where the rules say nothing, build a clearly marked placeholder and list the questions (end of this note) for the team
 to ask on Discord.
@@ -41,9 +41,9 @@ client borrows the hammer with E (the host hands it over if it is free). Props m
 | `Scripts/Props/PropJoints.cs` | Shared: slider / hinge ConfigurableJoints, implicit springs, Coulomb friction, `TwistSign`, `IgnoreMount`, small mesh/collider helpers |
 | `Scripts/Props/Lock/TubularLock.cs` | A panel-mounted 7-pin tubular cam lock: builds itself and its 1 cm tags; captures the key, pins, plug turn |
 | `Scripts/Props/Lock/TubularKey.cs` | The tubular key: barrel, nib, bow, tags 5 / 6; mass from the shape; LMB push, Shift+LMB pull, wheel turn |
-| `Scripts/Props/Lander/PushButton.cs`, `ToggleSwitch.cs`, `RotaryControl.cs` | PLACEHOLDER lander controls (buttons; toggles; knobs, selector and the ¼-turn valve lever) |
+| `Scripts/Props/Lander/PushButton.cs`, `ToggleSwitch.cs`, `RotaryControl.cs` | Lander controls, sizes and forces estimated (buttons; toggles with flip-up covers; knob, selector, L-handle and the ¼-turn valve lever) |
 | `Scripts/Props/Lander/LanderRos.cs` | Sim-only `/sim/lander/joint_states`, `/sim/lander/events`, `/sim/lander/key_pose` |
-| `Scripts/Editor/LanderBuilder.cs` | The placeholder mock lander (frame, keyboard panel, locks + key, valve, controls), built into the Warehouse |
+| `Scripts/Editor/LanderBuilder.cs` | The mock lander (the real one's shape, `servicing.md`), built into the Warehouse and the URC site; `Lander/LanderFoot.cs`: its feet settle onto the soil |
 | `Scripts/Tools/LanderTestRunner.cs` | `--lander-test` |
 | `Scripts/Tools/WorldText.cs`, `Shaders/WorldText.shader` | Depth-tested, lit material for TextMesh labels (the built-in one drew through walls) |
 | `Scripts/Editor/PropsSetup.cs` | Spec assets (created once, never overwritten), material templates, `Prefabs/Props/Keyboard/Keyboard_K552.prefab`, `Prefabs/Props/EPaper/EPaper_Waveshare42.prefab` (+ `.asset` spec), `Prefabs/Props/Hammer/RockPick_KEILEOHO.prefab`, `Prefabs/Props/Lock/Lock_Tubular7Pin.prefab` + `Key_Tubular7Pin.prefab` |
@@ -321,24 +321,21 @@ with OpenCV (`DICT_4X4_50`, `python3 -s` for the system OpenCV):
 - Mind the key's orientation: with the nib at 12 o'clock its bow stands vertical, so tags 5 / 6 face sideways. Seen from straight in
   front, the key's tags are edge-on until it is turned (then 5 faces down or up).
 
-## The mock lander (PLACEHOLDER) and its controls (rule 1.d)
+## The mock lander and its controls (rule 1.d)
 
-**The rules give no layout, sizes or photos** (1.d.i: everything between the ground and 1.5 m; Q&A: doable with one gloved hand, the
-frame round the keyboard may be touched). So the lander and its controls are placeholders with sensible sizes, marked as such on a placard
-and in the code. `LanderBuilder` builds it into a world (the Warehouse now). Local frame: origin on the floor under the front sheet's
-centre, the sheet facing -z (the rover).
-- **Frame:** 40 mm aluminium extrusion, 1.2 x 0.6 x 1.5 m, a 3 mm front sheet (painted light grey) and a top sheet.
-- **Centre:** the keyboard panel from the rules' figure. Same layout as the old stand-alone panel: K552 centre at 0.8 m, display above,
-  the keyboard's face where it was before, 3.4 m from the parked rover.
-- **Left:** lock 1 and lock 2 at 1.0 m, 13 cm apart; below them the **¼-turn ball valve** (a 3/4 in pipe along the sheet). Lever up = across the
-  pipe = closed; a quarter turn counter-clockwise = along the pipe = open. Breakaway 2.5 N m, running 1.5 N m (estimates for a 3/4 in
-  brass ball valve), 130 mm lever.
-- **Right, on a black plate:**
-  - three 22 mm industrial push buttons (green, red, yellow): 4 mm stroke, 2.5 -> 5 N spring, contact at 2.5 mm, release at 1.8 mm;
-  - three toggle switches: 25 mm bat, ±12° throw, 0.04 N m over-centre spring, up = on;
-  - a 3-position selector: ±45°, detents 0.08 N m;
-  - a smooth 300° knob: 0.02 N m friction.
-  All the numbers are estimates.
+**The rules give no layout, sizes or photos.** Since 2026-12-12 its shape, the controls' layout, the drawer and the door are measured on two photos of
+the real one (URC 2022 and 2025): `claude/servicing.md`, "The lander". Where 2027's new tasks go on it (locks, keyboard, valve, hose inlet)
+is our guess. Local frame: origin on the floor under the front face's middle, facing -z (the rover).
+- **Front:** the keyboard panel from the rules' figure (K552 centre at 0.8 m, display above; 0.42 m wide); lock 1 and lock 2 at 1.115 m, 13 cm
+  apart; the **¼-turn ball valve** (a 3/4 in pipe along the face, 0.545 m up). Lever up = across the pipe = closed; a quarter turn
+  counter-clockwise = along the pipe = open. Breakaway 2.5 N m, running 1.5 N m (estimates for a 3/4 in brass ball valve), 130 mm lever.
+- **Controls face:**
+  - six 22 mm industrial push buttons (`button_red`, `_yellow`, `_green` and the same with `_2`): 4 mm stroke, 2.5 -> 5 N spring, contact at
+    2.5 mm, release at 1.8 mm;
+  - seven toggle switches (`switch_1` .. `switch_7`): 25 mm bat, ±12° throw, 0.04 N m over-centre spring, up = on, each under a red flip-up cover;
+  - a smooth 300° `knob`: 0.02 N m friction.
+- **Drawer face:** `selector` (3 positions, ±45°, detents 0.08 N m) and an L-shaped `handle` (a quarter turn, detents 0.10 N m).
+  Forces are estimates.
 - **The drawer (E4), the latched hinged panel (E5), the cam-lock fuel inlet with its hose (E9), the cache and the sample tube (E2, E3)**
   (2026-12-12): `claude/servicing.md`, "The props", with the gripper test that works them all by friction.
 
@@ -360,7 +357,8 @@ centre, the sheet facing -z (the rover).
 
 **Test results** (`--lander-test`, 2026-11-30, PASS):
 - buttons: 8 N -> 4.0 mm (the stop holds), released 0; contact closes at 4.25 N on a slow push (spring 4.06 + friction 0.15);
-- toggles: a 3 N push flips each, it rests at 12°, a second push flips it back;
+- toggles: shut, the cover holds them off against 3 N (2026-12-12); open, a 3 N push flips each, it rests at 12°, a second push flips it back;
+  shutting the cover on one that is on switches it off;
 - selector: half the detent torque moves it 0.8°; turned and let go it settles exactly on a detent;
 - knob: starts at 0, stops at 0 and 300;
 - valve: 1.5 N m doesn't move it; 4 N m opens it in 25 ms, lever along the pipe; closes again.
@@ -378,13 +376,13 @@ centre, the sheet facing -z (the rover).
 
 **Props:**
 - **Workbench:** a loose K552.
-- **Mock lander (placeholder)** in the rover test area, its front facing south toward the rover: the keyboard panel, the locks and key,
+- **Mock lander** in the rover test area, its front facing south toward the rover: the keyboard panel, the locks and key,
   the valve and the controls (section above).
 - **Keyboard panel** from the rules' figure, on the lander's front: K552 mounted vertically, centre 0.8 m, facing south, with 2 cm 4x4_50 tags ids 1 (top-left),
   2 (bottom-left), 3 (bottom-right), 4 (top-right) diagonally off its corners.
   - **Tag size:** in the figure the tags are white squares as big as ~2 cm at the keyboard's scale, with the same 1-cell border as the AR
     posts, so 2 cm = the whole printed square.
-  - **Placement:** the panel on the placeholder lander is our guess.
+  - **Placement:** the panel on the lander's front face is our guess.
 - **Launch-key display:** the Waveshare 4.2" e-paper (landscape) 2 cm above the top tags, linked to the panel keyboard. The panel is now
   0.32 m tall (0.115 below the keyboard's centre, 0.205 above). The layout is our guess.
 - **Rover:** chassis_2026 parked 3.4 m in front of the panel, inside a yellow ROVER TEST AREA. Mount the arm with ROVER AND WORLD >
@@ -443,7 +441,7 @@ Positions are the constants at the top.
   - No sound yet (pin clicks, the cam's stop).
   - Real-lock numbers to measure: pin forces, turning torque, how far a released key pops out, the face size.
   - The key can't be picked up by the astronaut (no `ItemPickup`).
-- **Lander:** placeholder throughout (a photo of the real one: `claude/servicing.md`). The controls make no sound and don't light up.
+- **Lander:** the controls make no sound and don't light up.
 
 ## In the URC site (staged, 2026-12-01)
 
@@ -473,9 +471,8 @@ Answers change specs or placement, not code:
    - Is the key one key with 5 on one face and 6 on the other?
    - Is "1 x 1 cm" the whole printed square or the black marker?
 3. **Lander:**
-   - Photos or sizes of the mock lander from earlier years.
-   - Where are the drawer, the hatch, the hose inlet and the valve?
-   - What kind of buttons, switches and knobs are there?
+   - A measured length of it (our scale is good to 5-10 %), and how the door's latch works.
+   - Where are the keyboard, the locks, the hose inlet and the valve in 2027?
    - What counts as done for "push buttons, flip switches, turn knobs" (any, or set to given states)?
 4. **Valve:** its size, orientation, which way it opens, and how stiff it is.
 5. **Display:** 4.2" (the link) or 4.3" (the Q&A)? (Already asked.)
