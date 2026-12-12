@@ -339,9 +339,8 @@ centre, the sheet facing -z (the rover).
   - a 3-position selector: ±45°, detents 0.08 N m;
   - a smooth 300° knob: 0.02 N m friction.
   All the numbers are estimates.
-- **Not built yet:** the drawer (E4), the latched hinged panel (E5), the cam-lock hose inlet (E9), the cache and sample tube (E2, E3).
-  On the URC site's SERVICING course they stand as static stand-ins (no joints, sizes guessed; `claude/servicing.md`); this lander
-  (Warehouse, autonomy C2) doesn't have them.
+- **The drawer (E4), the latched hinged panel (E5), the cam-lock fuel inlet with its hose (E9), the cache and the sample tube (E2, E3)**
+  (2026-12-12): `claude/servicing.md`, "The props", with the gripper test that works them all by friction.
 
 **How the controls work:** each moving part is a Rigidbody on a ConfigurableJoint to the world (`PropJoints`):
 - **Buttons:** slide. **Knobs, selector, valve:** hinge. **Toggles:** hinge about the switch's x.
@@ -425,7 +424,9 @@ Positions are the constants at the top.
   the sim into catch-up spirals). Now a part that is still for 10 steps and not pressed / turned is put to sleep and skips its step
   until PhysX wakes it (touch, its panel moves) or it is operated. Only when what it's jointed to is kinematic or asleep: the Warehouse's
   loose bench keyboard keeps stepping (sleeping keys on an awake board sagged and chattered). `--no-prop-sleep` = the old behaviour
-  (A/B). Known gap: something awake resting on a key or button (not just touching it once) makes it sag for one step about every 50 ms.
+  (A/B). **Not while something awake is near** (`PropTouch`, 2026-12-12): PhysX wakes a part when a finger is still ~1 cm off; it was
+  put back to sleep, and nothing woke it again when the finger arrived, so a slowly approaching gripper met a button like a wall
+  (100 N, 0 mm), and a gripped valve turned while still reading "closed". Neighbouring keycaps don't count, or keyboards never sleep. Known gap: something awake resting on a key or button (not just touching it once) makes it sag for one step about every 50 ms.
 - Sound efficiencies are uncalibrated; spring ping and stabiliser rattle are guesses.
 - Sound round 1 (team, 2026-11-30): "blues would be more clacky".
   - Bottom-out efficiency 6e-6 -> 2e-5, top-out 6e-6 -> 2.5e-5.
@@ -442,8 +443,7 @@ Positions are the constants at the top.
   - No sound yet (pin clicks, the cam's stop).
   - Real-lock numbers to measure: pin forces, turning torque, how far a released key pops out, the face size.
   - The key can't be picked up by the astronaut (no `ItemPickup`).
-- **Lander:** placeholder throughout. No drawer, hatch, hose inlet, cache or sample tube yet. The controls make no sound and don't
-  light up.
+- **Lander:** placeholder throughout (a photo of the real one: `claude/servicing.md`). The controls make no sound and don't light up.
 
 ## In the URC site (staged, 2026-12-01)
 

@@ -48,7 +48,13 @@ public static class PropJoints
             // ...but only if what it's jointed to is fixed or asleep. A part on an awake dynamic body (the Warehouse's loose
             // bench keyboard) is in that body's island: PhysX wakes it again at once, and it would get a step of gravity with
             // no spring (keys sagged, chattered and stuck down). Such parts keep stepping until their board sleeps.
-            if (++stillSteps >= RestSteps && AnchorQuiet(b)) { b.Sleep(); return true; }
+            if (++stillSteps >= RestSteps && AnchorQuiet(b))
+            {
+                // ...and not while something awake is at it, a gripper or a fingertip about to press (see PropTouch)
+                if (!b.TryGetComponent(out PropTouch touch)) { b.gameObject.AddComponent<PropTouch>(); stillSteps = 0; return false; }
+                if (touch.Touched) { stillSteps = 0; return false; }
+                b.Sleep(); return true;
+            }
         }
         else stillSteps = 0;
         return false;

@@ -87,7 +87,7 @@ Ros.Subscribe<geometry_msgs.msg.Twist>("/cmd_vel", msg => { ... });       // cal
 | `/chatter` / `/listener` | String | `testnode` (connection test) |
 | `/sim/keyboard/key`, `/sim/keyboard/typed`, `/sim/keyboard/clear` (sub) | String | `KeyboardRos`: sim-only ground truth for typing autonomy (Warehouse panel keyboard) |
 | `/sim/hammer/pose`, `/sim/hammer/lifted` | PoseStamped (`sim_world`), Bool | `HammerRos`: sim-only ground truth for Fetch / Give (URC site and Warehouse floor hammer) |
-| `/sim/lander/joint_states`, `/sim/lander/events`, `/sim/lander/key_pose` | JointState, String, PoseStamped | `LanderRos`: sim-only ground truth for the mock lander (locks, valve, buttons, switches, knobs, the key) |
+| `/sim/lander/joint_states`, `/sim/lander/events`, `/sim/lander/{key,tube,cache,coupler}_pose` | JointState, String, PoseStamped | `LanderRos`: sim-only ground truth for the mock lander (locks, valve, controls, drawer, panel, fuel inlet, cache, the loose objects) |
 
 Exact contracts (wheel speed signs, clamps, ramps, feedback layout, arm commands) and rosbridge launch details: `claude/ros.md`.
 
@@ -118,12 +118,13 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
   photos, with soils and physically modelled stones, shifted so the C2 area is at the Unity origin (float precision): `claude/urc-site.md`.
   It holds three tasks, picked on the title (TASK) or with `--task`: AUTONOMY (default), ASTROBIOLOGY (own C2 830 m away, 0.5 km site
   staked, NRCS soil survey; `TaskSite` re-centres the world on the task's C2): `claude/astrobiology.md`, and SERVICING (the autonomy C2,
-  the mock lander 90 m south; drawer, panel, fuel hose, tube and cache are static stand-ins): `claude/servicing.md`. URC rules and what the sim models: `claude/urc-rules.md`
+  the mock lander 90 m south; drawer, panel, fuel hose, tube and cache all work): `claude/servicing.md`. URC rules and what the sim models: `claude/urc-rules.md`
   (read before anything task-related). Course objects to recreate (lander, delivery objects, ...): `claude/urc-interactables.md`.
 - **Props** (interactable course objects, built in code; LMB presses, Shift+LMB pulls, the mouse wheel turns) and the **Warehouse** world that holds them: `claude/props.md`.
   Done: the K552 keyboard (physical keys, Outemu Blue clicks), the keyboard panel with ArUco tags and the Waveshare 4.2" e-paper launch-key display, the KEILEOHO rock pick hammer
   (URC Fetch/Give: mass from its shape, clang/thud from its modes, `--hammer-test`), the two tubular cam locks and their key (1 cm tags,
-  pins, capture, 90° turn) on a **placeholder** mock lander with a ¼-turn valve, buttons, switches and knobs (`--lander-test`).
+  pins, capture, 90° turn) on a **placeholder** mock lander with a ¼-turn valve, buttons, switches and knobs (`--lander-test`);
+  drawer, latched panel, cache, sample tube, cam-lock fuel hose (`claude/servicing.md`; `--servicing-test` = a friction-only gripper does every job).
   The lander, a hammer and an AR post are also staged by the C2 in the URC site; `--servicing-photo` poses the rover, arm and astronaut for pictures.
 - **Title screen** (build index 0: pick world, rover, configuration, time of day): `claude/title-screen.md`.
 - **Esc menu, cameras, rover swap, ADVANCED tuning page, local saves**: `claude/sim-menu.md`. Arrow keys drive, V = follow camera,

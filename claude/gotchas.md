@@ -66,3 +66,8 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
   arrives as an IMGUI event a frame later: text entry (the chat line) must use IMGUI key events only.
 - `pkill -f <pattern>` / `pgrep -f` match the shell running them when the pattern appears anywhere in the command (also later in
   the same command line): stop test players by PID.
+- **A lead-in must be one convex piece with its block.** A bevel as its own collider leaves a seam that sliding parts catch on (2026-12-12).
+- **Gripping small jointed parts:** `maxDepenetrationVelocity` of 0.1 m/s lets squeezing pads sink through them. Use ~3 and 32 solver iterations, and
+  check the pad gap against the part's real thickness: a test can pass with the pads inside the part.
+- **`Rigidbody.Sleep()` on a part about to be touched** makes it a wall: PhysX only wakes it when the pair is new (~1 cm off), not on contact (`PropTouch`).
+- **`Quaternion.Angle` reads 0 below ~0.2 deg**: use the quaternion's vector part for small angles.

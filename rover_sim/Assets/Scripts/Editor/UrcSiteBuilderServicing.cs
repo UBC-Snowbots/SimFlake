@@ -18,9 +18,9 @@ namespace SimFlake.EditorTools
     /// What stands on the course:
     ///   - the mock lander (LanderBuilder: the placeholder with the keyboard panel, the locks and key, the valve, buttons, switches,
     ///     knobs; /sim/keyboard/*, /sim/lander/*), its front toward the rover start;
-    ///   - STATIC STAND-INS (not working yet) for the rest of 1.d.ii: a drawer and a latched hinged panel on the lander's front, a 1.5"
-    ///     cam-lock fuel inlet on its left side, a fuel tank with its hose lying on the ground, and the sample tube (in a rack) and the
-    ///     open cache container by the rover start (the rover cases the sample and carries the cache to the lander).
+    ///     also the drawer, the latched hinged panel and the 1.5" cam-lock fuel inlet;
+    ///   - ServicingBuilder: the fuel tank with its hose lying on the ground, and the sample tube (in a rack) and the open cache
+    ///     container by the rover start (the rover cases the sample and carries the cache to the lander).
     /// Built with the other tasks (BuildTasks); in place: UpdateTasksFromCommandLine.
     /// </summary>
     public static partial class UrcSiteBuilder
@@ -31,6 +31,7 @@ namespace SimFlake.EditorTools
         static Vector2 SvcLander = new Vector2(-610, 498);
         const float SvcSnapRadius = 10f, SvcStartFromC2 = 9f;
         static Vector2 SvcStart, SvcStation, SvcAstronaut, SvcCamera;
+        const float SvcTankAway = 2.6f;
         static float SvcYaw;        // heading from the start to the lander
 
         public const string ServicingCourseName = "Equipment servicing course (rules 1.d)";
@@ -80,9 +81,11 @@ namespace SimFlake.EditorTools
             float yaw = Mathf.Atan2(-f.x, -f.y) * Mathf.Rad2Deg;
             var lg = Group(g, "Lander", OnGround(SvcLander), yaw);
             var lander = LanderOnPlinth(lg, OnGround(SvcLander), yaw);
-            LanderStandIns(lander);
-            FuelTank(g, lander);
-            SampleStation(g, SvcStation, Mathf.Atan2(d.x, d.y) * Mathf.Rad2Deg);     // front (-z) toward the rover start
+            Material Mt(string n, Color c, float metallic, float smooth) => M(n, c, smooth, metallic);
+            var tank = ServicingBuilder.TankAndHose(g, lander, SvcTankAway, Ground, Mt);
+            // the cache's lock (-z) toward the rover start
+            var station = ServicingBuilder.SampleStation(g, OnGround(SvcStation), Quaternion.Euler(0, Mathf.Atan2(d.x, d.y) * Mathf.Rad2Deg, 0), Ground, Mt);
+            ServicingBuilder.Report(lander, station, tank);
 
             LatLon(SvcStart.x, SvcStart.y, out double lat, out double lon);
             var markers = new GameObject("Task markers").transform;
@@ -122,175 +125,6 @@ namespace SimFlake.EditorTools
                 (n, c, metallic, smooth) => M(n, c, smooth, metallic));
         }
 
-        // ------------------------------------------------------------------ static stand-ins (PLACEHOLDERS, nothing moves yet)
-
-        /// <summary>A cylinder from <paramref name="a"/> to <paramref name="b"/> (world), <paramref name="dia"/> across.</summary>
-        static GameObject Rod(Transform parent, string name, Vector3 a, Vector3 b, float dia, Material mat, bool collider = false)
-        {
-            var go = Prim(PrimitiveType.Cylinder, parent, name, Vector3.zero, Vector3.one, mat, default, collider);
-            go.transform.SetPositionAndRotation((a + b) * 0.5f, Quaternion.FromToRotation(Vector3.up, b - a));
-            go.transform.localScale = new Vector3(dia, Vector3.Distance(a, b) * 0.5f, dia);
-            return go;
-        }
-
-        // Lander-local places of the stand-ins (origin on the floor under the front sheet's centre, front at z = 0 facing -z, +x right).
-        // Free space on the front sheet: under the keyboard panel (it ends at 0.685 m) and under the control plate (0.70 m), between
-        // the valve's pipe (x -0.58..-0.22) and the right edge.
-        static readonly Vector3 SvcDrawer = new Vector3(0f, 0.42f, 0f), SvcDrawerSize = new Vector3(0.40f, 0.18f, 0.40f);
-        static readonly Vector3 SvcPanel = new Vector3(0.40f, 0.34f, 0f), SvcPanelSize = new Vector3(0.30f, 0.30f, 0.30f);
-        static readonly Vector3 SvcInlet = new Vector3(-LanderBuilder.Width / 2, 0.55f, 0.30f);
-        const float CamLockOD = 0.049f;     // 1-1/2" cam-lock adapter, ~1.94 in across the lip (type A/F, published dimension tables)
-
-        /// <summary>The drawer, the latched hinged panel and the fuel inlet on the lander (1.d.ii; E4, E5, E9 in urc-interactables.md):
-        /// static stand-ins, sizes our guesses (the rules give none). The drawer's slot is sized to the cache lying on its side.</summary>
-        static void LanderStandIns(Transform lander)
-        {
-            var g = new GameObject("Static stand-ins (PLACEHOLDERS: drawer, latched panel, fuel inlet)").transform;
-            g.SetParent(lander, false);
-            var sheet = M("Lander_Sheet", new Color(0.78f, 0.79f, 0.8f), 0.3f, 0.1f);
-            var grey = M("Lander_DarkGrey", new Color(0.25f, 0.27f, 0.29f), 0.35f, 0.2f);
-            var steel = M("Lander_Steel", new Color(0.66f, 0.67f, 0.68f), 0.55f, 0.8f);
-            var alu = M("CamLock_Aluminium", new Color(0.80f, 0.80f, 0.78f), 0.55f, 0.85f);
-            var ink = new Color(0.08f, 0.08f, 0.08f);
-            Transform L(string name, Vector3 at, Quaternion r = default)
-            {
-                var t = new GameObject(name).transform; t.SetParent(g, false);
-                t.localPosition = at; t.localRotation = r == default ? Quaternion.identity : r;
-                return t;
-            }
-
-            // drawer (E4): a housing behind the sheet, the front on it with a bar pull; closed, as the task starts
-            var dr = L("Drawer (E4, static: closed)", SvcDrawer);
-            Prim(PrimitiveType.Cube, dr, "housing (behind the sheet)", new Vector3(0, 0, LanderBuilder.Sheet + SvcDrawerSize.z / 2), SvcDrawerSize + new Vector3(0.02f, 0.02f, 0), sheet);
-            Prim(PrimitiveType.Cube, dr, "drawer front", new Vector3(0, 0, -0.008f), new Vector3(SvcDrawerSize.x, SvcDrawerSize.y, 0.012f), grey);
-            foreach (float x in new[] { -0.064f, 0.064f })
-                Prim(PrimitiveType.Cube, dr, "pull post", new Vector3(x, 0, -0.03f), new Vector3(0.012f, 0.012f, 0.032f), steel, default, false);
-            Prim(PrimitiveType.Cylinder, dr, "pull bar (160 mm, 12 mm)", new Vector3(0, 0, -0.046f), new Vector3(0.012f, 0.08f, 0.012f), steel, new Vector3(0, 0, 90), false);
-            Label(dr, "DRAWER", new Vector3(0, SvcDrawerSize.y / 2 + 0.018f, -0.0008f), 0.0013f, ink);
-
-            // latched hinged panel (E5): a door over a compartment, piano hinge on its left, a draw latch on its right
-            var pn = L("Latched hinged panel (E5, static: latched shut)", SvcPanel);
-            float pw = SvcPanelSize.x, ph = SvcPanelSize.y;
-            Prim(PrimitiveType.Cube, pn, "compartment (behind the sheet)", new Vector3(0, 0, LanderBuilder.Sheet + SvcPanelSize.z / 2), SvcPanelSize, sheet);
-            Prim(PrimitiveType.Cube, pn, "door (2 mm)", new Vector3(0, 0, -0.004f), new Vector3(pw, ph, 0.002f), grey);
-            Prim(PrimitiveType.Cylinder, pn, "piano hinge", new Vector3(-pw / 2 - 0.004f, 0, -0.006f), new Vector3(0.009f, ph / 2 - 0.01f, 0.009f), steel, default, false);
-            Prim(PrimitiveType.Cube, pn, "latch base (on the sheet)", new Vector3(pw / 2 + 0.026f, 0, -0.006f), new Vector3(0.03f, 0.05f, 0.012f), steel, default, false);
-            Prim(PrimitiveType.Cube, pn, "latch lever (draw latch, closed)", new Vector3(pw / 2 + 0.008f, 0, -0.016f), new Vector3(0.06f, 0.014f, 0.008f), steel, default, false);
-            Prim(PrimitiveType.Cube, pn, "keeper (on the door)", new Vector3(pw / 2 - 0.02f, 0, -0.008f), new Vector3(0.02f, 0.03f, 0.006f), steel, default, false);
-            Prim(PrimitiveType.Cube, pn, "knob pull", new Vector3(pw / 2 - 0.05f, -0.06f, -0.017f), new Vector3(0.025f, 0.025f, 0.025f), steel, default, false);
-            Label(pn, "PANEL", new Vector3(0, ph / 2 + 0.018f, -0.0008f), 0.0013f, ink);
-
-            // fuel inlet (E9): a plate across the left side's uprights, a pipe stub out of it, the 1.5" male cam-lock adapter on the end
-            var inl = L("Fuel inlet (E9, static: 1.5 in cam-lock adapter)", SvcInlet);
-            Prim(PrimitiveType.Cube, inl, "side plate", new Vector3(-0.0015f, 0, 0), new Vector3(0.003f, 0.40f, LanderBuilder.Depth - 0.08f), sheet);
-            Prim(PrimitiveType.Cylinder, inl, "pipe stub (1.5 in, 48 mm)", new Vector3(-0.05f, 0, 0), new Vector3(0.048f, 0.05f, 0.048f), steel, new Vector3(0, 0, 90));
-            Prim(PrimitiveType.Cylinder, inl, "adapter body", new Vector3(-0.1125f, 0, 0), new Vector3(CamLockOD, 0.0125f, CamLockOD), alu, new Vector3(0, 0, 90), false);
-            Prim(PrimitiveType.Cylinder, inl, "adapter groove (the cam arms seat here)", new Vector3(-0.131f, 0, 0), new Vector3(0.043f, 0.006f, 0.043f), alu, new Vector3(0, 0, 90), false);
-            Prim(PrimitiveType.Cylinder, inl, "adapter nose", new Vector3(-0.149f, 0, 0), new Vector3(CamLockOD, 0.012f, CamLockOD), alu, new Vector3(0, 0, 90), false);
-            Label(inl, "FUEL INLET", new Vector3(-0.004f, 0.11f, 0), 0.0013f, ink);
-            inl.Find("Label: FUEL INLET").localRotation = Quaternion.Euler(0, 90, 0);    // reads from the left (a TextMesh reads from its -z)
-        }
-
-        /// <summary>The fuel tank (a 55 gal steel drum: what URC uses isn't given) to the lander's left, its 1.5" hose lying on the
-        /// ground with the cam-lock coupler (type C, arms open) at the free end, a metre short of the inlet. Static.</summary>
-        static void FuelTank(Transform parent, Transform lander)
-        {
-            var g = new GameObject("Fuel tank + hose (E9, static stand-in)").transform;
-            g.SetParent(parent, false);
-            var red = M("FuelDrumRed", new Color(0.62f, 0.08f, 0.06f), 0.45f, 0.3f);
-            var hoseMat = M("HoseBlack", new Color(0.06f, 0.06f, 0.07f), 0.3f);
-            var steel = M("Lander_Steel", new Color(0.66f, 0.67f, 0.68f), 0.55f, 0.8f);
-            var alu = M("CamLock_Aluminium", new Color(0.80f, 0.80f, 0.78f), 0.55f, 0.85f);
-            const float R = 0.292f, H = 0.88f, hose = 0.05f;
-            Vector3 W(float x, float z) => lander.TransformPoint(new Vector3(x, 0, z));
-            Vector3 drumC = W(SvcInlet.x - 2.6f, SvcInlet.z);
-            Vector3 toLander = (W(SvcInlet.x, SvcInlet.z) - drumC); toLander.y = 0; toLander.Normalize();
-            float gy = Ground(new Vector2(drumC.x, drumC.z));
-            var drum = Group(g, "Fuel tank (PLACEHOLDER: 55 gal steel drum)", new Vector3(drumC.x, gy, drumC.z), Mathf.Atan2(toLander.x, toLander.z) * Mathf.Rad2Deg);
-            Prim(PrimitiveType.Cylinder, drum, "drum (584 mm x 880 mm)", new Vector3(0, H / 2, 0), new Vector3(2 * R, H / 2, 2 * R), red);
-            foreach (float y in new[] { 0.29f, 0.59f })
-                Prim(PrimitiveType.Cylinder, drum, "rolling hoop", new Vector3(0, y, 0), new Vector3(2 * R + 0.02f, 0.012f, 2 * R + 0.02f), red, default, false);
-            Prim(PrimitiveType.Cylinder, drum, "bung", new Vector3(0.15f, H + 0.008f, 0.1f), new Vector3(0.06f, 0.008f, 0.06f), steel, default, false);
-            // outlet near the bottom toward the lander, then the hose: out, a loop toward the lander's front, ending on the ground
-            Vector3 o0 = drum.TransformPoint(new Vector3(0, 0.10f, R - 0.01f)), o1 = drum.TransformPoint(new Vector3(0, 0.10f, R + 0.08f));
-            Rod(g, "outlet nipple (1.5 in)", o0, o1, 0.048f, steel);
-            Vector3 endPos = W(SvcInlet.x - 1.0f, SvcInlet.z - 0.25f);
-            Vector3 side = lander.TransformDirection(Vector3.back);     // toward the lander's front
-            var pts = new List<Vector3>();
-            const int n = 18;
-            for (int i = 0; i <= n; i++)
-            {
-                float t = (float)i / n;
-                Vector3 p = Vector3.Lerp(o1, endPos, t) + side * (0.7f * Mathf.Sin(Mathf.PI * t));
-                // off the outlet, down to the ground within two segments, then lying on it
-                float lie = Ground(new Vector2(p.x, p.z)) + hose / 2;
-                p.y = lie + Mathf.Max(0, o1.y - lie) * Mathf.Clamp01(1 - i / 2f);
-                pts.Add(p);
-            }
-            float len = 0;
-            for (int i = 0; i < n; i++)
-            {
-                Rod(g, "hose", pts[i], pts[i + 1], hose, hoseMat, i % 3 == 1);
-                len += Vector3.Distance(pts[i], pts[i + 1]);
-                if (i > 0) Prim(PrimitiveType.Sphere, g, "hose bend", Vector3.zero, Vector3.one * hose, hoseMat, default, false).transform.position = pts[i];
-            }
-            // type C coupler (hose shank) on the free end: body, the two cam arms open, ready to push onto the adapter
-            Vector3 dir = (pts[n] - pts[n - 1]); dir.y = 0; dir.Normalize();
-            var cp = new GameObject("cam-lock coupler (type C, 1.5 in, gasket cut to half: push-on)").transform;
-            cp.SetParent(g, false);
-            cp.SetPositionAndRotation(pts[n] + dir * 0.02f + Vector3.up * 0.012f, Quaternion.LookRotation(dir));
-            Prim(PrimitiveType.Cylinder, cp, "shank", new Vector3(0, 0, 0.02f), new Vector3(0.045f, 0.025f, 0.045f), alu, new Vector3(90, 0, 0), false);
-            Prim(PrimitiveType.Cylinder, cp, "coupler body", new Vector3(0, 0, 0.075f), new Vector3(0.066f, 0.03f, 0.066f), alu, new Vector3(90, 0, 0), false);
-            foreach (float s in new[] { -1f, 1f })
-                Prim(PrimitiveType.Cube, cp, "cam arm (open)", new Vector3(s * 0.045f, 0, 0.065f), new Vector3(0.010f, 0.014f, 0.075f), alu, new Vector3(0, s * -35f, 0), false);
-            report.AppendLine(string.Format(CultureInfo.InvariantCulture, "servicing fuel tank: {0:F1} m of hose, its end {1:F1} m from the inlet",
-                len, Vector3.Distance(pts[n], lander.TransformPoint(SvcInlet + new Vector3(-0.16f, 0, 0)))));
-        }
-
-        /// <summary>The sample tube (16 x 150 mm, capped, in a wooden rack) and the cache container (lid open, its turning lock, a
-        /// 120 x 25 mm handle on the lid: 1.d.ii asks >= 10 cm long, <= 5 cm across, under 5 kg) on the ground, the group turned by
-        /// <paramref name="yaw"/> (their front, -z, toward the rover start). Static stand-ins: the rover will pick them up once they are real props.</summary>
-        static void SampleStation(Transform parent, Vector2 at, float yaw)
-        {
-            var g = Group(parent, "Sample tube + cache container (E2, E3, static stand-ins)", OnGround(at), yaw);
-            var wood = M("TableTop", new Color(0.55f, 0.45f, 0.33f));
-            var glass = M("TubeGlass", new Color(0.78f, 0.86f, 0.9f), 0.92f);
-            var cap = M("TubeCapRed", new Color(0.8f, 0.12f, 0.1f), 0.4f);
-            var alu = M("Cache_Aluminium", new Color(0.74f, 0.75f, 0.77f), 0.5f, 0.85f);
-            var black = M("DarkPlastic", new Color(0.12f, 0.12f, 0.13f), 0.3f);
-            var soilMat = M("SampleSoil", new Color(0.55f, 0.42f, 0.33f));
-            float Gy(float x, float z) { var p = g.TransformPoint(new Vector3(x, 0, z)); return Ground(new Vector2(p.x, p.z)) - g.position.y; }
-
-            // tube in a rack, 0.2 m to the left
-            float ry = Gy(-0.2f, 0);
-            var rack = new GameObject("Sample tube (16 x 150 mm) in a rack").transform;
-            rack.SetParent(g, false); rack.localPosition = new Vector3(-0.2f, ry, 0);
-            Prim(PrimitiveType.Cube, rack, "rack (wood)", new Vector3(0, 0.03f, 0), new Vector3(0.10f, 0.06f, 0.06f), wood);
-            Prim(PrimitiveType.Cylinder, rack, "tube (glass)", new Vector3(0, 0.02f + 0.075f, 0), new Vector3(0.016f, 0.075f, 0.016f), glass, default, false);
-            Prim(PrimitiveType.Cylinder, rack, "sample (soil, bottom 4 cm)", new Vector3(0, 0.02f + 0.02f, 0), new Vector3(0.0145f, 0.02f, 0.0145f), soilMat, default, false);
-            Prim(PrimitiveType.Cylinder, rack, "screw cap", new Vector3(0, 0.02f + 0.15f + 0.007f, 0), new Vector3(0.019f, 0.008f, 0.019f), cap, default, false);
-
-            // cache: a 110 mm aluminium can, 180 mm tall, 0.15 m to the right; the lid hinged at the back, open 110 deg
-            float cy = Gy(0.15f, 0);
-            var cache = new GameObject("Cache container (lid open)").transform;
-            cache.SetParent(g, false); cache.localPosition = new Vector3(0.15f, cy, 0);
-            const float cr = 0.055f, ch = 0.18f;
-            Prim(PrimitiveType.Cylinder, cache, "body (110 x 180 mm)", new Vector3(0, ch / 2, 0), new Vector3(2 * cr, ch / 2, 2 * cr), alu);
-            Prim(PrimitiveType.Cylinder, cache, "inside (dark)", new Vector3(0, ch - 0.001f, 0), new Vector3(2 * cr - 0.006f, 0.0012f, 2 * cr - 0.006f), black, default, false);
-            // the turning lock: a quarter-turn wing knob on the front under the rim (it turns a cam over the closed lid's edge)
-            Prim(PrimitiveType.Cylinder, cache, "lock boss", new Vector3(0, ch - 0.02f, -cr - 0.008f), new Vector3(0.024f, 0.009f, 0.024f), alu, new Vector3(90, 0, 0), false);
-            Prim(PrimitiveType.Cube, cache, "lock wing (quarter turn)", new Vector3(0, ch - 0.02f, -cr - 0.021f), new Vector3(0.045f, 0.012f, 0.012f), black, default, false);
-            Prim(PrimitiveType.Cube, cache, "hinge", new Vector3(0, ch, cr + 0.004f), new Vector3(0.04f, 0.01f, 0.008f), alu, default, false);
-            var lid = new GameObject("lid (open 110 deg) + handle").transform;
-            lid.SetParent(cache, false);
-            lid.localPosition = new Vector3(0, ch, cr + 0.004f);
-            lid.localRotation = Quaternion.Euler(110, 0, 0);
-            Prim(PrimitiveType.Cylinder, lid, "lid", new Vector3(0, 0.006f, -cr - 0.004f), new Vector3(0.115f, 0.006f, 0.115f), alu, default, false);
-            foreach (float x in new[] { -0.05f, 0.05f })
-                Prim(PrimitiveType.Cube, lid, "handle post", new Vector3(x, 0.027f, -cr - 0.004f), new Vector3(0.012f, 0.03f, 0.012f), alu, default, false);
-            Prim(PrimitiveType.Cylinder, lid, "handle (120 x 25 mm)", new Vector3(0, 0.048f, -cr - 0.004f), new Vector3(0.025f, 0.06f, 0.025f), black, new Vector3(0, 0, 90), false);
-        }
-
         // ------------------------------------------------------------------ points file, checks, pictures
 
         /// <summary>Worlds/UrcSite/servicing.csv: the C2, the rover start, the lander and the other course objects.</summary>
@@ -318,11 +152,11 @@ namespace SimFlake.EditorTools
             }
             Row("C2", C2, $"Command and control station (the autonomy one, 1.d.i), antenna mast {MastHeight:F0} m.");
             Row("ROVER START", SvcStart, $"{SvcStartFromC2:F0} m from the C2 toward the lander, facing it. GNSS origin of the rovers in this task.");
-            Row("SAMPLE STATION", SvcStation, "Sample tube in a rack and the open cache container on the ground (static stand-ins, E2 / E3).");
-            Row("MOCK LANDER", SvcLander, "Centre of the lander's front sheet: keyboard + display, locks + key, valve, buttons / switches / knobs; drawer, latched panel (static).");
+            Row("SAMPLE STATION", SvcStation, "Sample tube in a rack and the open cache container on the ground (E2 / E3).");
+            Row("MOCK LANDER", SvcLander, "Centre of the lander's front sheet: keyboard + display, locks + key, valve, buttons / switches / knobs; drawer, latched panel.");
             var lander = Quaternion.Euler(0, Mathf.Atan2(-(SvcStart - SvcLander).normalized.x, -(SvcStart - SvcLander).normalized.y) * Mathf.Rad2Deg, 0);
-            Vector3 tank = new Vector3(SvcLander.x, 0, SvcLander.y) + lander * new Vector3(SvcInlet.x - 2.6f, 0, SvcInlet.z);
-            Row("FUEL TANK", new Vector2(tank.x, tank.z), "55 gal drum with the hose to connect to the lander's left-side fuel inlet (1.5 in cam lock; static stand-in, E9).");
+            Vector3 tank = new Vector3(SvcLander.x, 0, SvcLander.y) + lander * new Vector3(LanderBuilder.Inlet.x - SvcTankAway, 0, LanderBuilder.Inlet.z);
+            Row("FUEL TANK", new Vector2(tank.x, tank.z), "55 gal drum with the hose to connect to the lander's left-side fuel inlet (1.5 in cam lock, E9).");
             File.WriteAllText(Dir + "/servicing.csv", sb.ToString());
             AssetDatabase.ImportAsset(Dir + "/servicing.csv");
             report.Append(sb);

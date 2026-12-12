@@ -64,7 +64,7 @@ public class PropPoke : MonoBehaviour
             if ((target as Object) == null) { target = null; return; }
             float t = Time.time - pressedAt;
             // something that also turns (the lock key) gets a firmer hand: 3 N holds the key home against its pins while it turns
-            if (held || t < MinPress) target.Press((pull ? -1 : 1) * FingerForce(t, target is ITurnable ? 3f : PeakForce), FingerMass);
+            if (held || t < MinPress) target.Press((pull ? -1 : 1) * FingerForce(t, target is IHandForce h ? h.HandForce : target is ITurnable ? 3f : PeakForce), FingerMass);
             else { target.ReleasePress(); target = null; }
         }
     }

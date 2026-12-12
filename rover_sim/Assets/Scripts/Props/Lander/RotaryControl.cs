@@ -52,6 +52,7 @@ public class RotaryControl : MonoBehaviour, ITurnable, IPropControl
     public event Action<IPropControl, string> StateChanged;
 
     float turnNm; bool turning;
+    ConfigurableJoint joint; float friction = -1;
     float dirSign => clockwise ? 1f : -1f;
     string state = "";
 
@@ -117,6 +118,7 @@ public class RotaryControl : MonoBehaviour, ITurnable, IPropControl
         }
         Part = PropJoints.Body(go, mass, com, inertia);
         Part.interpolation = RigidbodyInterpolation.Interpolate;
+        Part.solverIterations = 32; Part.maxDepenetrationVelocity = 3f;     // Body's 0.1 m/s let a gripper's pads sink through the lever
         Part.useGravity = style == Style.Lever;   // the lever's weight acts on the valve; knobs are balanced
         // ticks round the knob for the detent positions / the range ends (printed on the panel)
         if (style != Style.Lever)
@@ -132,7 +134,8 @@ public class RotaryControl : MonoBehaviour, ITurnable, IPropControl
         // joint: built at the middle of the range with symmetric limits (Unity clamps twist limits to ±177°, and a symmetric range
         // doesn't depend on PhysX's twist sign), then turned to where it starts
         go.transform.localRotation = Quaternion.AngleAxis(-(zeroDeg + dirSign * rangeDeg * 0.5f), Vector3.forward);
-        PropJoints.Hinge(Part, null, -rangeDeg * 0.5f, rangeDeg * 0.5f);
+        joint = PropJoints.Hinge(Part, null, -rangeDeg * 0.5f, rangeDeg * 0.5f);
+        joint.rotationDriveMode = RotationDriveMode.XYAndZ;
         // (an interpolated body keeps its own pose: set both)
         go.transform.localRotation = Quaternion.AngleAxis(-(zeroDeg + dirSign * startDeg), Vector3.forward);
         Part.rotation = go.transform.rotation;
@@ -165,7 +168,7 @@ public class RotaryControl : MonoBehaviour, ITurnable, IPropControl
         float I = PropJoints.AxisInertia(Part, ax) + Part.mass * Vector3.ProjectOnPlane(Part.worldCenterOfMass - Part.position, ax).sqrMagnitude;
         float w = -Vector3.Dot(Part.angularVelocity, ax) * dirSign * Mathf.Rad2Deg;   // deg/s along the range
         float wr = w * Mathf.Deg2Rad;
-        // torques along the range (N m): the hand, detent springs, gravity on the lever (PhysX adds it itself), friction
+        // torques along the range (N m): the hand, detent springs (PhysX adds the lever's weight and the friction)
         float hand = turning ? turnNm : 0;
         float detent = 0;
         if (detentStep > 0)
@@ -174,16 +177,16 @@ public class RotaryControl : MonoBehaviour, ITurnable, IPropControl
             float k = detentTorque / (detentStep * 0.25f * Mathf.Deg2Rad);   // full torque a quarter step off
             detent = Mathf.Clamp(PropJoints.ImplicitSpring((Position - target) * Mathf.Deg2Rad, wr, k, 0, I, dt, hand), -detentTorque, detentTorque);
         }
-        float gravity = 0;
-        if (Part.useGravity)
-        {
-            Vector3 g = Vector3.Cross(Part.worldCenterOfMass - Part.position, Physics.gravity * Part.mass);
-            gravity = -Vector3.Dot(g, ax) * dirSign;
-        }
         bool stuck = Mathf.Abs(wr) < 0.02f;
         float limit = stuck && breakawayTorque > 0 ? breakawayTorque : frictionTorque;
-        float fric = PropJoints.Coulomb(wr, hand + detent + gravity, I, dt, limit);
-        Part.AddTorque(-ax * dirSign * (hand + detent + fric), ForceMode.Force);
+        // friction is the joint's drive (as PropHinge), solved with the contacts: added as a torque it can't know what a gripper
+        // pushes with this step, and the part crept under loads below breakaway
+        if (limit != friction)
+        {
+            friction = limit;
+            joint.angularXDrive = new JointDrive { positionSpring = 0, positionDamper = 1000f, maximumForce = limit };
+        }
+        Part.AddTorque(-ax * dirSign * (hand + detent), ForceMode.Force);
 
         string s = StateWord();
         if (s != state) { state = s; StateChanged?.Invoke(this, s); }

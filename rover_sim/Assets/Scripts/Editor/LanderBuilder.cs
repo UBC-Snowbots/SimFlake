@@ -12,7 +12,9 @@ namespace SimFlake.EditorTools
     ///   - left: two tubular cam locks with their 1 cm tags (ids 1-4 each, as the figure), the key in lock 1; below them the
     ///     ¼-turn ball valve on a pipe;
     ///   - right: three push buttons, three toggle switches, a selector knob and a smooth knob.
-    /// Not yet: the drawer, the latched hinged panel, the cam-lock hose inlet (claude/urc-interactables.md E4, E5, E9).
+    ///   - below the keyboard: the drawer with the cache's nest (LanderDrawer); lower right: the latched hinged panel (LatchedPanel);
+    ///   - left side: the 1-1/2 in cam-lock fuel inlet (FuelInlet).
+    /// The real lander (a photo from URC 2025, claude/servicing.md) is a white hexagonal body on blue legs; this one isn't yet.
     /// Local frame of the returned root: origin on the floor under the front sheet's centre, the sheet's front surface at z = 0,
     /// facing -z; +x = right seen from the front. Sizes and positions: the constants below.
     /// </summary>
@@ -22,6 +24,10 @@ namespace SimFlake.EditorTools
         public const float KeyboardCentreY = 0.8f;
         public static readonly Vector2 Lock1 = new Vector2(-0.46f, 1.0f), Lock2 = new Vector2(-0.33f, 1.0f);
         public static readonly Vector3 ValveHub = new Vector3(-0.40f, 0.45f, -0.10f);
+        /// <summary>Middles of the drawer and the hinged panel on the front, and the fuel inlet's pipe on the left side.</summary>
+        public static readonly Vector3 Drawer = new Vector3(0f, 0.42f, 0f), HingedPanel = new Vector3(0.40f, 0.34f, 0f), Inlet = new Vector3(-Width / 2, 0.55f, 0.30f);
+        /// <summary>How far the inlet's plug face stands out from the lander's side.</summary>
+        public const float InletOut = 0.16f;
 
         /// <summary>Builds the lander under <paramref name="parent"/>; the key goes under <paramref name="loose"/> (a free body).</summary>
         public static Transform Build(Transform parent, Transform loose, Vector3 at, float yaw, System.Func<string, Color, float, float, Material> mat)
@@ -41,6 +47,8 @@ namespace SimFlake.EditorTools
             Locks(root, loose, lockPrefab, keyPrefab, black);
             Valve(root, mat);
             Controls(root, black, mat);
+            DrawerAndPanel(root, sheet);
+            FuelInletPipe(root, sheet, mat);
             var ros = root.gameObject.AddComponent<LanderRos>();
             ros.topicName = "lander";
             Placard(root, "MOCK LANDER - PLACEHOLDER (URC 2027 1.d)\nlayout, sizes and controls are our guesses: the rules give none\n/sim/lander/joint_states, /sim/lander/events, /sim/lander/key_pose",
@@ -101,8 +109,76 @@ namespace SimFlake.EditorTools
                 foreach (float z in new[] { z0, z1 })
                     Box(f, "foot", new Vector3(x, 0.006f, z), new Vector3(0.08f, 0.012f, 0.08f), alu, false);
             // the front sheet the controls are mounted on, and a top sheet
-            Box(root, "front sheet (aluminium 3 mm)", new Vector3(0, (0.1f + Height) * 0.5f, Sheet * 0.5f), new Vector3(Width, Height - 0.1f, Sheet), sheetMat);
+            // cut out for the drawer and the hinged panel's compartment
+            SheetWithHoles(root, "front sheet (aluminium 3 mm)", new Rect(-Width / 2, 0.1f, Width, Height - 0.1f), sheetMat,
+                new Rect(Drawer.x - 0.188f, Drawer.y - 0.100f, 0.376f, 0.200f), new Rect(HingedPanel.x - 0.135f, HingedPanel.y - 0.135f, 0.27f, 0.27f));
             Box(root, "top sheet", new Vector3(0, Height + Sheet * 0.5f, Depth * 0.5f), new Vector3(Width, Sheet, Depth), sheetMat);
+        }
+
+        /// <summary>A flat sheet at z = 0..Sheet with rectangular holes: rows cut at every hole's edges, each row's solid runs a box.</summary>
+        static void SheetWithHoles(Transform root, string name, Rect r, Material m, params Rect[] holes)
+        {
+            var g = new GameObject(name).transform;
+            g.SetParent(root, false);
+            var ys = new SortedSet<float> { r.yMin, r.yMax };
+            foreach (var h in holes) { ys.Add(h.yMin); ys.Add(h.yMax); }
+            var y = new List<float>(ys);
+            for (int i = 0; i + 1 < y.Count; i++)
+            {
+                float mid = (y[i] + y[i + 1]) / 2, x = r.xMin;
+                var row = new List<Rect>();
+                foreach (var h in holes) if (mid > h.yMin && mid < h.yMax) row.Add(h);
+                row.Sort((a, b) => a.xMin.CompareTo(b.xMin));
+                row.Add(new Rect(r.xMax, 0, 0, 0));
+                foreach (var h in row)
+                {
+                    if (h.xMin > x) Box(g, "sheet", new Vector3((x + h.xMin) / 2, mid, Sheet / 2), new Vector3(h.xMin - x, y[i + 1] - y[i], Sheet), m);
+                    x = h.xMax;
+                }
+            }
+        }
+
+        // ---- drawer, hinged panel, fuel inlet ----------------------------------------------------------------------------------
+        static void DrawerAndPanel(Transform root, Material sheet)
+        {
+            var ink = new Color(0.08f, 0.08f, 0.08f);
+            var d = new GameObject("Drawer (E4)").transform;
+            d.SetParent(root, false); d.localPosition = Drawer;
+            d.gameObject.AddComponent<LanderDrawer>();
+            Label(root, "DRAWER", Drawer + new Vector3(0, 0.125f, -0.0008f), 0.0013f, ink);
+            var p = new GameObject("Latched hinged panel (E5)").transform;
+            p.SetParent(root, false); p.localPosition = HingedPanel;
+            var lp = p.gameObject.AddComponent<LatchedPanel>();
+            // the compartment behind it: back, sides, top, bottom
+            const float s = 0.27f, deep = 0.2f, t = 0.003f;
+            Box(p, "compartment back", new Vector3(0, 0, deep), new Vector3(s, s, t), sheet);
+            foreach (float k in new[] { -1f, 1f })
+            {
+                Box(p, "compartment side", new Vector3(k * s / 2, 0, deep / 2 + Sheet), new Vector3(t, s, deep), sheet);
+                Box(p, "compartment shelf", new Vector3(0, k * s / 2, deep / 2 + Sheet), new Vector3(s, t, deep), sheet);
+            }
+            Label(p, "PANEL OPEN", new Vector3(0, 0, deep - 0.003f), 0.0016f, ink);
+            Label(root, "PANEL", HingedPanel + new Vector3(0, lp.size.y / 2 + 0.018f, -0.0008f), 0.0013f, ink);
+        }
+
+        static void FuelInletPipe(Transform root, Material sheet, System.Func<string, Color, float, float, Material> mat)
+        {
+            var g = new GameObject("Fuel inlet (E9)").transform;
+            g.SetParent(root, false); g.localPosition = Inlet;
+            Box(g, "side plate", new Vector3(-0.0015f, 0, 0), new Vector3(0.003f, 0.40f, Depth - 0.08f), sheet);
+            var pipe = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            float len = InletOut - CamLock.PlugLen - 0.010f;
+            pipe.name = "pipe (1-1/2 in, 48.3 mm)"; pipe.transform.SetParent(g, false);
+            pipe.transform.localPosition = new Vector3(-len / 2, 0, 0);
+            pipe.transform.localRotation = Quaternion.Euler(0, 0, 90);
+            pipe.transform.localScale = new Vector3(0.0483f, len / 2, 0.0483f);
+            pipe.GetComponent<MeshRenderer>().sharedMaterial = mat("Pipe_Galvanised", new Color(0.62f, 0.63f, 0.62f), 0.8f, 0.4f);
+            var f = new GameObject("cam-lock plug").transform;
+            f.SetParent(g, false); f.localPosition = new Vector3(-InletOut, 0, 0);
+            f.localRotation = Quaternion.LookRotation(Vector3.left, Vector3.up);     // out of the lander's side
+            f.gameObject.AddComponent<FuelInlet>();
+            Label(g, "FUEL INLET", new Vector3(-0.004f, 0.11f, 0), 0.0013f, new Color(0.08f, 0.08f, 0.08f));
+            g.Find("Label: FUEL INLET").localRotation = Quaternion.Euler(0, 90, 0);
         }
 
         // ---- keyboard panel (the rules' figure) ------------------------------------------------------------------------------

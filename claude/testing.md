@@ -40,7 +40,8 @@ reports, Camera.Render, ...) in ms/frame, and in any player the awake rigidbodie
 
 Props: `<player> -batchmode --world Warehouse --rosbridge-url ws://192.0.2.1:9 --keyboard-test <dir>` (keyboard physics, typing, force
 curve, sound, pictures; PASS/FAIL, see `claude/props.md`). Hammer: same with `--hammer-test <dir>` (mass, hulls, drops, friction,
-Lifted, pinch-lift, sound; `--world UrcAutonomySite` tests it on the site's terrain). Mock lander: same with `--lander-test <dir>`
+Lifted, pinch-lift, sound; `--world UrcAutonomySite` tests it on the site's terrain). Servicing props worked by a friction gripper:
+`--servicing-test <dir>` (`servicing.md`). Mock lander: same with `--lander-test <dir>`
 (locks and key, buttons, toggle switches, selector, knob, valve; pictures `lander_*.jpg` without -nographics).
 
 Multiplayer: a host with `--net-host --net-test-drive 1 [--net-test-swap 8] --net-test-log host.csv --net-quit-when-empty`, a client with

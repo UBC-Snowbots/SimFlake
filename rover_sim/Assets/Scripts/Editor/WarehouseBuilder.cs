@@ -141,7 +141,11 @@ namespace SimFlake.EditorTools
             BuildKeyboardBench(props, kbPrefab);
             // the mock lander (placeholder layout) with the keyboard panel, the locks and key, the valve, buttons, switches, knobs;
             // its front faces the rover (-z), the keyboard's face where the old stand-alone panel's was
-            LanderBuilder.Build(props, props, new Vector3(Panel.x, 0, Panel.y + 0.006f), 0, (n, c, m, sm) => Mat(n, c, m, sm));
+            var lander = LanderBuilder.Build(props, props, new Vector3(Panel.x, 0, Panel.y + 0.006f), 0, (n, c, m, sm) => Mat(n, c, m, sm));
+            // the rest of the servicing task: the sample tube and the cache to the rover's right, the fuel tank and hose to its left
+            var station = ServicingBuilder.SampleStation(props, new Vector3(Panel.x + 1.5f, 0, Panel.y - 1.6f), Quaternion.identity, (x, z) => 0, (n, c, m, sm) => Mat(n, c, m, sm));
+            var tank = ServicingBuilder.TankAndHose(props, lander, 2.4f, (x, z) => 0, (n, c, m, sm) => Mat(n, c, m, sm));
+            ServicingBuilder.Report(lander, station, tank);
             BuildHammers(props, hammerPrefab);
 
             // rover parked facing the keyboard panel (arm work: ROVER AND WORLD > CONFIGURATION > ARM)
