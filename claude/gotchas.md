@@ -83,3 +83,6 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
 - **A body passes on at most inertia x `maxAngularVelocity` per step:** a spring torque on a tiny lever (2.5 g toggle, 5e-7 kg m^2) reached the finger at 1/7 of its value. Give such parts an inertia floor.
 - **A contact-modified terrain loses thin parts:** shifting a fingertip's contacts down works only until its middle is under the surface. Drop those contacts and put a hidden box underneath (`ArmInSoil`).
 - **A failed build leaves the old player:** check the log for `error CS` before believing a run.
+- **Set `hasModifiableContacts` before the other body's first physics step:** PhysX decides when the pair is made and keeps it. A component added in `Start` gets its first `FixedUpdate` a step late when a
+  frame runs several steps, so do it in `OnEnable` (2026-12-13: the arm stood on soil terrain only when the CPU was busy).
+- **An ignored contact (`IgnoreContact`) can still report an impulse** in `OnCollisionStay`, a leftover value: skip such pairs when adding up forces (`ArmInSoil.Drops`).

@@ -450,7 +450,7 @@ public sealed class ArmRig : PadRig
         void OnCollisionStay(Collision c)
         {
             float f = c.impulse.magnitude / Time.fixedDeltaTime;
-            if (f < 0.5f) return;
+            if (f < 0.5f || ArmInSoil.Drops(c)) return;
             string k = $"{me} on {(c.collider.transform.parent != null && c.collider.attachedRigidbody == null ? c.collider.transform.parent.name + "/" : "")}{(c.collider.attachedRigidbody != null ? c.collider.attachedRigidbody.name + "/" : "")}{c.collider.name}";
             rig.touches.TryGetValue(k, out float was); if (f > was) rig.touches[k] = f;
         }

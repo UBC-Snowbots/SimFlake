@@ -98,7 +98,7 @@ public class ServicingTestRunner : MonoBehaviour
         if (Do("hose")) yield return Hose();
         if (only != null && Do("sweep")) yield return Sweep();
         if (only != null && Do("friction")) yield return FrictionProbe();
-        if (withArm && SoilWorld.Instance != null && SoilWorld.Instance.Active && Do("soil")) yield return Soil();
+        if (withArm && SoilWorld.Instance != null && Do("soil")) yield return SoilWorld.Instance.Active ? Soil() : SoilOff();
         if (Do("lift")) yield return Lifts();
         if (Do("controls")) yield return Controls();
 
@@ -555,6 +555,22 @@ public class ServicingTestRunner : MonoBehaviour
             yield return rig.MoveBy(Vector3.up * 0.15f, 0.2f);
             Check(force > 60f && Mathf.Abs(deep - want) < 0.02f, $"soil {kv.Key}: the fingertips went {Mm(deep)} under the surface before it held ({F(force)} N); worked out for this soil {Mm(want)}");
         }
+        rig.Destroy(); rig = null;
+        yield return new WaitForFixedUpdate();
+    }
+
+    /// <summary>Soil quality Off: the arm stands on the terrain's own collider, as everything else does.</summary>
+    IEnumerator SoilOff()
+    {
+        var w = SoilWorld.Instance; Vector3 p = open + new Vector3(1.5f, 0, 0);       // beside the sample station: open, flat
+        if (!(w.FindBase(p.x, p.z) is SoilTerrain t)) { Check(false, "soil off: no terrain here"); yield break; }
+        float top = t.BaseHeight(p.x, p.z);
+        yield return NewRig(new Vector3(p.x, top + 0.12f, p.z), Quaternion.LookRotation(Vector3.down, Vector3.forward), 0, false, Vector3.right);
+        rig.ResetPeaks();
+        yield return rig.MoveBy(Vector3.down * 0.18f, 0.05f, () => rig.PeakForce > 60f);
+        float deep = top - (rig.PalmPos.y - TipAhead), force = rig.PeakForce;
+        yield return rig.MoveBy(Vector3.up * 0.15f, 0.2f);
+        Check(force > 60f && Mathf.Abs(deep) < 0.01f, $"soil off: the fingertips stopped {Mm(deep)} under the terrain ({F(force)} N)");
         rig.Destroy(); rig = null;
         yield return new WaitForFixedUpdate();
     }

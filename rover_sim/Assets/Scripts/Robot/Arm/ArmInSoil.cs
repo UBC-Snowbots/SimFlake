@@ -29,6 +29,7 @@ public class ArmInSoil : MonoBehaviour
     // read by the physics threads: replaced whole, never changed in place
     static volatile HashSet<int> armIds = new HashSet<int>(), soilIds = new HashSet<int>();
     static bool listening;
+    static volatile bool dropping;      // soil quality Off: the arm stands on the terrain's collider like everything else
 
     ArmBreakage breakage;
     Collider tip;       // a finger's (its transform is no use: the URDF's finger frames are half a metre from the fingers)
@@ -42,6 +43,7 @@ public class ArmInSoil : MonoBehaviour
         all.Add(this);
         ArmBreakage.Broke += OnBroke;
         Rebuild();
+        Mark();     // now: FixedUpdate may first run a physics step later (busy frames with several steps), and by then the pairs exist
     }
 
     void OnDisable()
@@ -80,10 +82,18 @@ public class ArmInSoil : MonoBehaviour
         return p <= 0 ? 0 : Mathf.Min(MaxDepth, Mathf.Pow(p / s.Stiffness(TipWidth), 1 / s.n));
     }
 
-    void FixedUpdate()
+    /// <summary>Is this contact of an arm link one that is dropped? What PhysX reports for those can be a leftover impulse (137 N seen
+    /// on a finger that moved exactly as without it), so whoever adds up contact forces must skip them. (Not those of a link that broke
+    /// off: it lies on the terrain.)</summary>
+    public static bool Drops(Collision c) => dropping && c.collider is TerrainCollider && soils.Contains(c.collider)
+        && c.contactCount > 0 && armIds.Contains(c.GetContact(0).thisCollider.GetInstanceID());
+
+    // Soil terrains get their contacts with the arm dropped. Before the arm's first physics step near them: a pair of colliders that
+    // PhysX made before its terrain was marked keeps its contacts for good.
+    void Mark()
     {
         var w = SoilWorld.Instance;
-        // before the arm gets to them: a pair that touched before its terrain was marked keeps its contacts
+        dropping = w != null && w.Active;
         if (w != null && w.Bases.Count != marked)
         {
             marked = w.Bases.Count;
@@ -94,6 +104,12 @@ public class ArmInSoil : MonoBehaviour
                     soilIds = new HashSet<int>(soilIds) { st.Collider.GetInstanceID() };
                 }
         }
+    }
+
+    void FixedUpdate()
+    {
+        Mark();
+        var w = SoilWorld.Instance;
         Vector3 p = tip != null ? tip.bounds.center : transform.position;
         var t = w != null && w.Active ? w.FindBase(p.x, p.z) as SoilTerrain : null;
         bool near = t != null && t.Collider != null && p.y - t.BaseHeight(p.x, p.z) < Near;
@@ -130,6 +146,7 @@ public class ArmInSoil : MonoBehaviour
 
     static void Modify(PhysicsScene scene, NativeArray<ModifiableContactPair> pairs)
     {
+        if (!dropping) return;
         var arms = armIds; var ground = soilIds;
         for (int k = 0; k < pairs.Length; k++)
         {

@@ -19,7 +19,7 @@ public class ArmLinkContacts : MonoBehaviour
     void Add(Collision c)
     {
         int n = c.contactCount;
-        if (n == 0) return;
+        if (n == 0 || ArmInSoil.Drops(c)) return;
         Vector3 p = Vector3.zero, normal = Vector3.zero;
         for (int i = 0; i < n; i++)
         {

@@ -1,6 +1,6 @@
 # Plan: the arm moves sand and soil
 
-Written 2026-12-13. **Status: planned, nothing built.** Tick the phases off here as they are done; when all are, fold what is still
+Written 2026-12-13. **Status: phase 0 done, next is phase 1.** Tick the phases off here as they are done; when all are, fold what is still
 useful into `arm.md` / `soil.md` and delete this file.
 
 **Goal:** when the gripper goes into the ground to pick something up, the sand moves: prints, furrows, heaps pushed ahead of the
@@ -109,10 +109,15 @@ $P -batchmode --world UrcAutonomySite --task servicing --rosbridge-url ws://192.
 tools/arm_test.sh        # arm alone, no soil: must stay as it is
 ```
 
-### [ ] 0. Before starting (30 min)
-- Run the two tests above and keep the numbers.
-- **Check a likely bug:** with soil quality Off, `ArmInSoil.Modify` still drops the arm's terrain contacts but no hard box is made, so the arm would fall through the ground (found by reading, not tested). Fix: only drop
-  contacts while `SoilWorld.Active`.
+### [x] 0. Before starting (done 2026-12-13)
+- **Baselines** (later phases compare with these): `tools/arm_test.sh` 54/54. `--servicing-only soil`, tips under the surface you see: hardpack -0.3 mm, wash sand 47.8,
+  bentonite 24.4, gravel 2.1, talus 9.2, sandstone -3.4; the wrist peaks at 100-125 N. The test stops moving at 60 N but overshoots to twice that on the hard box,
+  so for phase 3's "60 N" figures read depth and force at the same moment, not the peak.
+- At the test spots the surface you see lies 2-26 mm *below* the terrain's collider.
+- **Fixed in `ArmInSoil`:**
+  - soil quality Off: the arm fell through the ground (67 mm down, 8 N). It stands on the terrain now; the `soil` test checks it when run with `--soil-quality off`.
+  - on a busy machine the first arm in a world stood on the terrain instead of going into the soil (5 of 6 runs with the CPU loaded, 0 of 6 now): its terrain was marked one physics step too late.
+  - dropped contacts can report leftover impulses (up to 137 N), which `ArmBreakage` counted as load: `ArmInSoil.Drops` skips them.
 
 ### [ ] 1. The soil-moving core, without the arm
 - `Soil/ToolSoil.cs`, plain C#: points -> coverage, cut, hand on, slump, levels, the three caps. Port `arm_soil_proto.py` step by step.
@@ -163,6 +168,7 @@ tools/arm_test.sh        # arm alone, no soil: must stay as it is
 - `SoilWorld.FixedUpdate` returns early when there are no wheels: the test rig has none, so don't hang the tool step on it.
 - Changing an object's layer or ignoring a collider pair at run time re-filters its whole body: fine for a prop with a few hulls, ~10 s for the arm. The arm uses contact modification instead.
 - `Tile.d` is relative to relief + terrain, `Patch.h` is world height. `floor` is relative, like `d`.
+- Timing faults only show under load: run new contact tests several at a time with the CPU busy as well.
 - Use `SoilField.PeekHeight` where a read shouldn't create tiles.
 - The user often has uncommitted work: commit only your own files.
 
