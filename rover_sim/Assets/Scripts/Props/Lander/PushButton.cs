@@ -9,8 +9,10 @@ using UnityEngine;
 /// The cap is a Rigidbody on a slider joint, pushed back out by its spring (implicit, <see cref="PropJoints"/>); anything that
 /// touches it presses it. <see cref="Down"/> closes at <see cref="actuation"/> and opens above <see cref="reset"/>.
 /// </summary>
-public class PushButton : MonoBehaviour, IPressable, IPropControl
+public class PushButton : MonoBehaviour, IPressable, IPropControl, IHandForce
 {
+    /// <summary>What a finger gives it (LMB), N: enough to bottom it.</summary>
+    public float HandForce => 8f;
     public string controlName = "button";
     public Color capColor = new Color(0.1f, 0.55f, 0.2f);
     [Header("Size (mm, estimates: 22 mm industrial button)")]

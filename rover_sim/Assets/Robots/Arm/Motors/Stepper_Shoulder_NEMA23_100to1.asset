@@ -24,6 +24,7 @@ MonoBehaviour:
   gearRatio: 100
   gearEfficiency: 0.8
   outputStiffness: 100
+  backlash: 0.3
   dampingRatio: 0.6
   notes: "Axis 2 (shoulder). Estimate: NEMA 23 (1.9 N\xB7m) + 100:1 -> ~150 N\xB7m
     (arm alone needs ~20 N\xB7m held straight out), 45 deg/s."

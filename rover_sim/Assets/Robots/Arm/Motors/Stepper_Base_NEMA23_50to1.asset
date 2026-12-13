@@ -24,6 +24,7 @@ MonoBehaviour:
   gearRatio: 50
   gearEfficiency: 0.8
   outputStiffness: 60
+  backlash: 0.4
   dampingRatio: 0.6
   notes: "Axis 1 (base yaw). Estimate: NEMA 23 (1.26 N\xB7m) + 50:1 planetary ->
     ~50 N\xB7m, 45 deg/s."

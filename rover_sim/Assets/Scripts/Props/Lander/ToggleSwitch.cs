@@ -11,14 +11,16 @@ using UnityEngine;
 /// <see cref="guard"/>: a red flip-up cover over it, as on the real lander (photo URC 2022: ~47 mm tall). Hinged at the top, it clicks
 /// open and shut; shut, the lever can't leave "off"; shutting it on a switch that is on pushes it off.
 /// </summary>
-public class ToggleSwitch : MonoBehaviour, IPressable, IPropControl
+public class ToggleSwitch : MonoBehaviour, IPressable, IPropControl, IHandForce
 {
+    /// <summary>What a finger gives it (LMB), N at the tip: half as much again as it takes.</summary>
+    public float HandForce => 1.5f * flipTorque / (leverLength * 0.001f);
     public string controlName = "switch";
     [Header("Size (mm, estimates)")]
     public float leverLength = 25f, leverDiameter = 4.5f, bushingDiameter = 12f, bushingProud = 9f;
     [Header("Mechanism (estimates)")]
     [Tooltip("Lever throw each side of centre, deg.")] public float throwDeg = 12f;
-    [Tooltip("Over-centre spring torque, N m (~1.6 N at the tip of a 25 mm lever).")] public float flipTorque = 0.04f;
+    [Tooltip("Over-centre spring torque, N m (~6 N at the tip of a 25 mm lever; a catalogue panel toggle: 700 +- 250 gf).")] public float flipTorque = 0.15f;
     public float frictionTorque = 0.002f;
     public float leverMass = 0.0025f;
     public bool startOn;
@@ -44,6 +46,7 @@ public class ToggleSwitch : MonoBehaviour, IPressable, IPropControl
     /// <summary>The middle of the cover's lower edge, where a finger lifts it (world).</summary>
     public Vector3 CoverLip => coverSpace.TransformPoint(new Vector3(0, -0.024f, -0.022f));
     public Vector3 CoverHinge => transform.TransformPoint(CoverAt);
+    const float LeverInertia = 2e-5f;
     const float CoverClear = 40f, CoverPushes = 25f;
     static readonly Vector3 CoverAt = new Vector3(0, 0.022f, -0.006f);
     PropHinge cover; Transform coverSpace; ConfigurableJoint leverJoint; bool blocked; float coverDir = 1, lastPush = -1;
@@ -82,8 +85,11 @@ public class ToggleSwitch : MonoBehaviour, IPressable, IPropControl
         var bc = lv.AddComponent<CapsuleCollider>();
         bc.direction = 0; bc.radius = r * 1.1f; bc.height = L; bc.center = new Vector3(L * 0.6f, 0, 0);
         bc.sharedMaterial = pm;
-        Lever = PropJoints.Body(lv, leverMass, new Vector3(L * 0.5f, 0, 0), new Vector3(leverMass * r * r * 0.5f, leverMass * L * L / 12f, leverMass * L * L / 12f));
+        // far more inertia than 2.5 g has (5e-7): what a body passes on in a step is at most inertia x its top speed (200 rad/s), so the real
+        // lever gave a gripper a seventh of its spring. It still flips in ~15 ms.
+        Lever = PropJoints.Body(lv, leverMass, new Vector3(L * 0.5f, 0, 0), new Vector3(leverMass * r * r * 0.5f, LeverInertia, LeverInertia));
         Lever.interpolation = RigidbodyInterpolation.Interpolate;
+        Lever.maxDepenetrationVelocity = 3f; Lever.solverIterations = 32;       // the defaults (0.1 m/s) let it sink through a pad that pushes it
         foreach (var c in root.GetComponentsInChildren<MeshCollider>()) Physics.IgnoreCollision(c, bc);
         leverJoint = PropJoints.Hinge(Lever, null, -throwDeg, throwDeg);
         // start on one side (after the joint: its zero is the centre)

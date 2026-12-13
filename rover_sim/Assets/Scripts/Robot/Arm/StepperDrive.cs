@@ -11,9 +11,10 @@ using UnityEngine;
 ///  2. The rotor (massless, overdamped) settles where the stepper torque <c>T sin(N (field - rotor))</c> balances the flex
 ///     springs to the joints. When the load needs more than the motor has, the rotor falls back a pole: steps are lost
 ///     (<see cref="lostSteps"/>), the field keeps going, the motor buzzes at its limit. That is the stall.
-///  3. Each joint gets the flex spring's force through its PhysX drive. The drive's own (implicit) stiffness only
-///     resists the change within one step (target = predicted position + force / stiffness), which keeps stiff gearboxes
-///     stable at 5 ms. Damping is relative to the rotor.
+///  3. Each joint gets the flex spring's force through its PhysX drive, as an implicit spring that starts the step at that
+///     force (target = position + force / stiffness), which keeps stiff gearboxes stable at 5 ms. Damping is relative to the rotor.
+/// Backlash: the spring only pulls once the gears touch. Within the play (<see cref="Output.play"/>) the joint is loose, held by
+/// the gear train's drag alone: a joint that carries weight rests on one flank, and loses the whole play when the load turns over.
 /// Stopping the command leaves the field where it is, so a gripper closed on something keeps squeezing it with
 /// whatever force the flex had built up (up to the stall force), without anything being commanded.
 /// </summary>
@@ -25,7 +26,10 @@ public class StepperDrive
         public float sign = 1;      // joint coordinate = sign * ratio * output angle
         public float ratio = 1;     // 1 for a revolute joint (rad/rad), metres per radian for a finger
         public float stiffness;     // flex: N·m/rad (revolute) or N/m (finger)
+        public float play;          // half the backlash at the joint (rad or m)
         public float force;         // last flex force applied (N·m or N, + = along the joint's positive direction)
+        /// <summary>Where the joint is between the gears' flanks: 0 = in the play, +1 / -1 = driven toward + / -.</summary>
+        public int flank;
         internal ArticulationBody[] subtree;
         public bool Prismatic => body.jointType == ArticulationJointType.PrismaticJoint;
         public double Q => body.jointPosition.dofCount > 0 ? body.jointPosition[0] : 0;
@@ -47,14 +51,20 @@ public class StepperDrive
     public float lastSlipTime = -100f;
     public bool Slipping => Time.time - lastSlipTime < 0.25f;
 
+    /// <summary>Damping while the joint is in the play, as a part of what it is with the gears in mesh (grease, seals, bearings). Estimate.</summary>
+    const double LooseDamping = 0.1;
+
     float stillTime;
     bool started;
 
     public StepperDrive(string name, StepperMotorSpec spec) { this.name = name; this.spec = spec; }
 
-    public Output Add(ArticulationBody body, float sign, float ratio, float stiffness)
+    /// <summary>What is left of a twist once the play is taken up.</summary>
+    static double Dead(double d, double play) => d > play ? d - play : d < -play ? d + play : 0;
+
+    public Output Add(ArticulationBody body, float sign, float ratio, float stiffness, float play = 0)
     {
-        var o = new Output { body = body, sign = sign, ratio = ratio, stiffness = stiffness };
+        var o = new Output { body = body, sign = sign, ratio = ratio, stiffness = stiffness, play = play };
         outputs.Add(o);
         RefreshSubtree(o);
         return o;
@@ -114,13 +124,14 @@ public class StepperDrive
         available = T;
         double N = spec.ElectricalPerOutputRad;
 
-        // Flex springs seen from the rotor: torque = Ksum * rotor - Q.
-        double Ksum = 0, Q = 0;
-        foreach (var o in outputs)
+        // Flex springs seen from the rotor: torque = sum of r k Dead(r rotor - q); Ksum is their steepest slope.
+        double Ksum = 0;
+        foreach (var o in outputs) Ksum += (double)o.ratio * o.ratio * o.stiffness;
+        double Flex(double phi)
         {
-            double r = o.ratio;
-            Ksum += r * r * o.stiffness;
-            Q += r * o.stiffness * o.sign * o.Q;
+            double s = 0;
+            foreach (var o in outputs) s += o.ratio * o.stiffness * Dead(o.ratio * phi - o.sign * o.Q, o.play);
+            return s;
         }
 
         double prevRotor = rotor;
@@ -130,13 +141,13 @@ public class StepperDrive
             double L = T * N + Ksum, phi = rotor + fieldVel * dt;
             for (int it = 0; it < 40; it++)
             {
-                double h = T * Math.Sin(N * (field - phi)) - (Ksum * phi - Q);
+                double h = T * Math.Sin(N * (field - phi)) - Flex(phi);
                 phi += h / L;
                 if (Math.Abs(h) < 1e-6 * (T + 1)) break;
             }
             rotor = phi;
         }
-        else rotor = Ksum > 0 ? Q / Ksum : Position; // driver off: nothing holds the rotor
+        else rotor = Position; // driver off: nothing holds the rotor
 
         // Lost steps: the rotor sits more than half an electrical period from the field. Fold the field back (the torque
         // curve is periodic) and count them: 4 full steps per period.
@@ -162,13 +173,17 @@ public class StepperDrive
         float J = Inertia(o);
         var d = b.xDrive;
         d.driveType = ArticulationDriveType.Force;
-        double f, kd, limit;
+        double f, kd, limit, loose = 1;
         if (T > 0)
         {
-            f = o.stiffness * (o.sign * r * rotor - q);
+            double twist = o.sign * r * rotor - q, next = twist - qd * dt;
+            f = o.stiffness * Dead(twist, o.play);
             double kMotor = T * N / (r * r);       // motor stiffness seen at this joint
             kd = 1.0 / (1.0 / Math.Max(o.stiffness, 1e-6) + 1.0 / kMotor);
             limit = T / r;
+            o.flank = Math.Abs(twist) > o.play ? Math.Sign(twist) : 0;
+            // in the play (and not about to leave it this step): no spring, only the gears' drag
+            if (o.flank == 0 && Math.Abs(next) <= o.play) { kd = 0; loose = LooseDamping; }
         }
         else
         {
@@ -178,8 +193,11 @@ public class StepperDrive
         }
         f = Math.Max(-limit, Math.Min(limit, f));
         o.force = (float)f;
-        double c = 2 * spec.dampingRatio * Math.Sqrt(Math.Max(kd, o.stiffness * 0.01) * J);
-        double target = q + qd * dt + (kd > 0 ? f / kd : 0);
+        double c = loose * 2 * spec.dampingRatio * Math.Sqrt(Math.Max(loose < 1 ? o.stiffness : kd, o.stiffness * 0.01) * J);
+        // the force at the end of the step: f less what the spring lets go as the joint moves. (Until 2026-12-12 the target was the
+        // predicted position, q + qd dt + f / kd: that hands the spring back the damping an implicit step has, and at 200 Hz a light
+        // part held in the gripper was shaken out of it.)
+        double target = q + (kd > 0 ? f / kd : 0);
         double tv = T > 0 ? o.sign * r * rotorVel : 0;
         bool rev = !o.Prismatic;
         d.stiffness = (float)kd;

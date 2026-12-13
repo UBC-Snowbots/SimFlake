@@ -192,26 +192,26 @@ public class LanderTestRunner : MonoBehaviour
             bool start = s.On;
             if (s.guard)
             {
-                yield return Hold(0.2f, () => s.Press(3f, 0));
+                yield return Hold(0.2f, () => s.Press(s.HandForce, 0));
                 s.ReleasePress();
                 yield return Steps(S(0.2f));
                 bool held = s.On == start;
                 yield return Hold(0.3f, () => s.PushCover(0.03f));
                 yield return Steps(S(0.3f));
-                Check(held && s.CoverDeg > s.coverOpen - 5f, $"{s.ControlName}: shut, its cover keeps it {s.ControlState} against 3 N; flipped up it stays up ({F(s.CoverDeg)} deg)");
+                Check(held && s.CoverDeg > s.coverOpen - 5f, $"{s.ControlName}: shut, its cover keeps it {s.ControlState} against {F(s.HandForce)} N; flipped up it stays up ({F(s.CoverDeg)} deg)");
             }
-            yield return Hold(0.15f, () => s.Press(3f, 0));
+            yield return Hold(0.15f, () => s.Press(s.HandForce, 0));
             s.ReleasePress();
             yield return Steps(S(0.3f));
             bool flipped = s.On != start;
             float a = s.AngleDeg;
-            yield return Hold(0.15f, () => s.Press(3f, 0));
+            yield return Hold(0.15f, () => s.Press(s.HandForce, 0));
             s.ReleasePress();
             yield return Steps(S(0.3f));
-            Check(flipped && Mathf.Abs(Mathf.Abs(a) - s.throwDeg) < 1.5f && s.On == start, $"{s.ControlName}: a 3 N push flips it ({(start ? "on" : "off")} -> {(flipped ? (start ? "off" : "on") : "unchanged")}), it rests at {F(a)} deg, a second push flips it back ({s.ControlState})");
+            Check(flipped && Mathf.Abs(Mathf.Abs(a) - s.throwDeg) < 1.5f && s.On == start, $"{s.ControlName}: a {F(s.HandForce)} N push flips it ({(start ? "on" : "off")} -> {(flipped ? (start ? "off" : "on") : "unchanged")}), it rests at {F(a)} deg, a second push flips it back ({s.ControlState})");
             if (s.guard)
             {
-                yield return Hold(0.15f, () => s.Press(3f, 0));
+                yield return Hold(0.15f, () => s.Press(s.HandForce, 0));
                 s.ReleasePress();
                 yield return Steps(S(0.2f));
                 bool on = s.On;

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -37,26 +38,27 @@ namespace SimFlake.EditorTools
         struct Motor
         {
             public string file, notes;
-            public float torque, corner, max, atMax, ratio, eff, stiff, detent;
+            public float torque, corner, max, atMax, ratio, eff, stiff, detent, play;
         }
 
         // Estimates: the old arm's steppers and gearboxes are not documented here. Sized so the output torques match
         // typical NEMA 17 / 23 + planetary builds and carry the URDF masses with margin. Edit to match the real arm.
+        // play = backlash at the output (deg): catalogue values of such planetary gearboxes are 15-50 arcmin (claude/arm.md).
         static readonly Motor[] Motors =
         {
-            new Motor { file = "Stepper_Base_NEMA23_50to1", torque = 1.26f, corner = 300, max = 375, atMax = 0.6f, ratio = 50, eff = 0.8f, stiff = 60, detent = 0.04f,
+            new Motor { file = "Stepper_Base_NEMA23_50to1", torque = 1.26f, corner = 300, max = 375, atMax = 0.6f, ratio = 50, eff = 0.8f, stiff = 60, detent = 0.04f, play = 0.4f,
                         notes = "Axis 1 (base yaw). Estimate: NEMA 23 (1.26 N·m) + 50:1 planetary -> ~50 N·m, 45 deg/s." },
-            new Motor { file = "Stepper_Shoulder_NEMA23_100to1", torque = 1.9f, corner = 300, max = 750, atMax = 0.4f, ratio = 100, eff = 0.8f, stiff = 100, detent = 0.06f,
+            new Motor { file = "Stepper_Shoulder_NEMA23_100to1", torque = 1.9f, corner = 300, max = 750, atMax = 0.4f, ratio = 100, eff = 0.8f, stiff = 100, detent = 0.06f, play = 0.3f,
                         notes = "Axis 2 (shoulder). Estimate: NEMA 23 (1.9 N·m) + 100:1 -> ~150 N·m (arm alone needs ~20 N·m held straight out), 45 deg/s." },
-            new Motor { file = "Stepper_Elbow_NEMA23_50to1", torque = 1.26f, corner = 300, max = 375, atMax = 0.6f, ratio = 50, eff = 0.8f, stiff = 50, detent = 0.04f,
+            new Motor { file = "Stepper_Elbow_NEMA23_50to1", torque = 1.26f, corner = 300, max = 375, atMax = 0.6f, ratio = 50, eff = 0.8f, stiff = 50, detent = 0.04f, play = 0.4f,
                         notes = "Axis 3 (elbow). Estimate: NEMA 23 (1.26 N·m) + 50:1 -> ~50 N·m (forearm needs ~7 N·m), 45 deg/s." },
-            new Motor { file = "Stepper_ForearmRoll_NEMA17_27to1", torque = 0.45f, corner = 300, max = 202, atMax = 0.6f, ratio = 26.85f, eff = 0.8f, stiff = 15, detent = 0.015f,
+            new Motor { file = "Stepper_ForearmRoll_NEMA17_27to1", torque = 0.45f, corner = 300, max = 202, atMax = 0.6f, ratio = 26.85f, eff = 0.8f, stiff = 15, detent = 0.015f, play = 0.6f,
                         notes = "Axis 4 (forearm roll). Estimate: NEMA 17 (0.45 N·m) + 26.85:1 planetary -> ~10 N·m, 45 deg/s." },
-            new Motor { file = "Stepper_Wrist_NEMA17_50to1", torque = 0.45f, corner = 300, max = 375, atMax = 0.5f, ratio = 50, eff = 0.8f, stiff = 15, detent = 0.015f,
+            new Motor { file = "Stepper_Wrist_NEMA17_50to1", torque = 0.45f, corner = 300, max = 375, atMax = 0.5f, ratio = 50, eff = 0.8f, stiff = 15, detent = 0.015f, play = 0.6f,
                         notes = "Axis 5 (wrist pitch). Estimate: NEMA 17 (0.45 N·m) + 50:1 -> ~18 N·m, 45 deg/s." },
-            new Motor { file = "Stepper_WristRoll_NEMA17_14to1", torque = 0.45f, corner = 300, max = 105, atMax = 0.8f, ratio = 13.73f, eff = 0.85f, stiff = 8, detent = 0.015f,
+            new Motor { file = "Stepper_WristRoll_NEMA17_14to1", torque = 0.45f, corner = 300, max = 105, atMax = 0.8f, ratio = 13.73f, eff = 0.85f, stiff = 8, detent = 0.015f, play = 0.8f,
                         notes = "Axis 6 (wrist roll). Estimate: NEMA 17 (0.45 N·m) + 13.73:1 -> ~5 N·m, 45 deg/s." },
-            new Motor { file = "Stepper_Gripper_NEMA17_10to1", torque = 0.45f, corner = 300, max = 360, atMax = 0.5f, ratio = 10, eff = 0.5f, stiff = 15, detent = 0.015f,
+            new Motor { file = "Stepper_Gripper_NEMA17_10to1", torque = 0.45f, corner = 300, max = 360, atMax = 0.5f, ratio = 10, eff = 0.5f, stiff = 15, detent = 0.015f, play = 0f,
                         notes = "End effector. Estimate: NEMA 17 (0.45 N·m) + 10:1 into the finger drive (0.5 mm of finger travel per output degree, " +
                                 "efficiency 0.5 for the screw/rack) -> ~40 N squeeze per finger at stall, full stroke in ~1 s. " +
                                 "Output stiffness is not used here: the finger flex is ArmController.fingerStiffness." },
@@ -87,7 +89,7 @@ namespace SimFlake.EditorTools
                 {
                     s = ScriptableObject.CreateInstance<StepperMotorSpec>();
                     s.holdingTorque = m.torque; s.cornerSpeedRpm = m.corner; s.maxSpeedRpm = m.max; s.torqueAtMaxSpeed = m.atMax;
-                    s.gearRatio = m.ratio; s.gearEfficiency = m.eff; s.outputStiffness = m.stiff; s.detentTorque = m.detent;
+                    s.gearRatio = m.ratio; s.gearEfficiency = m.eff; s.outputStiffness = m.stiff; s.detentTorque = m.detent; s.backlash = m.play;
                     s.notes = m.notes;
                     AssetDatabase.CreateAsset(s, path);
                     Debug.Log($"[ArmSetup] created {path}: {s.OutputHoldingTorque:0.0} N·m, {s.MaxOutputDegPerSec:0} deg/s at the output");
@@ -101,14 +103,13 @@ namespace SimFlake.EditorTools
         {
             string path = Root + "/GripperPad.physicMaterial";
             var pad = AssetDatabase.LoadAssetAtPath<PhysicMaterial>(path);
-            if (pad != null) return pad;
+            if (pad == null) { pad = new PhysicMaterial("GripperPad"); AssetDatabase.CreateAsset(pad, path); }
             // Rubber-faced printed fingers. Maximum combine: the pad's grip counts whatever the object is made of.
-            pad = new PhysicMaterial("GripperPad")
-            {
-                staticFriction = 1.0f, dynamicFriction = 0.9f, bounciness = 0f,
-                frictionCombine = PhysicMaterialCombine.Maximum, bounceCombine = PhysicMaterialCombine.Minimum,
-            };
-            AssetDatabase.CreateAsset(pad, path);
+            // Twice the real coefficient: a grip on something light delivers half of what is set here (TGS solver with improved patch
+            // friction, rigid-body pads just the same). Set to 1.0 the arm held 40 N on 2 x 37 N of squeeze. arm_test "slip" measures it.
+            pad.staticFriction = 2f * ArmController.PadFriction; pad.dynamicFriction = 1.8f * ArmController.PadFriction; pad.bounciness = 0f;
+            pad.frictionCombine = PhysicMaterialCombine.Maximum; pad.bounceCombine = PhysicMaterialCombine.Minimum;
+            EditorUtility.SetDirty(pad);
             return pad;
         }
 
@@ -148,13 +149,13 @@ namespace SimFlake.EditorTools
                     if (b.name == "ee_base_link") SetInertia(b, 0.05f, new Vector3(2e-5f, 2e-5f, 2e-5f));
                     if (b.name == "link_tt") SetInertia(b, 0.005f, new Vector3(1e-6f, 1e-6f, 1e-6f));
                 }
+                AddFlex(root);
                 CapHulls(root);
                 foreach (var f in new[] { "finger_left", "finger_right" })
                 {
                     var t = Find(root.transform, f);
                     if (t == null) { Debug.LogError($"[ArmSetup] {f} not found"); return false; }
-                    foreach (var c in t.GetComponentsInChildren<Collider>(true))
-                        if (c.attachedArticulationBody == t.GetComponent<ArticulationBody>()) c.sharedMaterial = pad;
+                    FingerHulls(t, Find(root.transform, "link_6").up, pad);
                 }
                 EnsureArmCamera(root);
                 var brk = root.GetComponent<ArmBreakage>();
@@ -170,6 +171,54 @@ namespace SimFlake.EditorTools
                 return true;
             }
             finally { PrefabUtility.UnloadPrefabContents(root); }
+        }
+
+        // ---- structural flex -------------------------------------------------------------------------------------------------
+        // The motors' springs give about their own axis only. What else bends is lumped into short hinged bodies on stiff springs
+        // (a beam bending under an end load = a hinge in it: exact for the end's turn).
+        // Tubes: from their section in the URDF meshes, E of 6061 aluminium (the material on the team's tube drawing).
+        //   upper arm 0.36 m: two webs, I >= 9e-7 m4 -> EI 62 kN m2 -> 3000 N m/deg
+        //   forearm 0.466 m: 63.3 x 1.6 mm tube, I = 1.48e-7 m4 -> EI 10.2 kN m2 -> 382 N m/deg (50 N at its end: 0.17 mm)
+        // Brackets and bearings (printed and plate parts, deep-groove bearings a few cm apart): ESTIMATES, and they dominate.
+        // Each spring is tube and bracket in series, put where their compliance is centred. Bending in the shoulder's and elbow's own
+        // plane and twist about the forearm and the wrist are in series with those motors' springs already (StepperMotorSpec).
+        // Hinges, not ball joints: PhysX 4's spherical articulation joint blows up when a link past it turns through 180 deg
+        // (arm_test "roll").
+        const float FlexInertia = 0.3f, FlexZeta = 0.1f;     // what swings on it (kg m2) and its damping, for the damper
+
+        /// <summary>A body on a stiff spring hinge, put between a link and its child: same frame as the link, so nothing moves.</summary>
+        static Transform Hinge(Transform on, Transform child, string name, Vector3 at, Vector3 axis, float nmPerDeg, float inertia, float mass, Vector3 com)
+        {
+            var t = Find(on, name);
+            if (t == null) { t = new GameObject(name).transform; t.SetParent(on, false); }
+            if (child != null && child.parent != t) child.SetParent(t, true);
+            if (!t.TryGetComponent(out ArticulationBody b)) { b = t.gameObject.AddComponent<ArticulationBody>(); on.GetComponentInParent<ArticulationBody>(true).mass -= mass; }
+            b.jointType = ArticulationJointType.RevoluteJoint; b.twistLock = ArticulationDofLock.LimitedMotion;
+            b.matchAnchors = true; b.anchorPosition = at; b.anchorRotation = Quaternion.FromToRotation(Vector3.right, axis);
+            float k = nmPerDeg * Mathf.Rad2Deg;
+            b.xDrive = new ArticulationDrive { driveType = ArticulationDriveType.Force, stiffness = k, damping = 2 * FlexZeta * Mathf.Sqrt(k * inertia), forceLimit = float.MaxValue, lowerLimit = -5, upperLimit = 5 };
+            SetInertia(b, mass, Vector3.one * (mass * 2e-3f)); b.centerOfMass = com;
+            b.useGravity = true; b.linearDamping = b.angularDamping = b.jointFriction = 0.05f;
+            return t;
+        }
+
+        static void AddFlex(GameObject root)
+        {
+            Transform T(string n) => Find(root.transform, n);
+            void Tube(string link, string child, float length, float tube, float bracket, Vector3 axis1, Vector3 axis2)
+            {
+                float k = 1 / (1 / tube + 1 / bracket), at = length / 2 / tube * k;
+                var p = new Vector3(-at, 0, 0); var mid = new Vector3(-length / 2, 0, 0);       // these links run along their -x
+                var a = Hinge(T(link), null, link + "_flex1", p, axis1, k, FlexInertia, 0.05f, mid);
+                Hinge(a, T(child), link + "_flex2", p, axis2, k, FlexInertia, 0.05f, mid);
+                Debug.Log($"[ArmSetup] {link}: flex {k:0} N·m/deg, {at * 1000:0} mm along");
+            }
+            Tube("link_2", "link_3", 0.36f, 3000, 150, Vector3.up, Vector3.right);          // sideways, twist
+            Tube("link_4", "link_5", 0.466f, 382, 100, Vector3.up, Vector3.forward);        // both ways
+            // the gripper's plate on the wrist's output: 40 N m/deg, estimate
+            var ee = T("ee_base_link"); Vector3 c = T("link_6").InverseTransformPoint(ee.position);
+            var e = Hinge(T("link_6"), null, "link_6_flex1", c, Vector3.right, 40, 0.005f, 0.02f, c);
+            Hinge(e, ee, "link_6_flex2", c, Vector3.forward, 40, 0.005f, 0.02f, c);
         }
 
         /// <summary>The URDF import's VHACD gave the arm 720 convex hulls (link_6 alone 466). Mounted, they all join the rover's
@@ -192,6 +241,66 @@ namespace SimFlake.EditorTools
                 before += b; after += a;
             }
             Debug.Log($"[ArmSetup] collision hulls {before} -> {after}");
+        }
+
+        /// <summary>A finger's collision shape as four exact hulls: the gripping strip at its tip (15 mm long, 55 wide, 1 mm proud of the
+        /// rest, tapering to 8 mm thick, rounded corners), the flat pad behind it, the plate it is bolted to, and the rack. The import's hulls (one for a whole finger) rounded the strip's step off into a slope,
+        /// so things were held at a point and spun in the grip, and they filled the corner between finger and rack, where a real
+        /// one reaches over a lever or a box's rim. Split by the mesh itself: the pad block is everything further out than the
+        /// rack and thicker than the plate.</summary>
+        static void FingerHulls(Transform finger, Vector3 approach, PhysicMaterial pad)
+        {
+            var body = finger.GetComponent<ArticulationBody>();
+            Vector3 Local(Vector3 v) => finger.InverseTransformPoint(v);
+            var verts = new System.Collections.Generic.List<Vector3>();
+            foreach (var f in finger.GetComponentsInChildren<MeshFilter>(true))
+                if (f.sharedMesh != null && f.GetComponentInParent<ArticulationBody>(true) == body)
+                    foreach (var v in f.sharedMesh.vertices) verts.Add(Local(f.transform.TransformPoint(v)));
+            Vector3 u = (body.anchorRotation * Vector3.right).normalized, a = Vector3.ProjectOnPlane(finger.InverseTransformDirection(approach), u).normalized;
+            float U(Vector3 v) => Vector3.Dot(v, u); float A(Vector3 v) => Vector3.Dot(v, a);
+            float tip = verts.Max(A), root = verts.Min(A);
+            var rack = verts.Where(v => A(v) < root + 0.0066f).ToArray();
+            var outer = verts.Where(v => A(v) > tip - 0.065f).ToArray();
+            // the rack reaches past the pad toward the other finger
+            if (rack.Max(U) - outer.Max(U) < outer.Min(U) - rack.Min(U)) u = -u;
+            float face = outer.Max(U);
+            var strip = verts.Where(v => A(v) > tip - 0.0152f && U(v) > face - 0.0170f).ToArray();
+            var block = verts.Where(v => A(v) > tip - 0.0705f && A(v) < tip - 0.0148f && U(v) > face - 0.0170f && U(v) < face - 0.0008f).ToArray();
+            var plate = verts.Where(v => U(v) < face - 0.0145f).ToArray();
+            foreach (var c in finger.GetComponentsInChildren<Collider>(true))
+                if (c.GetComponentInParent<ArticulationBody>(true) == body) UnityEngine.Object.DestroyImmediate(c);
+            var old = finger.Find("Hulls"); if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
+            var host = new GameObject("Hulls").transform; host.SetParent(finger, false);
+            // The pad gives a little and lies flat on what it holds: rubber ~3 mm thick (E ~5 MPa) under the 55 x 15 mm strip gives
+            // 6 N m/deg about the finger's length, the printed plate behind it ~2; in series 1.5. ESTIMATE (is it rubber?). Rigid, a
+            // strip a hundredth of a mm out of line bears on one end only and a 5 kg cache twists out.
+            Vector3 w0 = Vector3.Cross(a, u), centre = u * face + a * (tip - 0.0075f) + w0 * ((strip.Max(v => Vector3.Dot(v, w0)) + strip.Min(v => Vector3.Dot(v, w0))) / 2);
+            var soft = Hinge(finger, null, finger.name + "_pad", centre, a, 1.5f, 1e-4f, 0.04f, centre - a * 0.028f - u * 0.007f);
+            foreach (var c in soft.GetComponents<Collider>()) UnityEngine.Object.DestroyImmediate(c);
+            int k = 0;
+            foreach (var (name, pts) in new[] { ("grip strip", strip), ("pad", block), ("plate", plate), ("rack", rack) })
+            {
+                // the corners only: what sticks out furthest in any of 600 directions and the part's own six (convex cooking takes 255)
+                var far = new System.Collections.Generic.HashSet<Vector3>(); var w = Vector3.Cross(a, u);
+                for (int i = 0; i < 606; i++)
+                {
+                    float z = 1 - (2 * i + 1) / 600f, t = i * 2.39996f, rr = Mathf.Sqrt(Mathf.Max(0, 1 - z * z));
+                    Vector3 d = i < 600 ? a * (rr * Mathf.Cos(t)) + w * (rr * Mathf.Sin(t)) + u * z : (i % 2 == 0 ? 1 : -1) * (i < 602 ? a : i < 604 ? u : w);
+                    float most = pts.Max(v => Vector3.Dot(v, d));
+                    far.Add(pts.First(v => Vector3.Dot(v, d) > most - 1e-6f));
+                }
+                var keep = far.ToList();
+                var m = new Mesh { name = $"{finger.name} {name}", vertices = keep.ToArray() };
+                var tris = new int[keep.Count / 3 * 3]; for (int i = 0; i < tris.Length; i++) tris[i] = i;
+                m.triangles = tris; m.RecalculateBounds();
+                string path = $"{HullDir}/{finger.name}_{k++}.asset";
+                AssetDatabase.DeleteAsset(path); AssetDatabase.CreateAsset(m, path);
+                bool soft_ = name == "grip strip" || name == "pad";
+                var mc = (soft_ ? soft : host).gameObject.AddComponent<MeshCollider>();
+                mc.convex = true; mc.sharedMesh = m; if (soft_) mc.sharedMaterial = pad;
+                float lo = pts.Min(A), hi = pts.Max(A);
+                Debug.Log($"[ArmSetup] {finger.name} {name}: {keep.Count} points, {(hi - lo) * 1000:0.0} mm along the finger, {(pts.Max(U) - pts.Min(U)) * 1000:0.0} mm along the slide");
+            }
         }
 
         static bool SetUpChassisMount()

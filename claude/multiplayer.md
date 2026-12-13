@@ -202,7 +202,7 @@ hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera o
     (`ActorSpawn` flags bit 0 = dead, so it now goes to that player too), sends `Died`; a dead player's `OwnSpawn`, drive input,
     pokes, pickups and shots are ignored (`deadNames`, per world). The host's puppet of a dead player relays its ragdoll's bones
     (`NetActorPuppet.WriteBody`).
-  - Ragdoll on purpose (K, `claude/actors.md`; protocol v9, 2026-12-10): a client's K sends `Limp` (53, reliable: own id, on/off,
+  - Ragdoll on purpose (K, `claude/actors.md`; protocol v9, 2026-12-10; v10, 2026-12-12: the arm has 8 more links): a client's K sends `Limp` (53, reliable: own id, on/off,
     velocity); the host's `NetActorPuppet.SetLimp` makes the ragdoll on its puppet (lidar capsule off meanwhile; snapshots no
     longer pose it, `WriteSampled` relays the ragdoll like a body) and every snapshot tick sends that player `LimpPose` (48,
     unreliable: own id, host time, root + skeleton + bones as in ActorSnap, ~900 B), which poses the client's own astronaut

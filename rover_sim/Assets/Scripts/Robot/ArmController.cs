@@ -54,6 +54,8 @@ public class ArmController : MonoBehaviour
     public float eeMetersPerDegree = 0.0005f;
     [Tooltip("Flex of each finger + its drive train (N/mm at the finger). Printed fingers bend: lower = softer squeeze, more travel after contact.")]
     public float fingerStiffness = 15f;
+    [Tooltip("Play of each finger along its travel (mm, total): rack / screw and rail. Gone while it squeezes something. Estimate.")]
+    public float fingerBacklash = 0.3f;
 
     [Header("Physics")]
     [Tooltip("The URDF import had gravity off on the arm links; the motors now carry the arm's weight.")]
@@ -134,6 +136,7 @@ public class ArmController : MonoBehaviour
     void Start()
     {
         breakage = GetComponent<ArmBreakage>();
+        if (!TryGetComponent(out ArmInSoil _)) gameObject.AddComponent<ArmInSoil>();
         var root = GetComponentsInChildren<ArticulationBody>().FirstOrDefault(b => b.isRoot);
         if (root != null) { root.solverIterations = solverIterations; root.solverVelocityIterations = solverVelocityIterations; }
         BuildDrives();
@@ -159,13 +162,13 @@ public class ArmController : MonoBehaviour
             {
                 if (armJoints[i] == null) { Debug.LogError($"[ArmController] Joint '{armLinkNames[i]}' not found"); continue; }
                 drives[i] = new StepperDrive(AxisNames[i], motors[i]);
-                drives[i].Add(armJoints[i], motor_dirs[i], 1f, motors[i].outputStiffness * Mathf.Rad2Deg);
+                drives[i].Add(armJoints[i], motor_dirs[i], 1f, motors[i].outputStiffness * Mathf.Rad2Deg, motors[i].backlash * 0.5f * Mathf.Deg2Rad);
             }
             else if (endEffectorLeftJoint != null && endEffectorRightJoint != null)
             {
                 drives[i] = new StepperDrive(AxisNames[i], motors[i]);
-                drives[i].Add(endEffectorLeftJoint, -1, FingerMetersPerRad, fingerStiffness * 1000f);
-                drives[i].Add(endEffectorRightJoint, 1, FingerMetersPerRad, fingerStiffness * 1000f);
+                drives[i].Add(endEffectorLeftJoint, -1, FingerMetersPerRad, fingerStiffness * 1000f, fingerBacklash * 0.0005f);
+                drives[i].Add(endEffectorRightJoint, 1, FingerMetersPerRad, fingerStiffness * 1000f, fingerBacklash * 0.0005f);
             }
         }
     }
@@ -201,12 +204,15 @@ public class ArmController : MonoBehaviour
             d.spec = motors[i];
             foreach (var o in d.outputs)
             {
-                if (i == EE) { o.ratio = FingerMetersPerRad; o.stiffness = fingerStiffness * 1000f; }
-                else o.stiffness = motors[i].outputStiffness * Mathf.Rad2Deg;
+                if (i == EE) { o.ratio = FingerMetersPerRad; o.stiffness = fingerStiffness * 1000f; o.play = fingerBacklash * 0.0005f; }
+                else { o.stiffness = motors[i].outputStiffness * Mathf.Rad2Deg; o.play = motors[i].backlash * 0.5f * Mathf.Deg2Rad; }
             }
             d.RefreshSubtree();
         }
     }
+
+    /// <summary>The pads' real coefficient of friction (rubber on painted metal or plastic, estimate).</summary>
+    public const float PadFriction = 1.0f;
 
     // ---- joint access in the "axis frame" (degrees, same sign/zero as the commands) ----
 
@@ -370,6 +376,7 @@ public class ArmController : MonoBehaviour
         other.motors = (StepperMotorSpec[])motors.Clone();
         other.eeMetersPerDegree = eeMetersPerDegree;
         other.fingerStiffness = fingerStiffness;
+        other.fingerBacklash = fingerBacklash;
         other.armGravity = armGravity;
         other.positionGain = positionGain;
         other.maxSpeedDegPerSec = (float[])maxSpeedDegPerSec.Clone();

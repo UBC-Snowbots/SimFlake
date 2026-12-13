@@ -76,3 +76,10 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
   points at nothing until `UpdateTasksFromCommandLine` runs (seen: both landers shown in the servicing task).
 - **Editor aborts at start with `ToFileDescriptor ... fd < sysconf(_SC_OPEN_MAX)`** (2026-12-12, once): Unity's compiler pipe, before any of our code ran. Run it again, and check
   that the step you asked for really happened.
+- **PhysX spherical articulation joints blow up when a link beyond them turns through 180 deg** (2026-12-12, first version of the arm's flex): use hinges in series. `arm_test` `roll` guards it.
+- **`immovable`, `solverIterations` set on an inactive articulation don't stick:** set them after `SetActive(true)`.
+- **Improved patch friction gives a pinched light body about half the set friction** (0.5 for 1.0, rigid bodies and articulations alike; iterations don't matter). Without it a box or rod gets the full
+  value, but wheels then exceed Coulomb. The gripper's pads are set to 2x instead; `arm_test` `slip` measures it.
+- **A body passes on at most inertia x `maxAngularVelocity` per step:** a spring torque on a tiny lever (2.5 g toggle, 5e-7 kg m^2) reached the finger at 1/7 of its value. Give such parts an inertia floor.
+- **A contact-modified terrain loses thin parts:** shifting a fingertip's contacts down works only until its middle is under the surface. Drop those contacts and put a hidden box underneath (`ArmInSoil`).
+- **A failed build leaves the old player:** check the log for `error CS` before believing a run.

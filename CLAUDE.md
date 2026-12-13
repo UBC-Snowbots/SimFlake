@@ -124,7 +124,7 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
   Done: the K552 keyboard (physical keys, Outemu Blue clicks), the keyboard panel with ArUco tags and the Waveshare 4.2" e-paper launch-key display, the KEILEOHO rock pick hammer
   (URC Fetch/Give: mass from its shape, clang/thud from its modes, `--hammer-test`), the two tubular cam locks and their key (1 cm tags,
   pins, capture, 90° turn) on the mock lander with a ¼-turn valve, buttons, guarded switches and knobs (`--lander-test`; its shape is the real one's, measured on photos);
-  drawer, latched panel, cache, sample tube, cam-lock fuel hose (`claude/servicing.md`; `--servicing-test` = a friction-only gripper does every job).
+  drawer, latched panel, cache, sample tube, cam-lock fuel hose (`claude/servicing.md`; `--servicing-test` = a friction-only gripper does every job, `--servicing-rig arm` = the arm does).
   The lander, a hammer and an AR post are also staged by the C2 in the URC site; `--servicing-photo` poses the rover, arm and astronaut for pictures.
 - **Title screen** (build index 0: pick world, rover, configuration, time of day): `claude/title-screen.md`.
 - **Esc menu, cameras, rover swap, ADVANCED tuning page, local saves**: `claude/sim-menu.md`. Arrow keys drive, V = follow camera,
@@ -133,7 +133,7 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
   dead motors; drive bench: `claude/drive-physics.md`.
 - **Soil:** deformable ground with Bekker/Janosi-Hanamoto terramechanics (ruts, sinkage, lug shear), rendered with tessellation:
   `claude/soil.md` (includes how it was built and mistakes not to repeat).
-- **Arm:** stepper motors with lost steps, gripper squeeze, Newton-Euler breakage, mounting on the rover: `claude/arm.md`.
+- **Arm** (the old stepper arm; don't model the Maxon one yet): stepper motors with lost steps, backlash, flex, gripper squeeze, Newton-Euler breakage, mounting on the rover: `claude/arm.md`.
 - **Chassis breakage** (wheels, bogies, rockers, mast come off under load): `claude/chassis-breakage.md`.
 - **Playable astronaut** (character creator, items, footprints in soil, K = go limp as a ragdoll / get up): `claude/actors.md`.
 - **Sound** is synthesised from the physics (no audio files): `claude/sound-model.md`.

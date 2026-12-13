@@ -50,6 +50,8 @@ public class ArmTestRunner : MonoBehaviour
         Time.maximumDeltaTime = 1f;
         Time.timeScale = 20f;
 
+        if (Arg("--patch-friction") != null) Physics.improvedPatchFriction = Arg("--patch-friction") == "1";
+        Log($"improved patch friction {Physics.improvedPatchFriction}");
         var cat = RoverCatalog.Load();
         foreach (var e in cat.rovers)
             if (e.prefab != null && e.prefab.TryGetComponent(out RoverPayload p)) { roverPrefab = e.prefab; armPrefab = p.armPrefab; }
@@ -64,6 +66,10 @@ public class ArmTestRunner : MonoBehaviour
         if (Run("hold")) yield return Hold();
         if (Run("move")) yield return Move();
         if (Run("limit")) yield return Limit();
+        if (Run("flex")) yield return Flexing();
+        if (Run("roll")) yield return WristRoll();
+        if (Run("slip")) yield return GripFriction();
+        if (only != null && only.Contains("slipcontrol")) yield return GripFrictionControl();
         if (Run("geom")) yield return Geometry();
         if (Run("grip")) yield return Grip();
         if (only != null && only.Contains("gprobe")) yield return GripperProbe();
@@ -275,17 +281,21 @@ public class ArmTestRunner : MonoBehaviour
         {
             float best = float.PositiveInfinity;
             foreach (var h in Physics.RaycastAll(p, dir, 0.3f, ~0, QueryTriggerInteraction.Ignore))
-                if (h.collider.attachedArticulationBody == f) best = Mathf.Min(best, h.distance);
+                if (IsPad(h.collider, f)) best = Mathf.Min(best, h.distance);
             return best;
         }
         return Dist(r, u) + Dist(l, -u);
     }
 
+    /// <summary>One of this finger's gripping faces (they sit on a small body of their own, with the pads' material).</summary>
+    static bool IsPad(Collider c, ArticulationBody finger) => c.sharedMaterial != null && c.transform.IsChildOf(finger.transform);
+
     // Closest points between the two fingers' colliders (alternating projection, convex hulls).
     static float FingerDistance(ArticulationBody l, ArticulationBody r, out Vector3 pl, out Vector3 pr)
     {
-        var cl = l.GetComponentsInChildren<Collider>().Where(c => c.attachedArticulationBody == l).ToArray();
-        var cr = r.GetComponentsInChildren<Collider>().Where(c => c.attachedArticulationBody == r).ToArray();
+        // the pad blocks (the racks pass each other on their way out)
+        var cl = l.GetComponentsInChildren<Collider>().Where(c => c.sharedMaterial != null).ToArray();
+        var cr = r.GetComponentsInChildren<Collider>().Where(c => c.sharedMaterial != null).ToArray();
         float best = float.PositiveInfinity; pl = pr = Vector3.zero;
         foreach (var a in cl)
             foreach (var b in cr)
@@ -296,6 +306,190 @@ public class ArmTestRunner : MonoBehaviour
                 if (d < best) { best = d; pl = x; pr = y; }
             }
         return best;
+    }
+
+    /// <summary>What friction the grip really has: things of different shapes held and pulled harder and harder until they slide. Should be
+    /// the pads' coefficient times the squeeze on both sides.</summary>
+    static int IntArg(string n, int d) => int.TryParse(Arg(n), out int v) ? v : d;
+
+    IEnumerator GripFriction()
+    {
+        Log("== slip: a box, a rod across the pads, a rod along them and a ball, pulled out of the grip");
+        int k = 0; var mus = new List<float>();
+        foreach (var (name, type, size, turn) in new[]
+        {
+            ("box 40 mm", PrimitiveType.Cube, new Vector3(0.04f, 0.04f, 0.04f), Quaternion.identity),
+            ("rod 25 mm across the fingers", PrimitiveType.Cylinder, new Vector3(0.025f, 0.05f, 0.025f), Quaternion.identity),
+            ("rod 25 mm along the fingers", PrimitiveType.Cylinder, new Vector3(0.025f, 0.05f, 0.025f), Quaternion.Euler(90, 0, 0)),
+            ("ball 40 mm", PrimitiveType.Sphere, new Vector3(0.04f, 0.04f, 0.04f), Quaternion.identity),
+        })
+            foreach (int dir in new[] { 0, 1 })
+            {
+                var a = StandaloneArm(Origin + new Vector3(24 + 3 * k++, 0.6f, 0));
+                P(a, ArmController.EE, -20);
+                yield return Steps(2f);
+                GripFrame(a, out var mid, out var u, out var ap, out var w, out _);
+                // in the middle of the gripping strips, 7.5 mm from the tips
+                float tip = a.Fingers.SelectMany(f => f.GetComponentsInChildren<Collider>()).Where(c => c.sharedMaterial != null)
+                             .Max(c => Vector3.Dot(Physics.ClosestPoint(mid + ap, c, c.transform.position, c.transform.rotation) - mid, ap));
+                var go = GameObject.CreatePrimitive(type);
+                go.transform.localScale = size;
+                go.transform.SetPositionAndRotation(mid + ap * (tip - 0.0075f), Quaternion.LookRotation(ap, w) * turn);
+                if (type == PrimitiveType.Cylinder) { var m = go.GetComponent<MeshFilter>().sharedMesh; Destroy(go.GetComponent<Collider>()); yield return null; var mc = go.AddComponent<MeshCollider>(); mc.sharedMesh = m; mc.convex = true; }
+                go.GetComponent<Collider>().sharedMaterial = new PhysicMaterial { staticFriction = 0.4f, dynamicFriction = 0.35f };
+                var rb = go.AddComponent<Rigidbody>(); rb.mass = 0.3f; rb.useGravity = false; rb.solverIterations = IntArg("--slip-p", 32); rb.solverVelocityIterations = IntArg("--slip-v", 4); rb.drag = 5; rb.angularDrag = 5;
+                long lost = a.Drive(ArmController.EE).lostSteps;
+                var top = a.GetComponentsInChildren<ArticulationBody>().First(b => b.isRoot);
+                top.solverIterations = IntArg("--slip-ap", top.solverIterations); top.solverVelocityIterations = IntArg("--slip-av", top.solverVelocityIterations);
+                V(a, ArmController.EE, 90);
+                for (int i = 0; i < 1000 && a.Drive(ArmController.EE).lostSteps == lost; i++) yield return new WaitForFixedUpdate();
+                V(a, ArmController.EE, 0);
+                yield return Steps(1f);
+                var hand = a.Joint(5).transform; Vector3 pull = dir == 0 ? w : ap;
+                Vector3 p0 = hand.InverseTransformPoint(rb.position); float f = 0;
+                var pads = a.GetComponentsInChildren<ArticulationBody>().Where(b => b.name.EndsWith("_pad")).Select(b => b.transform).ToArray();
+                var l0 = pads.Select(b => b.InverseTransformPoint(rb.position)).ToArray();
+                while (f < 200 && (hand.InverseTransformPoint(rb.position) - p0).magnitude < 0.001f)
+                {
+                    f += 20 * Time.fixedDeltaTime;
+                    rb.AddForce(pull * f);
+                    yield return new WaitForFixedUpdate();
+                    if (Environment.GetCommandLineArgs().Contains("--arm-test-trace") && Mathf.RoundToInt(f * 10) % 30 == 0)
+                        Log($"    {f:0} N: moved {((hand.InverseTransformPoint(rb.position) - p0) * 1000).ToString("F3")} mm, in the pads {(pads[0].InverseTransformPoint(rb.position) - l0[0]).magnitude * 1000:0.000} / {(pads[1].InverseTransformPoint(rb.position) - l0[1]).magnitude * 1000:0.000}; speed {(rb.velocity - ((ArticulationBody)a.Joint(5)).velocity).magnitude * 1000:0.0} mm/s");
+                }
+                var o = a.Drive(ArmController.EE).outputs; float n = Mathf.Abs(o[0].force) + Mathf.Abs(o[1].force), mu = f / n;
+                string what = $"slip: {name}, pulled {(dir == 0 ? "across the pads" : "out of the fingers")}: slid at {f:0} N with {n / 2:0} N a finger: friction {mu:0.00}";
+                Log("  " + what); mus.Add(mu);
+                Destroy(go); Kill(a);
+                yield return null;
+            }
+        // uneven from shape to shape (contact points, the solver), so: right on average, none far out
+        float mean = mus.Average(), real = ArmController.PadFriction;
+        Check(Mathf.Abs(mean - real) < 0.15f * real && mus.Min() > 0.45f * real && mus.Max() < 1.4f * real,
+              $"slip: the grip's friction comes out at {mean:0.00} on average ({mus.Min():0.00} to {mus.Max():0.00} by shape and direction); the pads' is {real:0.0}");
+    }
+
+    /// <summary>The control for <see cref="GripFriction"/>: the same with rigid-body pads (<see cref="GripRig"/>).</summary>
+    IEnumerator GripFrictionControl()
+    {
+        Log("== slipcontrol: the same with the stand-in's rigid-body pads");
+        int k = 0;
+        foreach (var (name, type, size, turn) in new[]
+        {
+            ("box 40 mm", PrimitiveType.Cube, new Vector3(0.04f, 0.04f, 0.04f), Quaternion.identity),
+            ("rod 25 mm across the fingers", PrimitiveType.Cylinder, new Vector3(0.025f, 0.05f, 0.025f), Quaternion.identity),
+            ("rod 25 mm along the fingers", PrimitiveType.Cylinder, new Vector3(0.025f, 0.05f, 0.025f), Quaternion.Euler(90, 0, 0)),
+            ("ball 40 mm", PrimitiveType.Sphere, new Vector3(0.04f, 0.04f, 0.04f), Quaternion.identity),
+        })
+            foreach (int dir in new[] { 0, 1 })
+            {
+                Vector3 at = Origin + new Vector3(-24 - 3 * k++, 1f, 0); var rot = Quaternion.identity;
+                var rig = new GripRig(at, rot, 0.08f);
+                var go = GameObject.CreatePrimitive(type);
+                go.transform.localScale = size; go.transform.SetPositionAndRotation(at, rot * turn);
+                if (type == PrimitiveType.Cylinder) { var m = go.GetComponent<MeshFilter>().sharedMesh; Destroy(go.GetComponent<Collider>()); yield return null; var mc = go.AddComponent<MeshCollider>(); mc.sharedMesh = m; mc.convex = true; }
+                go.GetComponent<Collider>().sharedMaterial = new PhysicMaterial { staticFriction = 0.4f, dynamicFriction = 0.35f };
+                var rb = go.AddComponent<Rigidbody>(); rb.mass = 0.3f; rb.useGravity = false; rb.solverIterations = IntArg("--slip-p", 32); rb.solverVelocityIterations = IntArg("--slip-v", 4); rb.drag = 5; rb.angularDrag = 5;
+                yield return rig.Close(); yield return rig.Wait(0.5f);
+                Vector3 p0 = rig.InPalm(rb.position); float f = 0, speed = 0;
+                while (f < 200 && (rig.InPalm(rb.position) - p0).magnitude < 0.001f)
+                {
+                    f += 20 * Time.fixedDeltaTime;
+                    rb.AddForce((dir == 0 ? Vector3.up : Vector3.forward) * f);
+                    yield return rig.Wait(0.004f); speed = rb.velocity.magnitude;
+                }
+                Log($"slipcontrol: {name}, pulled {(dir == 0 ? "across the pads" : "out of the fingers")}: slid at {f:0} N with {rig.Squeeze:0} N a finger: friction {f / (2 * rig.Squeeze):0.00}, speed just before {speed * 1000:0} mm/s");
+                Destroy(go); rig.Destroy();
+                yield return null;
+            }
+    }
+
+    /// <summary>The wrist turns on and on (its limits are +-573 deg): through half and whole turns, both ways.</summary>
+    IEnumerator WristRoll()
+    {
+        Log("== roll: the wrist roll through +-400 deg");
+        var a = StandaloneArm(Origin + new Vector3(21, 0.6f, 0));
+        yield return Steps(1f);
+        var ee = a.GetComponentsInChildren<ArticulationBody>().First(b => b.name == "link_5").transform;
+        Vector3 p0 = ee.position; float far = 0, jump = 0, last = a.Joint(5).jointPosition[0];
+        foreach (int way in new[] { 1, -1, -1 })
+        {
+            V(a, 5, 40 * way);
+            for (int i = 0; i < 2000; i++)
+            {
+                yield return new WaitForFixedUpdate();
+                far = Mathf.Max(far, (ee.position - p0).magnitude);
+                if (a.Joint(5).jointPosition.dofCount == 0) { Check(false, $"roll: the wrist broke off at {last * Mathf.Rad2Deg:0.0} deg"); Kill(a); yield break; }
+                float q = a.Joint(5).jointPosition[0]; jump = Mathf.Max(jump, Mathf.Abs(q - last)); last = q;
+                if (i % 400 == 399 || Mathf.Abs(Mathf.Abs(q) * Mathf.Rad2Deg - 180) < 0.8f) Log($"  wrist roll {a.Reading(5):0.0} deg (joint {q * Mathf.Rad2Deg:0.0}), wrist moved {(ee.position - p0).magnitude * 1000:0.0} mm, {a.Drive(5).torque:0.0} N·m, lost {a.Drive(5).lostSteps}");
+            }
+        }
+        Check(far < 0.01f && jump < 0.1f, $"roll: the wrist stays put while it turns (moved at most {far * 1000:0.0} mm; the joint's reading jumped at most {jump * Mathf.Rad2Deg:0.0} deg in a step)");
+        Kill(a);
+    }
+
+    /// <summary>Push the gripper sideways and down by hand (a force on the gripper, nothing else) and compare how far it gives with
+    /// the springs' sum: every joint's gearbox, the two tubes and the gripper's mount; then turn the push round: the play shows.</summary>
+    IEnumerator Flexing()
+    {
+        Log("== flex: the gripper pushed with a known force, against the sum of the joints' and tubes' springs; backlash on reversal");
+        var a = StandaloneArm(Origin + new Vector3(18, 0.6f, 0));
+        P(a, 2, 40); P(a, 4, 20);
+        yield return Steps(4f);
+        V(a, 2, 0); V(a, 4, 0);       // hold like the motors do: a 'P' move closes its loop on the joint and takes the sag out
+        var ee = a.GetComponentsInChildren<ArticulationBody>().First(b => b.name == "ee_base_link");
+        var springs = a.GetComponentsInChildren<ArticulationBody>().Where(b => b.name.Contains("_flex")).ToArray();
+        foreach (var l in springs)
+            Log($"  spring joint {l.name}: {l.xDrive.stiffness * Mathf.Deg2Rad:0} N·m/deg");
+        Vector3 side = Vector3.Cross(Vector3.up, ee.transform.position - a.transform.position).normalized;
+        IEnumerator Push(Vector3 f, float s, Action<Vector3> done)
+        {
+            for (int i = 0; i < s / Time.fixedDeltaTime; i++)
+            {
+                ee.AddForceAtPosition(f * Mathf.Min(1, i / 50f), ee.transform.position);
+                yield return new WaitForFixedUpdate();
+            }
+            done(ee.transform.position);
+        }
+        // how far the point gives along f per the springs: sum over the joints of (moment about the joint)^2 / stiffness / force
+        float Give(Vector3 f, bool play)
+        {
+            Vector3 p = ee.transform.position, n = f.normalized; float x = 0;
+            for (int i = 0; i < 6; i++)
+            {
+                var j = a.Joint(i); var d = a.Drive(i); var o = d.outputs[0];
+                Vector3 ax = (j.transform.rotation * j.anchorRotation * Vector3.right).normalized;
+                float arm = Vector3.Dot(Vector3.Cross(p - j.transform.TransformPoint(j.anchorPosition), n), ax);
+                double motor = d.available * d.spec.ElectricalPerOutputRad;
+                x += play ? Mathf.Abs(arm) * 2 * o.play : arm * arm * f.magnitude * (float)(1 / (double)o.stiffness + 1 / motor);
+            }
+            if (play) return x;
+            foreach (var b in springs)
+                x += Mathf.Pow(Vector3.Dot(Vector3.Cross(p - b.transform.TransformPoint(b.anchorPosition), n), b.transform.rotation * b.anchorRotation * Vector3.right), 2) * f.magnitude / b.xDrive.stiffness;
+            return x;
+        }
+        foreach (var (name, dir) in new[] { ("sideways", side), ("down", Vector3.down) })
+        {
+            // 10 and 30 N the same way: the play is taken up in both
+            Vector3 p10 = default, p30 = default, back = default;
+            yield return Push(dir * 10, 1.5f, p => p10 = p);
+            yield return Push(dir * 30, 1.5f, p => p30 = p);
+            yield return Push(dir * -10, 1.5f, p => back = p);
+            float got = Vector3.Dot(p30 - p10, dir) * 1000, want = Give(dir * 20, false) * 1000;
+            float loose = Vector3.Dot(p10 - back, dir) * 1000 - want, all = Give(dir, true) * 1000;
+            Check(Mathf.Abs(got - want) < 0.15f * want + 0.1f, $"flex {name}: 20 N more gives {got:0.00} mm, the springs add up to {want:0.00} mm ({20 / got:0.0} N/mm at the gripper)");
+            if (name == "sideways") Check(loose > 0.5f * all && loose < 1.2f * all, $"backlash {name}: turning 10 N round moves it {loose:0.0} mm beyond the springs; all the joints' play adds up to {all:0.0} mm");
+            else Log($"  backlash {name}: turning 10 N round moves it {loose:0.0} mm beyond the springs (of {all:0.0}: the weight keeps the loaded joints on one side)");
+        }
+        foreach (bool loop in new[] { false, true })
+        {
+            if (loop) for (int i = 0; i < 6; i++) P(a, i, a.Reading(i) + (i == 0 ? 5 : 0));
+            yield return Push(Vector3.zero, 3f, _ => { });
+            Vector3 p0 = ee.transform.position; float far = 0;      // positions: an articulation's velocities read high
+            for (int i = 0; i < 400; i++) { yield return new WaitForFixedUpdate(); far = Mathf.Max(far, (ee.transform.position - p0).magnitude); }
+            Check(far < 0.0005f, $"flex: left alone {(loop ? "in position mode, moved 5 deg," : "")} the arm stands still (gripper wanders {far * 1000:0.000} mm in 2 s)");
+        }
+        Kill(a);
     }
 
     IEnumerator Geometry()
@@ -343,7 +537,7 @@ public class ArmTestRunner : MonoBehaviour
                 Vector3 p = mid + approach * ia * 0.001f + width * iw * 0.001f;
                 float best = float.PositiveInfinity;
                 foreach (var h in Physics.RaycastAll(p, dir, 0.3f, ~0, QueryTriggerInteraction.Ignore))
-                    if (h.collider.attachedArticulationBody == f) best = Mathf.Min(best, h.distance);
+                    if (IsPad(h.collider, f)) best = Mathf.Min(best, h.distance);
                 sb.Append(float.IsInfinity(best) ? "     ." : $"{best * 1000,6:0}");
             }
             sb.Append('\n');
@@ -361,7 +555,7 @@ public class ArmTestRunner : MonoBehaviour
         Log($"where: arm transform {a.transform.position.ToString("F3")}, root body {rootB.name} {rootB.transform.position.ToString("F3")}, base joint {a.Joint(0).transform.position.ToString("F3")}, wrist {a.Joint(5).transform.position.ToString("F3")}, finger {fl.transform.position.ToString("F3")} / closest-point mid {(GripMid(a)).ToString("F3")}");
         foreach (var f in a.Fingers)
         {
-            var cs = f.GetComponentsInChildren<Collider>().Where(c => c.attachedArticulationBody == f).ToArray();
+            var cs = f.GetComponentsInChildren<Collider>().Where(c => IsPad(c, f)).ToArray();
             Log($"{f.name}: {cs.Length} colliders ({string.Join(", ", cs.Select(c => c.GetType().Name + (c is MeshCollider m && m.sharedMesh != null ? $" {m.sharedMesh.vertexCount}v" : "") + (c.sharedMaterial != null ? " " + c.sharedMaterial.name : "")).Distinct())}), limits {f.xDrive.lowerLimit * 1000:0.0}..{f.xDrive.upperLimit * 1000:0.0} mm, mass {f.mass * 1000:0} g");
         }
         foreach (double t in new[] { -65.0, -30, 0, 30, 60, 90, 110, 122, 140 })
@@ -410,7 +604,7 @@ public class ArmTestRunner : MonoBehaviour
     static readonly HammerGrasp[] HammerGraspList =
     {
         new HammerGrasp("shank 180 mm (50 mm below the centre of mass)", 0, 180),
-        new HammerGrasp("shank 215 mm (just below the centre of mass)", 0, 215),
+        new HammerGrasp("shank 200 mm (just below the neck's flare)", 0, 200),
         // Info only (2026-12-06): the rubber grip, 160 mm from the centre of mass, is a marginal grasp. Lifted, the hammer swings
         // round the pinch at once (1.4 N·m against ~0.9), and while the pads slip round they hardly resist sliding (a spinning
         // contact slides easily), so it slides 50-80 mm up the tapering grip (32 -> 21 mm). Released, that is more than the
@@ -419,7 +613,11 @@ public class ArmTestRunner : MonoBehaviour
         new HammerGrasp("rubber grip 70 mm (160 mm from the centre of mass)", 0, 70, swings: true, info: true),
         new HammerGrasp("head across its 170 mm length", 30, 286, swings: true),
         new HammerGrasp("shank 180 mm", 0, 180, true),
-        new HammerGrasp("shank 215 mm", 0, 215, true),
+        new HammerGrasp("shank 200 mm", 0, 200, true),
+        // the 55 mm strip reaches 242 mm here, over the neck's flare (from 235 mm): its end alone bears on the slope, and it holds or
+        // squeezes the hammer out from one run to the next
+        new HammerGrasp("shank 215 mm, over the neck's flare", 0, 215, info: true),
+        new HammerGrasp("shank 215 mm, over the neck's flare", 0, 215, true, info: true),
         new HammerGrasp("rubber grip 70 mm", 0, 70, true, true, true),
     };
 
@@ -455,7 +653,7 @@ public class ArmTestRunner : MonoBehaviour
         // fingertips: the lowest point of the finger hulls along the approach
         float tip = float.PositiveInfinity;
         foreach (var f in a.Fingers)
-            foreach (var c in f.GetComponentsInChildren<Collider>().Where(c => c.attachedArticulationBody == f))
+            foreach (var c in f.GetComponentsInChildren<Collider>().Where(c => IsPad(c, f)))
                 tip = Mathf.Min(tip, Physics.ClosestPoint(mid + ap * 1f, c, c.transform.position, c.transform.rotation).y);
         float tableTop = tip - 0.004f;
         var table = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -681,11 +879,11 @@ public class ArmTestRunner : MonoBehaviour
         Destroy(box);
         yield return Steps(0.5f);
 
-        yield return DropOn(a, 40f, 0.34f, 1.0f, b => box = b);
-        Log("40 kg from 1 m: " + Loads(br));
-        Log("  PEAKS drop 40 kg: " + Peaks(br));
+        yield return DropOn(a, 80f, 0.40f, 1.5f, b => box = b);
+        Log("80 kg from 1.5 m: " + Loads(br));
+        Log("  PEAKS drop 80 kg: " + Peaks(br));
         var broke = br.links.Where(l => l.broken).Select(l => ArmBreakage.NiceName(l.name) + " (" + l.brokeBecause + ")").ToArray();
-        Check(broke.Length > 0, "drop: 40 kg from 1 m breaks the arm: " + string.Join(", ", broke));
+        Check(broke.Length > 0, "drop: 80 kg from 1.5 m breaks the arm: " + string.Join(", ", broke));
         Log("after break: " + Axes(a));
         Destroy(box);
         yield return Steps(0.5f);

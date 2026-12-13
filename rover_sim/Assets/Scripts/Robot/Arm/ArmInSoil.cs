@@ -1,0 +1,142 @@
+using System.Collections.Generic;
+using Unity.Collections;
+using UnityEngine;
+
+/// <summary>
+/// Lets the arm into the top of the ground instead of stopping dead on the terrain's collider. Over soil (<see cref="SoilTerrain"/>)
+/// the arm passes through the terrain and stands on a hidden hard layer instead, as deep under the surface you see (relief, ruts) as a
+/// fingertip pushed with <see cref="Push"/> would sink (Bekker, from the same <see cref="GroundSpec"/> the wheels use): about 5 cm in
+/// wash sand, 2.5 cm in bentonite crust, 3 mm in gravel, nothing on hardpack.
+/// PLACEHOLDER: the soil neither resists on the way in nor moves; digging is on the list (claude/TODO.md).
+/// Added by <see cref="ArmController"/>. The arm's contacts with the terrain are dropped by PhysX contact modification (ignoring
+/// pairs of colliders re-filters the whole arm each time; only shifting the contacts doesn't work: a thin fingertip loses its
+/// contact with a terrain once its middle is under it). The hard layer is a box on its own physics layer, which only the arm hits, always
+/// under the terrain's collider, so rays (lidar, wheels) meet the terrain first.
+/// </summary>
+[AddComponentMenu("")]
+public class ArmInSoil : MonoBehaviour
+{
+    /// <summary>A fingertip on the ground: how hard it is pushed (N), its width and length (m). Estimates.</summary>
+    public const float Push = 60f, TipWidth = 0.02f, TipLength = 0.05f, MaxDepth = 0.06f;
+    const int GroundLayer = 14;         // "ArmGround": collides with the arm's layer only
+    const float Near = 0.45f, Size = 1.6f, Thick = 0.6f, Step = 0.2f;
+
+    /// <summary>How far under the surface the hard layer is at the gripper, m; NaN while the gripper is nowhere near soil.</summary>
+    public float Depth { get; private set; } = float.NaN;
+
+    static readonly List<ArmInSoil> all = new List<ArmInSoil>();
+    static readonly HashSet<Collider> soils = new HashSet<Collider>();
+    // read by the physics threads: replaced whole, never changed in place
+    static volatile HashSet<int> armIds = new HashSet<int>(), soilIds = new HashSet<int>();
+    static bool listening;
+
+    ArmBreakage breakage;
+    Collider tip;       // a finger's (its transform is no use: the URDF's finger frames are half a metre from the fingers)
+    BoxCollider hard;
+    Vector3 at;
+    int marked = -1;
+
+    void OnEnable()
+    {
+        breakage = GetComponent<ArmBreakage>();
+        all.Add(this);
+        ArmBreakage.Broke += OnBroke;
+        Rebuild();
+    }
+
+    void OnDisable()
+    {
+        ArmBreakage.Broke -= OnBroke; all.Remove(this); Rebuild();
+        if (hard != null) Destroy(hard.gameObject);
+    }
+    void OnBroke(ArmBreakage a, ArmBreakage.Link l) { if (a == breakage) Rebuild(); }       // a loose piece lies on the ground
+
+    static void Rebuild()
+    {
+        var ids = new HashSet<int>();
+        foreach (var a in all)
+        {
+            a.tip = null;
+            foreach (var c in a.GetComponentsInChildren<Collider>())
+            {
+                ids.Add(c.GetInstanceID());
+                if (c.attachedArticulationBody != null && c.attachedArticulationBody.name.StartsWith("finger")) a.tip = c;
+            }
+        }
+        armIds = ids;
+        if (ids.Count > 0 && !listening)
+        {
+            Physics.ContactModifyEvent += Modify; listening = true;
+            for (int i = 0; i < 32; i++) Physics.IgnoreLayerCollision(GroundLayer, i, i != ArmController.ArmLayer);
+        }
+        else if (ids.Count == 0 && listening) { Physics.ContactModifyEvent -= Modify; listening = false; }
+    }
+
+    /// <summary>How deep a fingertip pushed with <see cref="Push"/> sinks into this soil, m.</summary>
+    public static float Sinkage(GroundSpec s)
+    {
+        if (s == null || !s.deformable) return 0;
+        float p = Push / (TipWidth * TipLength) - s.crustStrength * 1000f;
+        return p <= 0 ? 0 : Mathf.Min(MaxDepth, Mathf.Pow(p / s.Stiffness(TipWidth), 1 / s.n));
+    }
+
+    void FixedUpdate()
+    {
+        var w = SoilWorld.Instance;
+        // before the arm gets to them: a pair that touched before its terrain was marked keeps its contacts
+        if (w != null && w.Bases.Count != marked)
+        {
+            marked = w.Bases.Count;
+            foreach (var b in w.Bases)
+                if (b is SoilTerrain st && st.Collider != null && soils.Add(st.Collider))
+                {
+                    st.Collider.hasModifiableContacts = true;
+                    soilIds = new HashSet<int>(soilIds) { st.Collider.GetInstanceID() };
+                }
+        }
+        Vector3 p = tip != null ? tip.bounds.center : transform.position;
+        var t = w != null && w.Active ? w.FindBase(p.x, p.z) as SoilTerrain : null;
+        bool near = t != null && t.Collider != null && p.y - t.BaseHeight(p.x, p.z) < Near;
+        if (!near)
+        {
+            Depth = float.NaN;
+            if (hard != null && hard.enabled) hard.enabled = false;
+            return;
+        }
+        // the box stays put while the gripper moves about on it (one that came along would carry it without friction)
+        if (hard != null && hard.enabled && Vector3.ProjectOnPlane(p - at, Vector3.up).magnitude < Step) return;
+        if (hard == null)
+        {
+            hard = new GameObject("hard layer under the soil (arm only)") { layer = GroundLayer }.AddComponent<BoxCollider>();
+            hard.size = new Vector3(Size, Thick, Size);
+        }
+        at = p; hard.enabled = true;
+        // a plane through the hard layer's height at the gripper, sloped as the ground is 0.4 m either way
+        const float d = 0.4f;
+        float y = Hard(w, t, p.x, p.z, out float depth); Depth = depth;
+        float sx = (t.BaseHeight(p.x + d, p.z) - t.BaseHeight(p.x - d, p.z)) / (2 * d), sz = (t.BaseHeight(p.x, p.z + d) - t.BaseHeight(p.x, p.z - d)) / (2 * d);
+        Vector3 up = new Vector3(-sx, 1, -sz).normalized;
+        hard.transform.SetPositionAndRotation(new Vector3(p.x, y, p.z) - up * (Thick / 2), Quaternion.FromToRotation(Vector3.up, up));
+    }
+
+    static float Hard(SoilWorld w, SoilTerrain t, float x, float z, out float depth)
+    {
+        float b = t.BaseHeight(x, z), s = w.SurfaceHeight(new Vector3(x, b, z));
+        if (float.IsNaN(s)) s = b;
+        float y = Mathf.Min(s - Sinkage(t.SpecAt(x, z)), b - 0.002f);
+        depth = s - y;
+        return y;
+    }
+
+    static void Modify(PhysicsScene scene, NativeArray<ModifiableContactPair> pairs)
+    {
+        var arms = armIds; var ground = soilIds;
+        for (int k = 0; k < pairs.Length; k++)
+        {
+            var c = pairs[k];
+            if (!(ground.Contains(c.otherColliderInstanceID) && arms.Contains(c.colliderInstanceID)) &&
+                !(ground.Contains(c.colliderInstanceID) && arms.Contains(c.otherColliderInstanceID))) continue;
+            for (int j = 0; j < c.contactCount; j++) c.IgnoreContact(j);
+        }
+    }
+}

@@ -10447,7 +10447,7 @@ MonoBehaviour:
   bushingDiameter: 12
   bushingProud: 9
   throwDeg: 12
-  flipTorque: 0.04
+  flipTorque: 0.15
   frictionTorque: 0.002
   leverMass: 0.0025
   startOn: 0
@@ -14582,7 +14582,7 @@ MonoBehaviour:
   bushingDiameter: 12
   bushingProud: 9
   throwDeg: 12
-  flipTorque: 0.04
+  flipTorque: 0.15
   frictionTorque: 0.002
   leverMass: 0.0025
   startOn: 0
@@ -28429,7 +28429,7 @@ MonoBehaviour:
   bushingDiameter: 12
   bushingProud: 9
   throwDeg: 12
-  flipTorque: 0.04
+  flipTorque: 0.15
   frictionTorque: 0.002
   leverMass: 0.0025
   startOn: 0
@@ -32123,7 +32123,7 @@ MonoBehaviour:
   bushingDiameter: 12
   bushingProud: 9
   throwDeg: 12
-  flipTorque: 0.04
+  flipTorque: 0.15
   frictionTorque: 0.002
   leverMass: 0.0025
   startOn: 0
@@ -36662,7 +36662,7 @@ MonoBehaviour:
   bushingDiameter: 12
   bushingProud: 9
   throwDeg: 12
-  flipTorque: 0.04
+  flipTorque: 0.15
   frictionTorque: 0.002
   leverMass: 0.0025
   startOn: 0
@@ -44722,7 +44722,7 @@ MonoBehaviour:
   bushingDiameter: 12
   bushingProud: 9
   throwDeg: 12
-  flipTorque: 0.04
+  flipTorque: 0.15
   frictionTorque: 0.002
   leverMass: 0.0025
   startOn: 0
@@ -47657,7 +47657,7 @@ MonoBehaviour:
   bushingDiameter: 12
   bushingProud: 9
   throwDeg: 12
-  flipTorque: 0.04
+  flipTorque: 0.15
   frictionTorque: 0.002
   leverMass: 0.0025
   startOn: 0

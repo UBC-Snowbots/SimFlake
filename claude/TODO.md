@@ -3,12 +3,21 @@
 Things the team wants next, with what is already there to build on. Pick one up and move it to its note in `claude/` (as how it
 works) once it is done. Smaller "not done" items live in the notes (actors.md, soil.md, arm.md, urc-site.md).
 
+## End effector and arm in the soil (digging)
+
+The arm should dig into the sand a little. Nobody knows yet whether the lander will stand on soft sand or hardpack.
+
+- **Now (placeholder):** `Robot/Arm/ArmInSoil.cs`: the arm passes through the top layer (wash sand ~5 cm, bentonite crust 2.5, gravel 0.3, hardpack 0) and
+  stands on a hidden hard layer. The soil doesn't resist on the way in, isn't moved and shows no print (`arm.md`).
+- **To build:** contact of the fingers and links with the soil grid (`soil.md`: the wheels' Bekker pressure and Janosi shear, per contact patch instead
+  of per tyre), prints and furrows, sand pushed aside and piled up, resistance to a finger dragged through it, load on the joints (it would count for breakage); then
+  picking things up off sand (the hose end, the hammer) and scooping a sample.
+
 ## End effector vs. props (the rest)
 
-The arm picks up the rock pick hammer by its shank (2026-12-06, `arm.md` "Picking up the rock pick hammer"; the fingers do close to
-0 mm, and the 57 mm note was a misreading). `--servicing-test` (2026-12-12) does the servicing props, the valve, selector, a button and a
-toggle with a stand-in gripper. Still to do: the same with the arm itself, and the key and keyboard keys; picking the hammer off the URC terrain / soil; whether rigid pads (line contacts, no rubber compliance)
-under-hold small parts; the gripper on the rover (`arm_test` hammer runs on a fixed base).
+The arm does every servicing job on a stiff carriage (2026-12-12, `servicing.md` "With the arm itself") and picks up the rock pick hammer (`arm.md`). Still to do: the key in the
+locks and the keyboard with the arm; picking the hammer off the URC terrain / soil; the jobs from the rover, parked at the lander; rubber that gives (the pads are rigid faces);
+measuring the real arm's flex and play (`arm.md`, "Not checked").
 
 ## Character creator (the rest)
 
@@ -69,9 +78,8 @@ the rules and what each mission needs, and `claude/urc-interactables.md` for eve
   read signs held by astronauts (actors + `SignItem` already exist), search large areas, out of radio line of sight. Terrain
   up to 1 km with drops and steep loose slopes. The URC North site in the same lidar tile is the obvious place
   (`tools/urc_site/fetch_data.py` + `process_data.py` for a new area, then a builder like `UrcSiteBuilder`).
-- **Equipment servicing (1.d):** the task, its course and all its props work (`servicing.md`; a gripper stand-in does every job by friction).
-  Still wanted: the same jobs with the arm model, the
-  astronaut carrying the cache / tube / hose, a scoring helper.
+- **Equipment servicing (1.d):** the task, its course and all its props work (`servicing.md`; the arm model does every job by friction).
+  Still wanted: the jobs from the rover itself, the astronaut carrying the cache / tube / hose, a scoring helper.
 - **Astrobiology (1.b):** the task and its site exist (2026-12-06, `astrobiology.md`: own C2 on the URC site, staked 0.5 km boundary,
   places worth a look, the NRCS soil survey in `nrcs_soils.json`). Still wanted: the ROVER LAB from the team's CAD as a URDF (no
   placeholder), a sub-surface / sample model (digging into the soil grid with the survey's horizons, biology ground truth), a PTZ

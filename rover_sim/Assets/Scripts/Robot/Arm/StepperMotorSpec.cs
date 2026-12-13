@@ -8,7 +8,8 @@ using UnityEngine;
 ///    get them back (the driver keeps counting). Overloaded, it buzzes in place at about its holding torque.
 ///  - Available torque falls with step rate: flat up to the corner speed, then straight down to
 ///    <see cref="torqueAtMaxSpeed"/> at <see cref="maxSpeedRpm"/> (pull-out curve, roughly).
-///  - Gearbox: ratio and efficiency. Gearbox + link flex is a spring in series with the motor (<see cref="outputStiffness"/>).
+///  - Gearbox: ratio and efficiency. Gearbox + link flex is a spring in series with the motor (<see cref="outputStiffness"/>),
+///    behind the gear train's play (<see cref="backlash"/>).
 /// Edit in the inspector, or live from Esc > ADVANCED > ARM (not saved).
 /// </summary>
 [CreateAssetMenu(menuName = "SimFlake/Stepper Motor Spec", fileName = "Stepper")]
@@ -44,6 +45,10 @@ public class StepperMotorSpec : ScriptableObject
     [Tooltip("Stiffness of gearbox + link at the output (N·m per degree), in series with the motor. Lower = the arm flexes " +
              "more under load. For the gripper the finger flex (ArmController) is used instead.")]
     public float outputStiffness = 60f;
+    [Tooltip("Backlash of the gear train at the output (deg, total play with the motor held). Planetary gearboxes for NEMA 17/23: " +
+             "good ones 0.25-0.35 deg (15-20 arcmin), cheap ones 0.5-0.85 (30-50 arcmin); open bevel or ring gears add theirs. " +
+             "For the gripper ArmController.fingerBacklash is used instead.")]
+    public float backlash = 0.4f;
     [Tooltip("Damping of the drive as a fraction of critical (motor + structure).")]
     [Range(0f, 2f)] public float dampingRatio = 0.6f;
 

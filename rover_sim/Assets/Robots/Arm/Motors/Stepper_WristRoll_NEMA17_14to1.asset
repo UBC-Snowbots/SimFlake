@@ -24,6 +24,7 @@ MonoBehaviour:
   gearRatio: 13.73
   gearEfficiency: 0.85
   outputStiffness: 8
+  backlash: 0.8
   dampingRatio: 0.6
   notes: "Axis 6 (wrist roll). Estimate: NEMA 17 (0.45 N\xB7m) + 13.73:1 -> ~5 N\xB7m,
     45 deg/s."

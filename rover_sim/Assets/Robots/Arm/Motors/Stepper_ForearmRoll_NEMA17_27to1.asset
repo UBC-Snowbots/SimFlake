@@ -24,6 +24,7 @@ MonoBehaviour:
   gearRatio: 26.85
   gearEfficiency: 0.8
   outputStiffness: 15
+  backlash: 0.6
   dampingRatio: 0.6
   notes: "Axis 4 (forearm roll). Estimate: NEMA 17 (0.45 N\xB7m) + 26.85:1 planetary
     -> ~10 N\xB7m, 45 deg/s."

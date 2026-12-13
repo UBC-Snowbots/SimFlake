@@ -50,7 +50,7 @@ public class LanderDrawer : MonoBehaviour, IPropControl
         var red = PropJoints.Mat(null, new Color(0.70f, 0.07f, 0.07f), 0.1f, 0.4f);
         var dark = PropJoints.Mat(null, new Color(0.08f, 0.07f, 0.07f), 0.2f, 0.35f);
         var steel = PropJoints.Mat(null, new Color(0.72f, 0.73f, 0.74f), 0.35f, 0.5f);
-        const float alu = 2700f, print = 300f, st = 7850f, t = 0.002f;     // print: a 3D-printed part, ~25 % infill
+        const float alu = 2700f, print = 120f, st = 7850f, t = 0.002f;     // print: hollow printed blocks, ~2 mm walls (estimate)
 
         // the part's +z = the way it opens
         var p = new PropPart(transform, "drawer", Vector3.zero, Quaternion.LookRotation(Vector3.back, Vector3.up), pm);

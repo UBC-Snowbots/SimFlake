@@ -22285,6 +22285,7 @@ MonoBehaviour:
   - {fileID: 0}
   eeMetersPerDegree: 0.0005
   fingerStiffness: 15
+  fingerBacklash: 0.3
   armGravity: 1
   solverIterations: 30
   solverVelocityIterations: 20
@@ -22339,8 +22340,10 @@ MonoBehaviour:
   - {fileID: 0}
   isLeftWheel: 010001010000
   wheelDriveDamping: 1000
-  motorTopicName: /motor_commands
   cmdVelTopicName: /cmd_vel
+  leftWheelTopic: /left_wheel_speeds
+  rightWheelTopic: /right_wheel_speeds
+  driveFeedbackTopic: /drive/feedback
   wheel_radius_meters: 0.3
   track_width_meters: 0.8
   autoMeasureGeometry: 1

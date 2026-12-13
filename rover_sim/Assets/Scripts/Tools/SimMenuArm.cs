@@ -153,7 +153,7 @@ public partial class SimMenu
         Section("GRIPPER");
         Readout($"Stall squeeze ~<b>{ac.MaxGripForce:0} N</b> per finger (gripper motor's output torque / finger travel). Closing on " +
                 "something builds force through the finger flex until the motor stalls; it keeps squeezing after the command stops.");
-        Fields(ac, only: new[] { "fingerStiffness", "eeMetersPerDegree" }, after: ac.RefreshDrives);
+        Fields(ac, only: new[] { "fingerStiffness", "fingerBacklash", "eeMetersPerDegree" }, after: ac.RefreshDrives);
         var pad = ac.Fingers.Where(f => f != null).SelectMany(f => f.GetComponentsInChildren<Collider>()).Select(c => c.sharedMaterial).FirstOrDefault(m => m != null);
         if (pad != null) PhysicMaterialKnobs(pad, "FINGER PADS  " + pad.name.ToUpperInvariant());
 
@@ -168,7 +168,7 @@ public partial class SimMenu
             var axes = Enumerable.Range(0, ArmController.NUM_CMD).Where(k => ac.motors[k] == spec).Select(k => ArmController.AxisNames[k]);
             Section("MOTOR  " + spec.name.ToUpperInvariant() + "  (" + string.Join(", ", axes).ToUpperInvariant() + ")");
             Readout($"Output: holding <b>{spec.OutputHoldingTorque:0.0} N·m</b>, top speed {spec.MaxOutputDegPerSec:0} deg/s, " +
-                    $"one step = {spec.OutputStepDeg * 1000:0.#} mdeg, stiffness {spec.outputStiffness:0} N·m/deg (gearbox + link).");
+                    $"one step = {spec.OutputStepDeg * 1000:0.#} mdeg, stiffness {spec.outputStiffness:0} N·m/deg (gearbox), play {spec.backlash:0.##} deg.");
             if (!string.IsNullOrEmpty(spec.notes)) Hint(spec.notes);
             Fields(spec, after: () => { foreach (var c in FindObjectsOfType<ArmController>()) c.RefreshDrives(); });
         }

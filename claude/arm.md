@@ -1,4 +1,7 @@
-# Arm (steppers, gripper, breakage, mounting)
+# Arm (steppers, gripper, flex, backlash, breakage, mounting)
+
+**There are two arms.** This is the old stepper arm (gen 1), the only one in the sim. The Maxon arm (gen 2, `arm_gen2.urdf`) isn't assembled yet:
+**don't model it until the team says so.**
 
 Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `claude/` (index: `claude/README.md`) or to a section of `CLAUDE.md`.
 
@@ -8,7 +11,7 @@ Code: `Scripts/Robot/ArmController.cs` (topics, commands), `Robot/Arm/` (`Steppe
 physics + breakage strengths and the chassis_2024 mount). Tests: `tools/arm_test.sh [--no-build] [-- --arm-test-only hold,move,limit,geom,grip,drop,push,rover,swapdrive]`
 (builds ArmScene, runs `Tools/ArmTestRunner.cs` headless in its own test area at (100, 0, 100), ~4 min, PASS/FAIL list; `--arm-test-nobreak` +
 `PEAKS` lines = peak loads per joint, `--arm-test-trace`, `--arm-break-filter`, `--arm-test-ramps`; `hammer` = picking up the real rock pick
-hammer, `--arm-hammer-case 0,1,..` / `--arm-hammer-trace`; `gprobe` (only when named) = finger gap over the whole stroke, pad face maps,
+hammer, `--arm-hammer-case 0,1,..` / `--arm-hammer-trace`; `flex` = stiffness, play and standing still, `roll` = the wrist through +-400°, `slip` = real grip friction (`slipcontrol`: rigid-body pads); `gprobe` (only when named) = finger gap over the whole stroke, pad face maps,
 which wrist pose points the pads down).
 - **Test arms are staged inactive** (2026-12-06): an articulation is created where it is when it is enabled, and moving its transform
   afterwards doesn't move the bodies. Until then every "standalone" test arm stayed at the scene origin, inside ArmScene's own arm,
@@ -19,12 +22,33 @@ which wrist pose points the pads down).
   150, elbow 50, forearm roll 10, wrist 18, wrist roll 5 N·m, gripper ~40 N squeeze per finger, ~45 deg/s): put in the real arm's.
   Model: torque = `T sin(Nr (field - rotor))` with a massless overdamped rotor in series with the flex spring; past half an electrical
   period the rotor drops a pole (lost steps, counted), so overload = stall + buzz at the limit, not more force. The PhysX drive gets
-  the flex force with target = predicted position + force / stiffness (implicit stiffness only resists change within a step, the
-  same trick as the soil model: stable for any gearbox stiffness at 5 ms). Velocity commands are open loop (lost steps stay lost);
+  the flex force with target = position now + force / stiffness (implicit stiffness only resists change within a step, the
+  same trick as the soil model: stable for any gearbox stiffness at 5 ms). It used to be the *predicted* position: that cancelled the
+  implicit damping, and the arm shook light parts out of its grip (fixed 2026-12-12). Velocity commands are open loop (lost steps stay lost);
   'P' moves close the loop on the joint position like before. Feedback topics publish the true joint angles.
+- **Backlash** (2026-12-12): a dead zone between rotor and joint (`StepperMotorSpec.backlash`, deg at the output; `StepperDrive.Dead`): base 0.4, shoulder 0.3,
+  elbow 0.4, forearm roll 0.6, wrist 0.6, wrist roll 0.8, fingers 0.3 mm (`ArmController.fingerBacklash`). ESTIMATES from catalogue planetary
+  gearheads (StepperOnline EG <= 15-20 arcmin, MG <= 30-50); ours may well have more. Gravity takes the play up on the pitch axes, so it shows
+  sideways: 6.1 mm at the gripper, 0 down.
+- **Flex** (2026-12-12, `ArmSetup.AddFlex`): two hinges in the upper arm (sideways + twist, 143 N m/deg each), two in the forearm (both ways, 79), two at the gripper mount
+  (40), on top of the gearboxes' own springs. Sized from the tubes (forearm: 6061, 63.3 mm, ~1.6 mm wall, I = 1.48e-7 m^4, from the team's files) in series
+  with estimated brackets and bearings. The tube itself gives 0.17 mm at 50 N: **gearboxes, brackets and play are what bends this arm.**
+  Measured (`flex`): 2.8 N/mm sideways and 3.9 N/mm down at the gripper (the springs added up by hand: within 2 %).
+- **Not checked against the real arm.** Quickest check: push the gripper sideways with a luggage scale, note mm at 10 and 20 N and how far
+  it moves when you turn the push round. The sim says 3.6 mm per 10 N and 6 mm of play.
+- **Gear ratios differ from the firmware's** (not changed): old firmware 50 / 160 / 92.3 / 43.9 / 57 / 5.18, a later Zephyr version has axis 4 at 345.1, axis 6 at 170 and the
+  gripper at 100 with "double check with arm"; the sim uses 50 / 100 / 50 / 26.85 / 50 / 13.73. The firmware reads encoders on the motor side, so the real feedback wouldn't show play or flex; the sim
+  publishes the joints' true angles.
+- **In soft ground** (`Robot/Arm/ArmInSoil.cs`, 2026-12-12, PLACEHOLDER until the arm works on the soil model, `TODO.md`): over soil the arm passes through the terrain and stands on a hidden
+  hard layer (physics layer 14 `ArmGround`, hits only the arm) as deep as a fingertip pushed with 60 N sinks by Bekker: wash sand 51 mm, bentonite crust
+  26, gravel and talus 3, hardpack and sandstone 0 (measured 48 / 24 / 2 / 9 / 0 / 0; talus and sandstone are uneven under the box). The soil neither resists on the way in nor moves.
 - **Gripper**: closing on something builds force through the finger flex (`ArmController.fingerStiffness`, N/mm) until the motor
   stalls; when the command stops the field stays put, so it keeps squeezing (test: 37-38 N held 2 s with no command, a 1 kg box
-  holds). Finger pads `GripperPad` (1.0/0.9, Maximum combine). This URDF's fingers close **fully**: 183 mm open at EE -65°, 30 mm per
+  holds). Finger pads: real friction 1.0 (`ArmController.PadFriction`, rubber, estimate), but `GripperPad` is set to
+  **twice** that (2.0/1.8, Maximum combine): with Unity's improved patch friction a grip delivers about half of what is set. `slip` pulls a box, two rods and a ball out of the
+  grip: 0.95 on average, 0.50 to 1.31 by shape and direction (solver, contact points: this spread stays). Before 2026-12-12 every grip was half as strong as intended.
+  **Finger shape** (2026-12-12, `ArmSetup.FingerHulls`, 4 exact hulls each): a gripping strip 15 x 55 mm at the tip standing 1 mm proud, the pad and plate behind it, the rack sticking
+  out ~90-110 mm to the side when closed. Each strip sits on its own small self-aligning hinge (`finger_*_pad`, 1.5 N m/deg). This URDF's fingers close **fully**: 183 mm open at EE -65°, 30 mm per
   60° (0.5 mm per degree a finger), 0 at the joint limits at EE +122° (`gprobe`, 2026-12-06; this note used to say "~57 mm at +122°",
   which is the gap at +60°, where the old geometry test stopped). The pads are flat and parallel within ~1°, ~50 mm wide and deeper
   than 50 mm, out to the fingertips (finger_left is 4 VHACD hulls, finger_right one hull of its 13953-vertex mesh). Pads point straight
@@ -33,8 +57,8 @@ which wrist pose points the pads down).
   so anything that narrows the grasp by more than that falls out. A cube pinched on two faces can pivot about the pinch line.
 - **Picking up the rock pick hammer** (`--arm-test-only hammer`, 2026-12-06: it lies on its side on a table, pads straddle it from
   above, close at 90°/s until it stalls, lift with the shoulder 30°, roll the forearm 60° + base 30°, open):
-  - Shank 180 mm and 215 mm up the handle (17 mm across), button released or held: lifted ~41 cm, < 10 mm slip, turns 2-42° about
-    the pinch (more the further from the centre of mass at 230 mm). Across the head's 170 mm length: held, swings ~60° round the pinch.
+  - Shank 180 mm and 200 mm up the handle (17 mm across), button released or held: lifted ~41 cm, < 8 mm slip, turns < 8°.
+    At 215 mm (checked until 2026-12-12, INFO now) the 55 mm strip reaches the neck's flare (from 235 mm), bears on its end alone and mostly squeezes the hammer out. Across the head's 170 mm length: held, swings ~60° round the pinch.
   - Rubber grip at 70 mm (160 mm from the centre of mass): marginal, logged as INFO, not checked. It swings round the pinch at once
     (1.4 N·m against ~0.9 N·m of torsional friction), slides 50-80 mm up the tapering grip while it spins, and then drops if the
     button was released (the taper takes more than the 2.5 mm of flex); held, it stayed in one run and slid off in the next.
@@ -63,7 +87,7 @@ which wrist pose points the pads down).
   Strengths (`ArmBreakage.DefaultLinks`, estimates, set from measured peaks): mount 300, base 250, shoulder 180, elbow 90, forearm 100,
   wrist 30, wrist roll 25, gripper mount 25, fingers 6 N·m. Measured (0.1 s filter): sharp 4 cm steps at 1 m/s peak at 200 / 75 / 122
   / 53 / 63 N·m (rigid wheel contacts give single-step 200-450 m/s² jolts, see URC limits); the shoulder pushing the gripper into the
-  ground at stall breaks the forearm (120); a 40 kg box dropped 1 m on the forearm breaks base + forearm; a 3 m/s wall hit usually
+  ground at stall breaks the forearm (120); a 40 kg box dropped 1 m on the forearm broke base + forearm until the arm's springs were really damped (now 477 N peak, holds; the test uses 80 kg from 1.5 m); a 3 m/s wall hit usually
   breaks nothing (steppers skip and the arm folds back).
 - **Mounting** (`RoverPayload` on chassis_2024's root, `ArmMount` child of chassis_link at (0.0025, -0.089, 0.2025)): the arm's base
   plate sits flat on the chassis mounting plate with the motor down through the front hole and the wire holes lined up (both 13.25 cm
@@ -85,6 +109,6 @@ which wrist pose points the pads down).
   light or reflections there (the editor shows them anyway) and the arm's 75 % metallic URDF materials render almost black.
 - **Menu**: ROVER AND WORLD > ROVER > CONFIGURATION, ROVER AND WORLD > ARM (state, FIX ARM, breakage on/off), ADVANCED > ARM (per-axis torque / lost
   steps / stall, squeeze, strengths with live and peak load, gripper, pads, motor specs). A toast says what broke.
-- **Not done**: rover lab; rotor inertia and backlash; the wrist differential (motor-space commands are still treated as axis space);
+- **Not done**: rover lab; rotor inertia; the wrist differential (motor-space commands are still treated as axis space);
   `/arm/moteus_feedback`; arm vs its own rover's body is not a break cause tested yet. `MotorController` finds wheels with a global
   `GameObject.Find` (two chassis_2024 in one frame pick up each other's wheels; RoverSwap deactivates the old one first).

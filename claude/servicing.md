@@ -158,7 +158,7 @@ the pads close on it and move, and friction carries the load.
   | Hose pushed on / pulled off | 52 N, 5 N m at 1.5 mm off / 5 N (20 N on the site, dragging the hose) | stays on when let go |
   | Valve lever | 19 N, 4.2 N m | |
   | Selector, L-handle | 12 N | |
-  | Button / switch cover up / toggle / cover pushed shut on it | 8 / 25 / 2 / 7 N | the cover must be followed round its arc: rubber fingers pushing straight up wedge on its lip (100 N) |
+  | Button / switch cover up / toggle / cover pushed shut on it | 8 / 25 / 11-22 (2 until the lever passed on its spring) / 7 N | the cover must be followed round its arc: rubber fingers pushing straight up wedge on its lip (100 N) |
 - **How far off the coupler still goes on** (`--servicing-only sweep`, this wrist, giving up at 70 N; eight directions each, two worlds):
 
   | Off the axis | Goes on | Up to |
@@ -170,7 +170,56 @@ the pads close on it and move, and friction carries the load.
 
   Tilt: 2 deg goes on (43 N), 4 deg jams (an earlier run had 6 deg go on: don't count on it). A softer wrist would take more: lateral
   stiffness is what wedges it. (The sweep's last rows, offset + tilt, are void: the grip is lost after the 4 deg jam.)
-- `--servicing-only drawer,cache,panel,hose,lift,controls,photo`, `--servicing-trace` (insertions step by step).
+- `--servicing-only drawer,cache,panel,hose,lift,controls,photo`, `--servicing-trace [steps]` (insertions step by step).
+
+### With the arm itself (`--servicing-rig arm`, 2026-12-12)
+
+`Tools/ArmRig.cs`: the real Arm.prefab (its steppers, play, flex, fingers; `arm.md`) on a stiff carriage that stands in for the rover, driven by the same joint
+velocity commands as on the rover. Motors 5x as strong by default (`--arm-strength`), so that what is tested is the gripper on the prop, not the arm's power.
+**PASS in both worlds, and in the Warehouse also at `--arm-strength 1`.** Not covered: the rover's own softness, and whether it can park where the carriage is.
+
+| Job | Stand-in, N | Arm, N | |
+|---|---|---|---|
+| Drawer open / shut | 20 / 13 | 17 / 47 | shut with the cache in it; bar slips 0-2 mm (up to 5 seen) |
+| Tube out of the rack | 5 | 13 | |
+| Lock wing a quarter turn | 13 | 45-57, 6 N m | |
+| Cache into the nest / 4.9 kg lifted | 37-46 / 56 | 12 / 51-54 | slips 0.4 mm |
+| Panel lever | 13 | 19-21 | |
+| Hose on / off | 46-56 / 5-20 | 8-51 / 19-28 | the arm gives way, so it is mostly easier |
+| Valve | 19 | 8-11, 2.6 N m | |
+| Selector, L-handle | 12 | 38 | |
+| Button / toggle | 8 / 11-22 | 11 / 12 | |
+| Switch cover up / down on the switch | 25 / 7 | 78-82 / 46-80 | pinched by its sides |
+
+(Peaks at the wrist. The arm's come from its joint torques and include pushing against the stop at the end.)
+
+**What the real gripper's shape changes** (useful for practising):
+- **Hold the coupler 1-5 mm high.** Pushed straight with no corrections (27 tries, `--servicing-only sweep --sweep-try mm,round,deg`, one player each) it goes on 5 of 5 when held high (12-27 N) and
+  **jams when dead centred, low, to a side or tilted 2 deg** (over 70 N). 1.5 mm off diagonally is on the edge: went on in 16 of 17 runs. The test backs off and aims higher if it jams.
+- **Reach over a handle** until it sits behind the gripping strip's 1 mm step: 15 mm deeper than the tips. Else 4.9 kg twists out.
+- **Pinch a switch cover by its sides.** The closed tips are 55 mm wide with rounded corners and push it shut instead of up.
+- The open lid's handle can't be gripped from behind with the arm on a deck: push the lid over with closed fingers.
+- With the drawer open the forearm hits it when turning the L-handle: do the L-handle first. From straight above the coupler the wrist touches the keyboard (our layout guess): lean the hand ~35 deg back.
+
+### How sure are we of each prop?
+
+| Prop | Sure (from the rules, a link, a standard, or size x material) | Fair (one photo, one catalogue) | Guess |
+|---|---|---|---|
+| **Cache** | handle size, < 5 kg | outside 230 x 130 x 160, so ~1.3 kg empty | lid, its lock, the foam |
+| **Tube** | 16 x 100 mm, so ~24 g with soil | | cap, rack |
+| **Coupler, plug** | all mating sizes (type C, 1-1/2 in), 0.23 kg | halved gasket | friction 0.35, so **the push-on force: could be off by half either way** |
+| **Hose** | 25 ft, 63 mm flat, 1.24 kg | | bending stiffness, so how hard it pulls on the coupler |
+| **Drawer** | | 427 x 245 mm, 0.39 m travel; 6 kg of sheet metal less the nest | slide friction 3 N, hold-in 15 N (no source found), the nest and its 3 mm gap |
+| **Panel** | | 385 x 287 mm, so ~1 kg of 3 mm aluminium | how the latch moves and how stiff it is |
+| **Buttons** | | 22 mm industrial: 3.5-3.8 N, acts at 1.5-2.6 of 4.3 mm (Schneider XB4); ours 4.1 N at 2.5 of 4 | |
+| **Toggles** | | 6 N at the tip (one catalogue part: 700 +- 250 gf; was 1.6 N) | covers |
+| **Valve** | that it is a quarter turn | 1.5 N m, 2.5 to break loose; catalogues say 2.8 (Valogin) to 6 (GEMU B52, with margin) for DN15 | its size |
+| **Lock, key** | pins and sizes (`props.md`) | | turning torque |
+| **Selector, knob, L-handle** | | size, place | torques |
+| **Where things are** | 0-1.5 m up | drawer, door, buttons (photos) | keyboard, locks, valve, inlet |
+
+In short: **sizes and weights are good to ~10 %, the hardware from the rules' links better; friction and spring forces are the weak part.** A luggage scale on any 1-1/2 in type C coupler with a halved gasket
+would settle the most important one.
 - **What it found in older props** (fixed): see `props.md`, "Sleeping parts"; the valve and knobs let pads sink through them
   (`maxDepenetrationVelocity` 0.1 m/s), and their friction crept.
 
@@ -192,7 +241,8 @@ the pads close on it and move, and friction carries the load.
 
 ## Not done (wanted)
 
-- **The real arm model on these props** (`arm_test`): the test uses a stand-in gripper, so reach and wrist angles aren't covered.
+- **The arm on the rover at the lander:** the arm does every job from a stiff carriage; parked on the rover (soft suspension, its reach) it isn't tested.
+- **The arm in the soil model:** for now it passes through soft top soil (`arm.md`).
 - **The astronaut carrying** the tube, the cache and the hose (E); sounds for the drawer, latches and coupler.
 - **The hose on soft ground:** it lies on PhysX terrain, doesn't sink in or leave a print. Dragged, each link is a synced body in multiplayer.
 - **Cam arms** are shown hanging loose and don't collide.

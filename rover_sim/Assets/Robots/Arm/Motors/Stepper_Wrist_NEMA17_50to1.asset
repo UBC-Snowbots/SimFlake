@@ -24,6 +24,7 @@ MonoBehaviour:
   gearRatio: 50
   gearEfficiency: 0.8
   outputStiffness: 15
+  backlash: 0.6
   dampingRatio: 0.6
   notes: "Axis 5 (wrist pitch). Estimate: NEMA 17 (0.45 N\xB7m) + 50:1 -> ~18 N\xB7m,
     45 deg/s."
