@@ -99,6 +99,7 @@ public class ServicingTestRunner : MonoBehaviour
         if (only != null && Do("sweep")) yield return Sweep();
         if (only != null && Do("friction")) yield return FrictionProbe();
         if (withArm && SoilWorld.Instance != null && Do("soil")) yield return SoilWorld.Instance.Active ? Soil() : SoilOff();
+        if (withArm && only != null && Do("soildrag") && SoilWorld.Instance != null && SoilWorld.Instance.Active) yield return SoilDrag();
         if (Do("lift")) yield return Lifts();
         if (Do("controls")) yield return Controls();
 
@@ -525,21 +526,7 @@ public class ServicingTestRunner : MonoBehaviour
     /// <summary>The closed fingers pushed into the ground: they go in as deep as that soil lets a fingertip (ArmInSoil), then it holds.</summary>
     IEnumerator Soil()
     {
-        var w = SoilWorld.Instance; Vector3 o = drawer.GetComponentInParent<LanderRos>().transform.position;
-        var spots = new Dictionary<string, (Vector3 p, float flat)>();
-        for (int i = 0; i < 40000; i++)
-        {
-            // the flattest spot of every soil within 200 m of the lander, 3 m or more from it, in the open
-            float r = 4 + 196 * Mathf.Sqrt(i / 40000f), a = i * 2.39996f; var p = o + new Vector3(r * Mathf.Cos(a), 0, r * Mathf.Sin(a));
-            if (!(w.FindBase(p.x, p.z) is SoilTerrain t)) continue;
-            var s = t.SpecAt(p.x, p.z); if (s == null) continue;
-            float h = t.BaseHeight(p.x, p.z), tilt = 0;
-            for (int k = 0; k < 4; k++) tilt = Mathf.Max(tilt, Mathf.Abs(t.BaseHeight(p.x + (k % 2 == 0 ? k - 1 : 0) * 0.8f, p.z + (k % 2 == 1 ? k - 2 : 0) * 0.8f) - h));
-            if (spots.TryGetValue(s.name, out var was) && was.flat <= tilt) continue;
-            p.y = h;
-            if (Physics.OverlapSphere(p + Vector3.up * 0.9f, 1.0f, ~0, QueryTriggerInteraction.Ignore).Any(c => !(c is TerrainCollider))) continue;
-            spots[s.name] = (p, tilt);
-        }
+        var w = SoilWorld.Instance; var spots = SoilSpots();
         foreach (var kv in spots)
         {
             Vector3 p = kv.Value.p; var spec = ((SoilTerrain)w.FindBase(p.x, p.z)).SpecAt(p.x, p.z);
@@ -556,6 +543,53 @@ public class ServicingTestRunner : MonoBehaviour
             Check(force > 60f && Mathf.Abs(deep - want) < 0.02f, $"soil {kv.Key}: the fingertips went {Mm(deep)} under the surface before it held ({F(force)} N); worked out for this soil {Mm(want)}");
         }
         rig.Destroy(); rig = null;
+        yield return new WaitForFixedUpdate();
+    }
+
+    Dictionary<string, (Vector3 p, float flat)> SoilSpots()
+    {
+        var w = SoilWorld.Instance; Vector3 o = drawer.GetComponentInParent<LanderRos>().transform.position;
+        var spots = new Dictionary<string, (Vector3 p, float flat)>();
+        for (int i = 0; i < 40000; i++)
+        {
+            // the flattest spot of every soil within 200 m of the lander, 3 m or more from it, in the open
+            float r = 4 + 196 * Mathf.Sqrt(i / 40000f), a = i * 2.39996f; var p = o + new Vector3(r * Mathf.Cos(a), 0, r * Mathf.Sin(a));
+            if (!(w.FindBase(p.x, p.z) is SoilTerrain t)) continue;
+            var s = t.SpecAt(p.x, p.z); if (s == null) continue;
+            float h = t.BaseHeight(p.x, p.z), tilt = 0;
+            for (int k = 0; k < 4; k++) tilt = Mathf.Max(tilt, Mathf.Abs(t.BaseHeight(p.x + (k % 2 == 0 ? k - 1 : 0) * 0.8f, p.z + (k % 2 == 1 ? k - 2 : 0) * 0.8f) - h));
+            if (spots.TryGetValue(s.name, out var was) && was.flat <= tilt) continue;
+            p.y = h;
+            if (Physics.OverlapSphere(p + Vector3.up * 0.9f, 1.0f, ~0, QueryTriggerInteraction.Ignore).Any(c => !(c is TerrainCollider))) continue;
+            spots[s.name] = (p, tilt);
+        }
+        return spots;
+    }
+
+    /// <summary>The closed fingers 45 mm into wash sand and 20 cm through it: a furrow, a heap at its end, and all the sand still there.</summary>
+    IEnumerator SoilDrag()
+    {
+        var w = SoilWorld.Instance; Vector3 p = SoilSpots()["Mdrs_WashSand"].p; float top = w.SurfaceHeight(p);
+        var mark = new GameObject("spot").transform; mark.position = new Vector3(p.x, top, p.z);
+        var look = FindObjectOfType<SoilRenderer>(); if (look != null) look.target = mark;       // (the drawn window follows the rover, which is elsewhere)
+        yield return NewRig(mark.position + new Vector3(-0.1f, 0.12f, 0), Quaternion.LookRotation(Vector3.down, Vector3.forward), 0, false, Vector3.forward);
+        double Sum() { double s = 0; foreach (var t in w.Field.Tiles) foreach (float d in t.d) s += d; return s * w.Field.cell * w.Field.cell; }
+        double v0 = Sum(), c0 = SoilTools.Get().Soil.Compacted;
+        yield return rig.MoveBy(Vector3.down * (0.12f - TipAhead + 0.045f), 0.05f, () => rig.PeakForce > 80);
+        long t0 = SoilTools.Ticks; int n = 0; rig.ResetPeaks(); rig.OnStep = () => n++;
+        yield return rig.MoveBy(Vector3.right * 0.2f, 0.05f);
+        rig.OnStep = null; float ms = (float)((SoilTools.Ticks - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency) / n, force = rig.PeakForce;
+        yield return Shot("soildrag_in", mark, new Vector3(0.3f, 0.3f, -0.35f), Vector3.zero);
+        yield return rig.MoveBy(Vector3.up * 0.25f, 0.15f);
+        yield return rig.Wait(0.5f);
+        yield return Shot("soildrag", mark, new Vector3(0.3f, 0.3f, -0.35f), Vector3.zero);
+        float deep = 0, heap = 0; var f = w.Field;
+        for (float x = -0.05f; x <= 0.051f; x += 0.01f) deep += (Undisturbed(x) - f.PeekHeight(p.x + x, p.z)) / 11;
+        for (float x = 0.1f; x <= 0.18f; x += 0.01f) heap = Mathf.Max(heap, f.PeekHeight(p.x + x, p.z) - Undisturbed(x));
+        float Undisturbed(float x) { var t = (SoilTerrain)w.FindBase(p.x + x, p.z); t.Roughness(p.x + x, p.z, out float a, out float b); return t.BaseHeight(p.x + x, p.z) + SoilNoise.Relief(p.x + x, p.z, a, b); }
+        double err = (Sum() - v0 + SoilTools.Get().Soil.Compacted - c0) * 1e6;
+        Check(deep > 0.01f && heap > 0.01f && Math.Abs(err) < 1, $"soil drag: a furrow {Mm(deep)} deep, the heap at its end {Mm(heap)} high, {err:+0.00;-0.00} cm3 gained or lost ({F(force)} N, {ms:0.000} ms per physics step)");
+        rig.Destroy(); rig = null; Destroy(mark.gameObject);
         yield return new WaitForFixedUpdate();
     }
 

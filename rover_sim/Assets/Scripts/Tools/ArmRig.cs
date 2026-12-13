@@ -31,7 +31,7 @@ public sealed class ArmRig : PadRig
     public static bool Measured { get; private set; }
 
     const int Axes = 6, N = 10;         // carriage x, y, z, yaw + six joints
-    const float Len = 0.3f;             // rad -> m in the errors
+    internal const float Len = 0.3f;             // rad -> m in the errors
     static GameObject prefab;
     static Vector3 tcpPos; static Quaternion tcpRot; static float gapAtZero;
 
@@ -52,22 +52,24 @@ public sealed class ArmRig : PadRig
 
     public override Vector3 TargetPos => aimP;
     public override Quaternion TargetRot => aimR;
-    public override Vector3 PalmPos => hand.transform.TransformPoint(tcpPos);
-    public override Quaternion PalmRot => hand.transform.rotation * tcpRot;
+    /// <summary>Where the pads are, from the hand (ee_base_link); after <see cref="Measure"/>.</summary>
+    internal static (Vector3 p, Quaternion r) Palm(Transform hand) => (hand.TransformPoint(tcpPos), hand.rotation * tcpRot);
+    internal static float GapOf(ArmController a) { var f = a.Fingers; return gapAtZero - (f[1].jointPosition[0] - f[0].jointPosition[0]); }
+    public override Vector3 PalmPos => Palm(hand.transform).p;
+    public override Quaternion PalmRot => Palm(hand.transform).r;
     public override float Gap
     {
         get
         {
-            var f = arm.Fingers;
-            return gapAtZero - (f[1].jointPosition[0] - f[0].jointPosition[0]);
+            return GapOf(arm);
         }
     }
 
     // ---- the stiff arm ---------------------------------------------------------------------------------------------------------
     /// <summary>One body on the way from link_0 to the hand: where it sits on its parent at zero, and the axis it turns about (if it is an axis).</summary>
-    struct Link { public Vector3 p, at, axis; public Quaternion r; public int joint; public float lo, hi; }
+    internal struct Link { public Vector3 p, at, axis; public Quaternion r; public int joint; public float lo, hi; }
 
-    static Link[] Chain(ArmController a)
+    internal static Link[] Chain(ArmController a)
     {
         var hand = a.GetComponentsInChildren<ArticulationBody>(true).First(b => b.name == "ee_base_link");
         var list = new List<Link>();
@@ -81,7 +83,7 @@ public sealed class ArmRig : PadRig
     }
 
     /// <summary>The grip frame for joint angles q (from index o), and each joint's axis and a point on it.</summary>
-    static void Forward(Link[] chain, Vector3 p, Quaternion r, double[] q, int o, out Vector3 tp, out Quaternion tr, Vector3[] at, Vector3[] axis)
+    internal static void Forward(Link[] chain, Vector3 p, Quaternion r, double[] q, int o, out Vector3 tp, out Quaternion tr, Vector3[] at, Vector3[] axis)
     {
         foreach (var l in chain)
         {
@@ -95,7 +97,7 @@ public sealed class ArmRig : PadRig
         tp = p + r * tcpPos; tr = r * tcpRot;
     }
 
-    static Vector3 RotVec(Quaternion from, Quaternion to)
+    internal static Vector3 RotVec(Quaternion from, Quaternion to)
     {
         var q = to * Quaternion.Inverse(from);
         if (q.w < 0) q = new Quaternion(-q.x, -q.y, -q.z, -q.w);
@@ -104,7 +106,7 @@ public sealed class ArmRig : PadRig
     }
 
     /// <summary>Least-squares solution of J x = e with a weight per unknown and damping (6 rows).</summary>
-    static double[] Solve(double[,] J, double[] e, double[] w, double damp)
+    internal static double[] Solve(double[,] J, double[] e, double[] w, double damp)
     {
         int n = w.Length; var A = new double[6, 7];
         for (int i = 0; i < 6; i++)
@@ -124,7 +126,7 @@ public sealed class ArmRig : PadRig
         return x;
     }
 
-    static double[,] Jacobian(Vector3 tp, Vector3 yawAt, Vector3[] at, Vector3[] axis, bool carriage)
+    internal static double[,] Jacobian(Vector3 tp, Vector3 yawAt, Vector3[] at, Vector3[] axis, bool carriage)
     {
         int o = carriage ? 4 : 0; var J = new double[6, o + Axes];
         void Put(int c, Vector3 lin, Vector3 ang) { for (int k = 0; k < 3; k++) { J[k, c] = lin[k]; J[3 + k, c] = ang[k] * Len; } }
@@ -375,7 +377,15 @@ public sealed class ArmRig : PadRig
     /// <summary>The load on the pads: what the joints' torques leave over after the arm's weight.</summary>
     void Feel()
     {
-        Vector3 tp = PalmPos, g = Physics.gravity; var pa = new Vector3[Axes]; var ax = new Vector3[Axes]; var t = new double[Axes];
+        var (f, m) = Wrench(arm, beyond, PalmPos);
+        const float blend = 0.1f;        // ~50 ms
+        force += (f - tareF - force) * blend;
+        torque += (m - tareT - torque) * blend;
+    }
+
+    internal static (Vector3 force, Vector3 torque) Wrench(ArmController arm, ArticulationBody[][] beyond, Vector3 tp)
+    {
+        Vector3 g = Physics.gravity; var pa = new Vector3[Axes]; var ax = new Vector3[Axes]; var t = new double[Axes];
         for (int i = 0; i < Axes; i++)
         {
             var b = arm.Joint(i);
@@ -388,10 +398,10 @@ public sealed class ArmRig : PadRig
         var J = Jacobian(tp, Vector3.zero, pa, ax, false); var T = new double[6, 6];
         for (int i = 0; i < 6; i++) for (int j = 0; j < 6; j++) T[i, j] = J[j, i];
         var x = Solve(T, t, new double[] { 1, 1, 1, 1, 1, 1 }, 1e-3);
-        const float blend = 0.1f;        // ~50 ms
-        force += (new Vector3((float)x[0], (float)x[1], (float)x[2]) - tareF - force) * blend;
-        torque += (new Vector3((float)x[3], (float)x[4], (float)x[5]) * Len - tareT - torque) * blend;
+        return (new Vector3((float)x[0], (float)x[1], (float)x[2]), new Vector3((float)x[3], (float)x[4], (float)x[5]) * Len);
     }
+    /// <summary>Per axis, everything it carries.</summary>
+    internal static ArticulationBody[][] Beyond(ArmController arm) => Enumerable.Range(0, Axes).Select(i => arm.Joint(i).GetComponentsInChildren<ArticulationBody>()).ToArray();
     ArticulationBody[][] beyond;
     bool settling;
 
@@ -414,7 +424,7 @@ public sealed class ArmRig : PadRig
         if (arm.Drive(0) != null) Command();
         yield return new WaitForFixedUpdate();
         if (arm.Drive(0) == null) yield break;
-        beyond ??= Enumerable.Range(0, Axes).Select(i => arm.Joint(i).GetComponentsInChildren<ArticulationBody>()).ToArray();
+        beyond ??= Beyond(arm);
         Feel();
         var f = arm.Drive(ArmController.EE).outputs;
         Squeeze = (Mathf.Abs(f[0].force) + Mathf.Abs(f[1].force)) / 2;

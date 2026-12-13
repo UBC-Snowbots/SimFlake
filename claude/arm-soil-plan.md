@@ -1,6 +1,6 @@
 # Plan: the arm moves sand and soil
 
-Written 2026-12-13. **Status: phases 0 and 1 done, next is phase 2.** Tick the phases off here as they are done; when all are, fold what is still
+Written 2026-12-13. **Status: phases 0-2 done, next is phase 3.** Tick the phases off here as they are done; when all are, fold what is still
 useful into `arm.md` / `soil.md` and delete this file.
 
 **Goal:** when the gripper goes into the ground to pick something up, the sand moves: prints, furrows, heaps pushed ahead of the
@@ -149,15 +149,30 @@ tools/arm_test.sh        # arm alone, no soil: must stay as it is
 - **Speed:** two fingers ~105 µs per soil step at High. **Step the soil every 2nd physics step** (dt 10 ms): same results, half the cost. With the arm's fingers that is ~35 µs per physics step going in and
   115-140 while dragging 5 cm deep (the heap reaches the fingers' rack then: the worst case). Ultra costs ~4x as much: not for this laptop.
 
-### [ ] 2. The gripper leaves its marks (it still stands on the hard box)
-- `ArmInSoil` makes tools of: each finger with its pad, the hand (`link_6`, `ee_base_link`, `link_tt`), the wrist (`link_5`). `SoilTool.FromColliders` with `ToolSoil.Spacing(cell)` (~70 ms a finger:
-  once, kept per body name, as FIX ARM makes a new arm; again when the soil quality changes: `SoilWorld.Version`). Coarser points leave gaps.
-- Limit the dropped contacts to those links; the upper arm keeps its ordinary contact with the terrain.
-- A stepper on the `SoilWorld` object, every 2nd physics step, order 40 (after the wheels at -200, before `ArmBreakage` at 50). It does nothing while the gripper is > 0.45 m up, soil or ruts are off, or on a multiplayer client (`NetSession.IsClient`).
-- **Done when:** `--servicing-only soil` still passes, its pictures show a print, and a new `soildrag` part (5 cm deep in sand, 20 cm along) shows a furrow with a heap. Set `SoilRenderer.target` to the gripper in the
-  test: the drawn window follows the rover, which is elsewhere. Then the same with the arm mounted on chassis_2026: pictures of the print and the furrow, and `soil ms` with and without.
+### [x] 2. The gripper leaves its marks (done 2026-12-13; it still stands on the hard box)
+- **`Soil/SoilTools.cs`** (on the `SoilWorld` object, order 40) steps `ToolSoil` every 2nd physics step for every `SoilTools.Part` (colliders rigid in one frame) that is `active`. Off without ruts or soil,
+  and on multiplayer clients. `--no-soil-tools` = off, to compare. **Objects (phase 4) only have to add a `Part` here.**
+- **`ArmInSoil`** makes four parts: each finger with its pad, the hand (`link_6`, `ee_base_link`, `link_tt`), the wrist (`link_5`). Only those have their terrain contacts dropped; the rest of the arm stands on the
+  terrain. The hard box lies under the ground *as it was*, not as dug up, or the gripper would stand deeper each time the box moves.
+- `SoilTool.FromColliders` now finds the shape by rays: 20 ms for all four parts (was ~70 ms a finger), made one per soil step so no frame hitches; again when the cell size changes.
+- **Tests:** `--arm-soil <dir>` (`Tools/ArmSoilRun.cs`, `MountedRig.cs`: the arm mounted on the rover, its own motors; `testing.md`) and `--servicing-only soildrag` (arm rig on its carriage).
+- **Results** (chassis_2026 + stepper arm, closed fingers pushed in, then dragged 20 cm, High):
+
+  | Ground | Print | Furrow / heap at its end | Tips were |
+  |---|---|---|---|
+  | Wash sand, URC site | 22 mm | 20 / 23 mm | 33 mm deep |
+  | Loose sand, soil yard | 24 mm | 21 / 24 mm | 33 mm |
+  | Bentonite | 24 mm | 20 / 25 mm | 27 mm |
+  | Hardpack | 4-5 mm | 2-4 / 9-12 mm (pressed on the hard layer) | 3-6 mm |
+  | Gravel | 0.3-3 mm | - | 3 mm |
+
+  No soil gained or lost (0.00 cm³ of up to 5200 moved). Cost: 0.12 ms per physics step while dragging in sand (wheels: 0.53, unchanged), ~5 µs while hovering near the ground, nothing further up.
+  Low / Medium / High, FIX ARM and a broken-off finger work. `arm_test.sh` 54/54, all servicing jobs with the arm pass, `--servicing-only soil` depths as before.
 
 ### [ ] 3. The soil pushes back
+- **First fix the bent arm that falls apart when one part breaks** (`TODO.md`): with soil loads on the joints, parts will break in bent poses.
+- What phase 2 showed about the placeholder: fingers pressed on the hard box and dragged stall the base motor by friction (thousands of lost steps), and on gravel the box (3 mm down, a plane) holds the tips before
+  they touch uneven ground. Both should go with the box. The mounted test eases off 2 mm before it drags (`ArmSoilRun`): take that out then.
 - The joint above, one per tool that is in the soil; caps from `ToolSoil`; forces to `ArmBreakage`.
 - The hard box stays for rock, and as a safety net 0.30 m down under soil that gives way.
 - **Done when** (arm rig, `--arm-strength 1` too, then on chassis_2026, whose suspension gives way as well):

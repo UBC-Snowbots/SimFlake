@@ -37,6 +37,11 @@ Staged photo of the servicing props (rover + arm holding the hammer, astronaut w
 Soil moved by tools (gripper fingers), no PhysX, ~20 s: `$U -batchmode -nographics -releaseCodeOptimization -projectPath rover_sim -executeMethod SimFlake.EditorTools.ToolRig.RunFromCommandLine -logFile rig.log`
 (table + PASS/FAIL in the log, exit code; `claude/arm-soil-plan.md`).
 
+The rover's own arm in the soil, with pictures (~90 s; print, furrow, pick-up, soil quality, FIX ARM, broken finger; PASS/FAIL, exit code; works in any world with soil, `-nographics` = numbers only):
+`rover_sim.x86_64 -batchmode --world SoilYard --rover chassis2026 --rover-config arm --rosbridge-url ws://192.0.2.1:9 --arm-soil <dir> --arm-soil-at -24,-26` (x = -24 sand, -12 hardpack, 0 bentonite, 12 gravel;
+`--world UrcAutonomySite` without `--arm-soil-at`; `--arm-soil-film 10` = that many pictures a second of all of it). `Tools/MountedRig.cs` moves a mounted arm by pad position for other tests; ask its `Plan` first what is in reach
+(pads straight down: ~0.55-0.75 m ahead of the arm's base).
+
 Perf bench breakdown: `--perf-bench-configs baseline,soil_high,soil_ultra` runs only those configs. In a development player
 (`BuildLinux -development`) the bench also logs Unity's profiler markers per config (PhysX simulate, FixedBehaviourUpdate, contact
 reports, Camera.Render, ...) in ms/frame, and in any player the awake rigidbodies grouped by component (`claude/perf-plan.md`).

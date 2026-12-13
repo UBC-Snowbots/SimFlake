@@ -5,15 +5,21 @@ works) once it is done. Smaller "not done" items live in the notes (actors.md, s
 
 ## End effector and arm in the soil (digging)
 
-**Planned in detail (2026-12-13, phases 0 and 1 done): [arm-soil-plan.md](arm-soil-plan.md)**: phases, checks, a tried-out prototype (`tools/soil/arm_soil_proto.py`). Start there.
+**Planned in detail (2026-12-13, phases 0-2 done): [arm-soil-plan.md](arm-soil-plan.md)**: phases, checks, a tried-out prototype (`tools/soil/arm_soil_proto.py`). Start there.
 
 The arm should dig into the sand a little. Nobody knows yet whether the lander will stand on soft sand or hardpack.
 
 - **Now (placeholder):** `Robot/Arm/ArmInSoil.cs`: the arm passes through the top layer (wash sand ~5 cm, bentonite crust 2.5, gravel 0.3, hardpack 0) and
-  stands on a hidden hard layer. The soil doesn't resist on the way in, isn't moved and shows no print (`arm.md`).
-- **To build:** contact of the fingers and links with the soil grid (`soil.md`: the wheels' Bekker pressure and Janosi shear, per contact patch instead
-  of per tyre), prints and furrows, sand pushed aside and piled up, resistance to a finger dragged through it, load on the joints (it would count for breakage); then
+  stands on a hidden hard layer. The gripper leaves prints, furrows and heaps, but the soil doesn't resist on the way in (`arm.md`).
+- **To build:** resistance to fingers pushed in and dragged through it, load on the joints (it would count for breakage); then
   picking things up off sand (the hose end, the hammer) and scooping a sample.
+
+## A bent arm falls apart when one part breaks off (found 2026-12-13, not fixed)
+
+Break a finger with the arm bent (shoulder 57 deg, elbow 86 deg) and the mount, base, shoulder, elbow and forearm break right after it (650 N m on the base); in the home pose only the finger goes.
+`ArmBreakage.Break` takes the link out of the articulation, Unity makes the articulation anew and every joint then reads 0, while the steppers (`StepperDrive.field`) still hold the old angles and yank the arm
+there. Likely fix: remember the joints' positions and speeds before the break and put them back (the rover's joints are in the same articulation: check those, and `ChassisBreakage`, too). Nothing in
+`arm_test.sh` breaks a bent arm on purpose: add that first.
 
 ## End effector vs. props (the rest)
 

@@ -1,0 +1,272 @@
+using System;
+using System.Collections;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using UnityEngine;
+
+/// <summary>
+/// The rover's own arm moving soil, with pictures: closed fingers pushed in and pulled out, dragged through it, and opened, put in
+/// and closed as for picking something up. Starts itself when a player runs with
+///   rover_sim.x86_64 -batchmode --world SoilYard --rover chassis2026 --rover-config arm --rosbridge-url ws://192.0.2.1:9 --arm-soil &lt;dir&gt;
+///     [--arm-soil-at x,z] [--arm-soil-depth 0.04] [--arm-soil-film 10]
+/// (-nographics: numbers only). It starts where the world puts the rover (the sand lane in SoilYard); --arm-soil-at puts it elsewhere
+/// first (the other lanes: x = -12 hardpack, 0 bentonite, 12 gravel, 24 slickrock). --arm-soil-film: that many pictures a second of it all.
+/// Logs PASS / FAIL lines; exit code 1 if any failed.
+/// </summary>
+public class ArmSoilRun : MonoBehaviour
+{
+    static string Arg(string n) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
+    static float F(string n, float def) => float.TryParse(Arg(n), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : def;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot() { if (Arg("--arm-soil") != null) TitleScreen.DeferIfTitle(() => new GameObject("Arm in soil run").AddComponent<ArmSoilRun>()); }
+
+    string dir; Camera cam; int shots, frames, fails; float radius = 0.6f; MountedRig rig; Vector3 spot; Quaternion view; float filmNext, film;
+    static void Info(string s) => Debug.Log("[ArmSoil]      " + s);
+    void Check(bool ok, string s) { if (!ok) fails++; Debug.Log($"[ArmSoil] {(ok ? "ok  " : "FAIL")} {s}"); }
+    static string Mm(float m) => (m * 1000).ToString("0.0", CultureInfo.InvariantCulture) + " mm";
+
+    IEnumerator Start()
+    {
+        dir = Arg("--arm-soil"); Directory.CreateDirectory(dir);
+        while (TitleScreen.PendingRover >= 0 || TitleScreen.PendingConfig >= 0) yield return null;
+        yield return null; yield return null;
+        var mc = FindObjectOfType<MotorController>(); var w = SoilWorld.Instance;
+        if (mc == null || w == null) { Debug.LogError("[ArmSoil] no rover or no soil in this world"); Application.Quit(1); yield break; }
+        var body = mc.GetComponentsInChildren<ArticulationBody>().First(b => b.isRoot);
+        var toHeading = Quaternion.Inverse(Quaternion.Inverse(mc.transform.root.rotation) * body.transform.rotation);
+        if (Arg("--arm-soil-at") != null)
+        {
+            // before it has driven, when TeleportRoot is safe
+            var xz = Arg("--arm-soil-at").Split(',').Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+            Vector3 p = body.transform.position; float up = p.y - w.FindBase(p.x, p.z).BaseHeight(p.x, p.z);
+            body.TeleportRoot(new Vector3(xz[0], w.FindBase(xz[0], xz[1]).BaseHeight(xz[0], xz[1]) + up + 0.1f, xz[1]), body.transform.rotation);
+            body.velocity = body.angularVelocity = Vector3.zero;
+        }
+        yield return ArmRig.Measure();
+        for (int i = 0; i < 800; i++) yield return new WaitForFixedUpdate();      // the rover settles
+        var payload = mc.GetComponentInParent<RoverPayload>() ?? mc.GetComponentInChildren<RoverPayload>() ?? FindObjectOfType<RoverPayload>();
+        var arm = payload != null && payload.Arm != null ? payload.Arm.GetComponent<ArmController>() : null;
+        if (arm == null) { Debug.LogError("[ArmSoil] this rover has no arm (--rover chassis2026 --rover-config arm)"); Application.Quit(1); yield break; }
+        Quaternion heading = Quaternion.Euler(0, (body.transform.rotation * toHeading).eulerAngles.y, 0);
+        rig = new MountedRig(arm); film = F("--arm-soil-film", 0);
+        rig.OnStep = () => { if (film > 0 && Time.fixedTime >= filmNext) { filmNext = Time.fixedTime + 1 / film; Save($"film_{++frames:0000}", 960, 600); } };
+
+        // a spot ahead of the rover it can work at, pads pointing down
+        Transform baseT = arm.GetComponentsInChildren<ArticulationBody>().First(b => b.name == "link_0").transform;
+        double[] q = null; string how = ""; float depth = F("--arm-soil-depth", 0.04f); Vector3 drag = default; Quaternion down = default;
+        foreach (var (ahead, across) in new[] { 0f, -0.1f, 0.1f, -0.2f, 0.2f }.SelectMany(x => new[] { 0.65f, 0.6f, 0.7f, 0.55f }.Select(z => (z, x))))
+        {
+            foreach (int turn in new[] { 0, 90 })
+            {
+                q = null;
+                spot = baseT.position + heading * new Vector3(across, 0, ahead); spot.y = w.SurfaceHeight(spot);
+                // no stones where it goes into the ground
+                var lies = new[] { (0f, 0f), (0f, 0.1f), (0.13f, 0f), (-0.1f, -0.11f), (-0.03f, -0.11f), (0.04f, -0.11f), (0.11f, -0.11f) }
+                    .SelectMany(o => Physics.OverlapSphere(spot + heading * new Vector3(o.Item1, 0, o.Item2), 0.05f, ~0, QueryTriggerInteraction.Ignore))
+                    .FirstOrDefault(c => !(c is TerrainCollider) && c.GetComponentInParent<RoverPayload>() == null && c.gameObject.layer != 14);
+                if (lies != null) { how = $"{lies.name} lies there"; continue; }
+                // the grip frame: z down, x (the way the fingers close) across the rover, or along it
+                down = Quaternion.LookRotation(Vector3.down, heading * (turn == 0 ? Vector3.forward : Vector3.right));
+                q = rig.Plan(spot + Vector3.up * 0.12f, down, spot.y, out how);
+                // and everywhere else it will be sent: the furrow nearer the rover, the pick-up further out, the pokes beside it
+                foreach (var (x, z, h) in new[] { (-0.1f, -0.11f, -0.04f), (0.2f, -0.11f, 0.2f), (0f, 0.1f, -0.03f), (0f, 0.1f, 0.12f), (0.13f, 0f, 0.14f), (0.13f, 0f, -0.04f) })
+                    if (q != null && rig.Plan(spot + heading * new Vector3(x, h, z), down, spot.y, out how) == null) q = null;
+                if (q != null) break;
+            }
+            if (q != null) { Info($"{mc.transform.root.name} on {w.FindBase(spot.x, spot.z).SpecAt(spot.x, spot.z)?.name}, the arm's base {Mm(baseT.position.y - spot.y)} over the ground, works {ahead:0.00} m ahead of it, {across:0.00} to the right: {how}"); break; }
+        }
+        if (q == null) { Check(false, "the arm reaches no spot on the ground ahead of the rover: " + how); Finish(); yield break; }
+        view = heading; drag = down * Vector3.right; if (Vector3.Dot(drag, heading * Vector3.right) < 0) drag = -drag;
+        var spec = w.FindBase(spot.x, spot.z).SpecAt(spot.x, spot.z);
+
+        yield return Shot("rover", spot + view * new Vector3(1.9f, 1.1f, 0.9f), spot + view * new Vector3(0, 0.25f, -0.45f));
+        yield return rig.Go(q);
+        yield return rig.Close();
+        float tipOff = ArmRig.TipAhead;
+        Vector3 Above(float x, float h) => spot + drag * x + Vector3.up * (h + tipOff);
+        yield return rig.MoveTo(Above(0, 0.06f), down, 0.1f); rig.Tare();
+        Info($"pads {Mm(rig.Off)} from where they were sent");
+        var parts = arm.GetComponent<ArmInSoil>().Parts;
+        Info("parts: " + string.Join(", ", parts.Select(p => $"{p.name} {p.Tool?.Points ?? 0} points")) + $", made in {SoilTools.MakeTicks * 1e3 / System.Diagnostics.Stopwatch.Frequency:0.0} ms");
+        // only what the gripper moves: the wheels, settling into their ruts, stay outside
+        float wheel = mc.GetComponentsInChildren<DriveWheel>().Min(d => Vector3.ProjectOnPlane(d.transform.position - spot, Vector3.up).magnitude);
+        radius = Mathf.Min(0.6f, wheel - 0.15f);
+        Info($"rover at {body.transform.position.ToString("F2")}, spot {spot.ToString("F2")}, nearest wheel {wheel:0.00} m away: soil counted within {radius:0.00} m");
+        double v0 = Volume(), c0 = SoilTools.Get().Soil.Compacted;
+        yield return Shot("over_it", Cam(0, 0.42f), spot + Vector3.up * 0.03f);
+
+        // 1. pushed in and pulled out
+        rig.ResetPeaks();
+        yield return rig.MoveTo(Above(0, -depth), down, 0.05f, () => rig.PeakForce > 80);
+        float deep = spot.y - Lowest(parts), peak = rig.PeakForce;
+        Info($"pushed {Mm(deep)} in, {peak:0} N; {string.Join(", ", parts.Where(p => p.Tool != null && p.Tool.Soil.inSoil).Select(p => $"{p.name} {Mm(p.Tool.Soil.Depth)} deep"))}");
+        yield return Shot("in", Cam(0, 0.42f), spot + Vector3.up * 0.02f);
+        yield return rig.MoveTo(Above(0, 0.08f), down, 0.08f);
+        yield return Shot("print", Cam(0, 0.4f), spot);
+        bool gives = spec != null && spec.deformable;
+        float dent = Dent(spot, 0.06f, out float rim);
+        Check(!gives || deep < 0.008f || dent > 0.4f * deep, $"the print: {Mm(dent)} deep, rim {Mm(rim)} high, after going {Mm(deep)} in");
+
+        // 2. dragged 20 cm, beside it
+        const float len = 0.2f; Vector3 fwd = heading * Vector3.forward * 0.11f;
+        Vector3 At(float x, float h) => Above(x, h) - fwd;
+        yield return rig.MoveTo(At(-len / 2, 0.06f), down, 0.1f);
+        rig.ResetPeaks();
+        yield return rig.MoveTo(At(-len / 2, -depth * 0.85f), down, 0.05f, () => rig.PeakForce > 60);
+        // off the hard layer under the soil: dragged along pressed onto that, its friction stalls the base motor
+        if (rig.Force.y > 20) yield return rig.MoveTo(rig.PalmPos + Vector3.up * 0.002f, down, 0.02f);
+        long t0 = SoilTools.Ticks, n0 = SoilTools.Steps, all0 = SoilWorld.SoilTicks; float from = Time.fixedTime; rig.ResetPeaks();
+        float went = 0; int wentN = 0;      // how deep the tips really are in the middle of it
+        var film0 = rig.OnStep; var path = new System.Text.StringBuilder(); int every = 0; var ais = arm.GetComponent<ArmInSoil>();
+        rig.OnStep = () =>
+        {
+            film0();
+            float along = Vector3.Dot(rig.PalmPos - spot, drag), l = Lowest(parts);
+            if (along > -0.03f && along < 0.05f && !float.IsInfinity(l)) { went += spot.y - l; wentN++; }
+            if (every++ % 200 == 0) path.Append($" [{Vector3.Dot(rig.TargetPos - spot, drag) * 1000:0}/{Vector3.Dot(rig.PalmPos - spot, drag) * 1000:0}: aim {(spot.y - rig.TargetPos.y + tipOff) * 1000:0} tips {(spot.y - rig.PalmPos.y + tipOff) * 1000:0} hard {ais.Depth * 1000:0} mm, {rig.Force.ToString("0")} N, lost {string.Join(",", Enumerable.Range(0, 6).Select(i => arm.Drive(i).lostSteps))}]");
+        };
+        yield return rig.MoveBy(drag * len, 0.05f);        // as deep as it got
+        rig.OnStep = film0; went /= Mathf.Max(1, wentN);
+        Info("along the drag, wanted/real mm:" + path);
+        float ms = (float)((SoilTools.Ticks - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency), steps = (Time.fixedTime - from) / Time.fixedDeltaTime;
+        Info($"dragged 20 cm, {rig.PeakForce:0} N at most; moving the soil took {ms / steps:0.000} ms per physics step ({ms / Math.Max(1, SoilTools.Steps - n0):0.000} per soil step), wheels {(float)((SoilWorld.SoilTicks - all0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency) / steps - ms / steps:0.000}");
+        yield return Shot("dragged", Cam(0, 0.5f) - fwd, spot - fwd);
+        yield return rig.MoveTo(At(len / 2, 0.1f), down, 0.08f);
+        yield return rig.MoveTo(At(len / 2 + 0.1f, 0.2f), down, 0.15f);
+        yield return Shot("furrow", Cam(0, 0.5f) - fwd, spot - fwd);
+        yield return Shot("furrow_top", spot - fwd + Vector3.up * 0.55f - heading * Vector3.forward * 0.12f, spot - fwd);
+        float low = 0, high = 0; for (float x = -0.03f; x <= 0.05f; x += 0.01f) { low += Dent(spot - fwd + drag * x, 0.012f, out _) / 9; }
+        Dent(spot - fwd + drag * (len / 2 + 0.03f), 0.06f, out high);
+        Check(!gives || (deep < 0.008f || wentN > 0 && (went < 0.008f || low > 0.4f * went && high > 0.3f * went)), $"the furrow: {Mm(low)} deep in the middle after tips {Mm(went)} deep, the heap at its end {Mm(high)} high");
+
+        // 3. open, in, closed, out: as round an object
+        Vector3 side = heading * Vector3.forward * 0.1f;
+        yield return rig.MoveTo(Above(0, 0.08f) + side, down, 0.12f);
+        Check(rig.Off < 0.015f, $"over the pick-up, {Mm(rig.Off)} from where it was sent");
+        yield return rig.OpenBy(0.04f);
+        rig.ResetPeaks();
+        yield return rig.MoveTo(Above(0, -0.025f) + side, down, 0.05f, () => rig.PeakForce > 80);
+        float lowest = spot.y - Lowest(parts);
+        yield return Shot("open", Cam(0, 0.4f) + side, spot + side);
+        yield return rig.Close();
+        yield return Shot("closed", Cam(0, 0.4f) + side, spot + side);
+        yield return rig.MoveTo(Above(0, 0.1f) + side, down, 0.08f);
+        dent = Dent(spot + side, 0.07f, out rim);
+        Check(!gives || lowest < 0.008f || dent > 0.4f * lowest, $"where it closed on nothing, {Mm(lowest)} in: {Mm(dent)} deep, {Mm(rim)} high");
+        yield return Shot("picked", Cam(0, 0.4f) + side, spot + side);
+        yield return rig.MoveTo(Above(0.13f, 0.12f), down, 0.15f);
+        yield return Shot("all", spot + view * new Vector3(0.55f, 0.75f, 0.75f), spot);
+        yield return rig.Wait(1f);
+        double err = (Volume() - v0 + SoilTools.Get().Soil.Compacted - c0) * 1e6;
+        Check(Math.Abs(err) < 1, $"all that soil is still there: {err:+0.00;-0.00} cm3 of {SoilTools.Get().Soil.Moved * 1e6:0} moved ({(SoilTools.Get().Soil.Compacted - c0) * 1e6:0.0} cm3 pressed together)");
+        Check(!arm.GetComponent<ArmBreakage>().AnyBroken, "nothing broke");
+        t0 = SoilTools.Ticks; n0 = SoilTools.Steps; float moved = (float)SoilTools.Get().Soil.Moved; yield return rig.Wait(1f);
+        Info($"hovering 12 cm up: {(SoilTools.Ticks - t0) * 1e6 / System.Diagnostics.Stopwatch.Frequency / Math.Max(1, SoilTools.Steps - n0):0.0} us per soil step, {(SoilTools.Get().Soil.Moved - moved) * 1e6:0.0} cm3 still moving");
+        yield return Changes(arm, down, Above(0.13f, 0.06f));
+        Finish();
+    }
+
+    /// <summary>The soil quality changed, a finger broken off, a new arm: does the gripper still leave marks?</summary>
+    IEnumerator Changes(ArmController arm, Quaternion down, Vector3 over)
+    {
+        var w = SoilWorld.Instance; var was = w.quality; float tipOff = ArmRig.TipAhead;
+        IEnumerator Poke(string what, Vector3 at)
+        {
+            yield return rig.MoveTo(at + Vector3.up * 0.06f, down, 0.15f);
+            if (rig.Off > 0.015f) { Check(false, $"{what}: the arm is {Mm(rig.Off)} from where it was sent"); yield break; }
+            double m0 = SoilTools.Get().Soil.Moved; rig.ResetPeaks(); float low = float.MaxValue;
+            rig.OnStep = () => low = Mathf.Min(low, Lowest(arm.GetComponent<ArmInSoil>().Parts));
+            // down until it is 2 cm in, or the ground holds it (the wrist may have lost steps: how far down that is isn't known)
+            yield return rig.MoveTo(new Vector3(at.x, spot.y + tipOff - 0.08f, at.z), down, 0.05f, () => rig.PeakForce > 60 || spot.y - low > 0.02f);
+            rig.OnStep = null;
+            float tips = rig.PalmPos.y - tipOff - spot.y;
+            // firm ground (gravel): the hard layer holds it before the tips are in the soil at all
+            bool held = low > spot.y + 0.01f && rig.PeakForce > 60 && Mathf.Abs(tips) < 0.015f;
+            if (held) low = spot.y;
+            yield return rig.MoveTo(at + Vector3.up * 0.06f, down, 0.15f);
+            float dent = Dent(at, 0.05f, out _);
+            float cm3 = (float)(SoilTools.Get().Soil.Moved - m0) * 1e6f;
+            Check(low < spot.y + 0.01f && (spot.y - low < 0.008f || cm3 > 0 && dent > 0.3f * (spot.y - low)), $"{what}: {w.Field.cell * 1000:0} mm cells, {string.Join(" + ", arm.GetComponent<ArmInSoil>().Parts.Select(p => $"{p.name} {p.Tool?.Points ?? 0}"))} points, in {Mm(spot.y - low)} {(held ? $", held at the surface (tips {Mm(tips)} over it)" : "")}, dent {Mm(dent)}, {cm3:0} cm3 moved");
+        }
+        yield return rig.Close();
+        // pushed against firm ground its motors lost steps and it drifted into another posture: start from a fresh plan
+        var plan = rig.Plan(over + Vector3.up * 0.06f, down, spot.y, out string how, true);
+        if (plan == null) { Check(false, "no posture for the last part: " + how); yield break; }
+        yield return rig.Go(plan);
+        yield return rig.Wait(0.5f); rig.Tare();        // (what the joints feel depends on the posture)
+        Info("for the last part: " + how);
+        foreach (var q in new[] { SoilQuality.Low, SoilQuality.Medium, SoilQuality.High })
+        {
+            w.SetQuality(q); yield return rig.Wait(0.5f);
+            yield return Poke("soil quality " + q, over);
+        }
+        w.SetQuality(was); yield return rig.Wait(0.5f);
+        // a fresh arm, in its home pose; then one finger of it broken off (there: in any other pose the whole arm comes apart, claude/TODO.md)
+        var fresh = arm.GetComponent<ArmBreakage>().Repair();
+        for (int i = 0; i < 300; i++) yield return new WaitForFixedUpdate();
+        int Parts() => fresh.GetComponent<ArmInSoil>().Parts.Count;
+        Check(fresh.gameObject != arm && Parts() == 4 && SoilTools.Get().Count <= 4, $"after FIX ARM: {Parts()} parts on the new arm, {SoilTools.Get().Count} in the soil's list (the old arm's are gone)");
+        fresh.Break(fresh.links.First(l => l.name == "finger_left"));
+        for (int i = 0; i < 300; i++) yield return new WaitForFixedUpdate();
+        Check(Parts() == 3 && !fresh.GetComponent<ArmInSoil>().Parts.Any(p => p.name == "finger_left"), $"a finger broken off: the soil works with {string.Join(", ", fresh.GetComponent<ArmInSoil>().Parts.Select(p => p.name))}");
+    }
+
+    void Finish() { Debug.Log($"[ArmSoil] done: {(fails == 0 ? "PASS" : fails + " FAILED")} ({dir})"); Application.Quit(fails == 0 ? 0 : 1); }
+
+    static float Lowest(System.Collections.Generic.IReadOnlyList<SoilTools.Part> parts) => parts.Where(p => p.Tool != null && p.Tool.Soil.inSoil).Select(p => p.Tool.Soil.lowest).DefaultIfEmpty(float.PositiveInfinity).Min();
+    Vector3 Cam(float x, float far) => spot + view * new Vector3(x + 0.55f * far, 0.62f * far, 0.75f * far);
+
+    /// <summary>How far the soil near p is under, and over, what it was (m).</summary>
+    static float Dent(Vector3 p, float r, out float rim)
+    {
+        var f = SoilWorld.Instance.Field; float lo = 0, hi = 0;
+        foreach (var t in f.Tiles) for (int k = 0; k < t.d.Length; k++)
+        {
+            float x = (t.tx * SoilField.TileSize + k % SoilField.TileSize + 0.5f) * f.cell - p.x, z = (t.tz * SoilField.TileSize + k / SoilField.TileSize + 0.5f) * f.cell - p.z;
+            if (x * x + z * z > r * r || SoilField.IsRock(t.sy[k])) continue;
+            lo = Mathf.Min(lo, t.d[k]); hi = Mathf.Max(hi, t.d[k]);
+        }
+        rim = hi; return -lo;
+    }
+
+    /// <summary>All soil within <see cref="radius"/> of the spot, over the undisturbed ground, m³.</summary>
+    double Volume()
+    {
+        var f = SoilWorld.Instance.Field; double s = 0;
+        foreach (var t in f.Tiles) for (int k = 0; k < t.d.Length; k++)
+        {
+            float x = (t.tx * SoilField.TileSize + k % SoilField.TileSize + 0.5f) * f.cell - spot.x, z = (t.tz * SoilField.TileSize + k / SoilField.TileSize + 0.5f) * f.cell - spot.z;
+            if (x * x + z * z < radius * radius) s += t.d[k];
+        }
+        return s * f.cell * f.cell;
+    }
+
+    IEnumerator Shot(string name, Vector3 from, Vector3 at)
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) yield break;
+        // two frames: the soil's texture takes what changed at the end of a frame
+        yield return new WaitForEndOfFrame(); yield return new WaitForEndOfFrame();
+        Camera_(); cam.transform.position = from; cam.transform.LookAt(at, Vector3.up);
+        Save($"{++shots:00}_{name}", 1280, 800);
+    }
+
+    void Camera_()
+    {
+        if (cam != null) return;
+        cam = new GameObject("Arm in soil camera").AddComponent<Camera>();
+        cam.enabled = false; cam.nearClipPlane = 0.02f; cam.farClipPlane = 2000; cam.fieldOfView = 45;
+    }
+
+    RenderTexture rt; Texture2D tex;
+    void Save(string name, int w, int h)
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null || cam == null) return;
+        if (rt == null || rt.width != w) { if (rt != null) { rt.Release(); Destroy(tex); } rt = new RenderTexture(w, h, 24) { antiAliasing = 4 }; tex = new Texture2D(w, h, TextureFormat.RGB24, false); }
+        cam.targetTexture = rt; cam.Render();
+        RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0); tex.Apply(); RenderTexture.active = null;
+        File.WriteAllBytes(Path.Combine(dir, name + ".jpg"), tex.EncodeToJPG(90));
+        cam.targetTexture = null;
+    }
+}

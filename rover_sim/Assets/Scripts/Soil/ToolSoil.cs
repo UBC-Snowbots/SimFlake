@@ -81,34 +81,51 @@ public sealed class SoilTool
         return new SoilTool(name, pts, spacing);
     }
 
-    /// <summary>The shape of these convex colliders together, in <paramref name="frame"/> (they must not move against it). Main thread,
-    /// transforms synced, colliders enabled. Slow (tens of ms): once per tool.</summary>
+    /// <summary>The shape of these convex colliders together, in <paramref name="frame"/> (they must not move against it, its scale must
+    /// be 1). Main thread, colliders enabled and where PhysX has them. A few ms: once per tool.</summary>
     public static SoilTool FromColliders(string name, IReadOnlyList<Collider> colliders, Transform frame, float spacing)
     {
         // bounds in the frame, by each collider's closest point to far away along the frame's axes
         Vector3 a = Vector3.one * float.MaxValue, b = -a;
-        foreach (var col in colliders)
+        var box = new (Vector3 a, Vector3 b)[colliders.Count];
+        for (int c = 0; c < colliders.Count; c++)
+        {
+            var col = colliders[c]; Vector3 lo = Vector3.one * float.MaxValue, hi = -lo;
             for (int ax = 0; ax < 3; ax++) for (int s = -1; s <= 1; s += 2)
             {
                 Vector3 d = Vector3.zero; d[ax] = s;
-                Vector3 far = col.ClosestPoint(col.bounds.center + frame.TransformDirection(d) * 10f);
-                float v = frame.InverseTransformPoint(far)[ax];
-                if (s < 0) a[ax] = Mathf.Min(a[ax], v); else b[ax] = Mathf.Max(b[ax], v);
+                float v = frame.InverseTransformPoint(col.ClosestPoint(col.bounds.center + frame.TransformDirection(d) * 10f))[ax];
+                if (s < 0) lo[ax] = v; else hi[ax] = v;
             }
+            box[c] = (lo, hi); a = Vector3.Min(a, lo); b = Vector3.Max(b, hi);
+        }
         Vector3 size = b - a;
-        int N(float s) => Mathf.Max(1, Mathf.RoundToInt(s / spacing));
-        int nx = N(size.x), ny = N(size.y), nz = N(size.z);
-        var full = new bool[nx + 2, ny + 2, nz + 2];        // a rim of empty ones round it
-        Vector3 At(int i, int j, int k) => a + new Vector3((i - 0.5f) * size.x / nx, (j - 0.5f) * size.y / ny, (k - 0.5f) * size.z / nz);
-        for (int i = 1; i <= nx; i++) for (int j = 1; j <= ny; j++) for (int k = 1; k <= nz; k++)
+        var n = new Vector3Int(); for (int ax = 0; ax < 3; ax++) n[ax] = Mathf.Max(1, Mathf.RoundToInt(size[ax] / spacing));
+        Vector3 cell = new Vector3(size.x / n.x, size.y / n.y, size.z / n.z);
+        var full = new bool[n.x + 2, n.y + 2, n.z + 2];        // a rim of empty ones round it
+        // each collider, column by column along the longest side: a ray from either end finds where it starts and stops
+        int L = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2, U = (L + 1) % 3, V = (L + 2) % 3;
+        const float back = 0.02f;
+        Vector3 along = Vector3.zero; along[L] = 1; along = frame.TransformDirection(along);
+        for (int c = 0; c < colliders.Count; c++)
+        for (int i = 1; i <= n[U]; i++)
+        for (int j = 1; j <= n[V]; j++)
         {
-            Vector3 w = frame.TransformPoint(At(i, j, k));
-            foreach (var col in colliders) if ((col.ClosestPoint(w) - w).sqrMagnitude < 1e-10f) { full[i, j, k] = true; break; }
+            Vector3 p = a; p[U] += (i - 0.5f) * cell[U]; p[V] += (j - 0.5f) * cell[V];
+            if (p[U] < box[c].a[U] || p[U] > box[c].b[U] || p[V] < box[c].a[V] || p[V] > box[c].b[V]) continue;
+            Vector3 q = p; p[L] -= back; q[L] += size[L] + back;
+            float far = size[L] + 2 * back;
+            if (!colliders[c].Raycast(new Ray(frame.TransformPoint(p), along), out var h0, far) || !colliders[c].Raycast(new Ray(frame.TransformPoint(q), -along), out var h1, far)) continue;
+            float s0 = (h0.distance - back) / cell[L], s1 = (size[L] + back - h1.distance) / cell[L];       // in cells from the start
+            int k0 = Mathf.CeilToInt(s0 + 0.5f), k1 = Mathf.FloorToInt(s1 + 0.5f);
+            if (k0 > k1) k0 = k1 = Mathf.RoundToInt((s0 + s1) / 2 + 0.5f);       // thinner than a cell
+            var at = new Vector3Int(); at[U] = i; at[V] = j;
+            for (int k = Mathf.Max(1, k0); k <= Mathf.Min(n[L], k1); k++) { at[L] = k; full[at.x, at.y, at.z] = true; }
         }
         var pts = new List<Vector3>();
-        for (int i = 1; i <= nx; i++) for (int j = 1; j <= ny; j++) for (int k = 1; k <= nz; k++)
+        for (int i = 1; i <= n.x; i++) for (int j = 1; j <= n.y; j++) for (int k = 1; k <= n.z; k++)
             if (full[i, j, k] && !(full[i - 1, j, k] && full[i + 1, j, k] && full[i, j - 1, k] && full[i, j + 1, k] && full[i, j, k - 1] && full[i, j, k + 1]))
-                pts.Add(At(i, j, k));
+                pts.Add(a + new Vector3((i - 0.5f) * cell.x, (j - 0.5f) * cell.y, (k - 0.5f) * cell.z));
         return new SoilTool(name, pts, spacing);
     }
 }

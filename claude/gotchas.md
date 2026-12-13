@@ -85,4 +85,5 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
 - **A failed build leaves the old player:** check the log for `error CS` before believing a run.
 - **Set `hasModifiableContacts` before the other body's first physics step:** PhysX decides when the pair is made and keeps it. A component added in `Start` gets its first `FixedUpdate` a step late when a
   frame runs several steps, so do it in `OnEnable` (2026-12-13: the arm stood on soil terrain only when the CPU was busy).
+- **A link taken out of an articulation (`SetActive(false)`, reparenting) zeroes every joint's `jointPosition`** in what is left, at the pose it is in: drives that hold old targets then yank it apart (`TODO.md`, bent arm).
 - **An ignored contact (`IgnoreContact`) can still report an impulse** in `OnCollisionStay`, a leftover value: skip such pairs when adding up forces (`ArmInSoil.Drops`).
