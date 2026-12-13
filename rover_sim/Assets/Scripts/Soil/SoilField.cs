@@ -122,6 +122,10 @@ public class SoilField
         public float[] sy = new float[TileSize * TileSize];    // yield pressure, Pa
         public float[] mark = new float[TileSize * TileSize];  // 0..1 disturbed
         public int[] rid;                                       // which rock a rock cell belongs to (null = no rock in this tile)
+        /// <summary>Deformation (m) of the lowest level the soil was ever pressed or dug to: above it lies loose spoil. Made when a tool
+        /// (<see cref="ToolSoil"/>) first leaves spoil in the tile; until then, and wherever the surface is lower now, it is min(0, d)
+        /// (wheels and boots don't keep it up to date: what they pile up counts as firm until a tool digs there).</summary>
+        public float[] floor;
         public bool gpuDirty, touched;
         public int lastUsed;
         public ISoilBase soil;
@@ -572,11 +576,18 @@ public class SoilField
         public float[] h0, sy0, mark0;     // as fetched: only cells that changed are written back
         public bool valid, modified;
         public float maxH, minH;
+        /// <summary>Set by who needs it (tools): <see cref="fl"/> = height of the lowest level reached so far, fetched and stored too. All
+        /// heights in the patch (b, h, fl, maxH, minH) are then over <see cref="y0"/>, not over the world's origin: tens of metres up,
+        /// float rounding would lose a few cm³ of the soil that is moved about.</summary>
+        public bool withFloor;
+        public float y0;
+        public float[] fl, fl0;
         public void Ensure(int n)
         {
             if (b != null && b.Length >= n) return;
             b = new float[n]; h = new float[n]; sy = new float[n]; mark = new float[n]; rid = new int[n];
             h0 = new float[n]; sy0 = new float[n]; mark0 = new float[n];
+            if (withFloor) { fl = new float[n]; fl0 = new float[n]; }
         }
     }
 
@@ -587,6 +598,7 @@ public class SoilField
     {
         p.ix0 = ix0; p.iz0 = iz0; p.nx = nx; p.nz = nz; p.modified = false; p.valid = false;
         p.Ensure(nx * nz);
+        bool first = p.withFloor; p.y0 = 0;
         float maxH = float.MinValue, minH = float.MaxValue;
         for (int j = 0; j < nz; j++)
         {
@@ -599,22 +611,34 @@ public class SoilField
                 var t = GetOrCreate(tx, tz);
                 if (t == null) return false;
                 int src = lz * TileSize + lx, dst = j * nx + i;
-                Array.Copy(t.b, src, p.b, dst, run);
+                if (first) { p.y0 = t.b[src]; first = false; }
+                if (p.withFloor) { float y0 = p.y0; for (int k = 0; k < run; k++) p.b[dst + k] = t.b[src + k] - y0; }
+                else Array.Copy(t.b, src, p.b, dst, run);
                 Array.Copy(t.sy, src, p.sy, dst, run);
                 Array.Copy(t.mark, src, p.mark, dst, run);
                 if (t.rid != null) Array.Copy(t.rid, src, p.rid, dst, run); else Array.Clear(p.rid, dst, run);
                 for (int k = 0; k < run; k++)
                 {
-                    float h = t.b[src + k] + t.d[src + k];
+                    float h = p.b[dst + k] + t.d[src + k];
                     p.h[dst + k] = h;
                     if (h > maxH) maxH = h;
                     if (h < minH) minH = h;
+                }
+                if (p.withFloor)
+                {
+                    float[] td = t.d, tf = t.floor, pf = p.fl, pb = p.b;
+                    for (int k = 0; k < run; k++)
+                    {
+                        float d = td[src + k], f = tf != null ? tf[src + k] : 0;
+                        pf[dst + k] = pb[dst + k] + (f < d ? f : d);
+                    }
                 }
                 i += run;
             }
         }
         int total = nx * nz;
         Array.Copy(p.h, p.h0, total); Array.Copy(p.sy, p.sy0, total); Array.Copy(p.mark, p.mark0, total);
+        if (p.withFloor) Array.Copy(p.fl, p.fl0, total);
         p.maxH = maxH; p.minH = minH; p.valid = true;
         return true;
     }
@@ -635,6 +659,7 @@ public class SoilField
                 {
                     int dst = lz * TileSize + lx, src = j * p.nx + i;
                     bool changed = false;
+                    if (p.withFloor) StoreFloor(p, t, src, dst, run);
                     for (int k = 0; k < run; k++)
                     {
                         int s = src + k;
@@ -647,6 +672,27 @@ public class SoilField
             }
         }
     }
+
+    // Before the heights of this run are written (a new floor array starts from the tile as it was).
+    static void StoreFloor(Patch p, Tile t, int src, int dst, int run)
+    {
+        for (int k = 0; k < run; k++)
+        {
+            int s = src + k;
+            if (p.h[s] == p.h0[s] && p.fl[s] == p.fl0[s]) continue;
+            float want = p.fl[s] - p.b[s], d = p.h[s] - p.b[s];
+            if (t.floor == null)
+            {
+                if (want > Mathf.Min(0, d) - 1e-5f) continue;       // what it reads as without an array
+                t.floor = new float[TileSize * TileSize];
+                for (int i = 0; i < t.floor.Length; i++) t.floor[i] = Mathf.Min(0, t.d[i]);
+            }
+            t.floor[dst + k] = want;
+        }
+    }
+
+    /// <summary>The terrain (or test plane) under a point, or null off the soil.</summary>
+    public ISoilBase BaseAt(float x, float z) => findBase(x, z);
 
     /// <summary>Current surface height at a point (bilinear) without creating tiles: where there is no tile yet, the undisturbed
     /// base + relief (what a new tile would get, minus stamped stones). NaN off the soil. For tests and tools.</summary>

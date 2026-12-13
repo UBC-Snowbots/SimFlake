@@ -5,7 +5,7 @@ works) once it is done. Smaller "not done" items live in the notes (actors.md, s
 
 ## End effector and arm in the soil (digging)
 
-**Planned in detail (2026-12-13, phase 0 done): [arm-soil-plan.md](arm-soil-plan.md)**: phases, checks, a tried-out prototype (`tools/soil/arm_soil_proto.py`). Start there.
+**Planned in detail (2026-12-13, phases 0 and 1 done): [arm-soil-plan.md](arm-soil-plan.md)**: phases, checks, a tried-out prototype (`tools/soil/arm_soil_proto.py`). Start there.
 
 The arm should dig into the sand a little. Nobody knows yet whether the lander will stand on soft sand or hardpack.
 

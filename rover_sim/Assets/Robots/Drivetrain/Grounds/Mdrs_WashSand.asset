@@ -28,6 +28,7 @@ MonoBehaviour:
   deformable: 1
   density: 1550
   reposeAngle: 33
+  spoilAngle: 33
   compaction: 0.35
   excavation: 0.5
   roughnessFine: 0.003

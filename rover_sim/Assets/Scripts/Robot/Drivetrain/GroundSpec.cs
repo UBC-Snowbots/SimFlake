@@ -52,6 +52,9 @@ public class GroundSpec : ScriptableObject
     public float density = 1500f;
     [Tooltip("deg. Rut walls and berms slump to this slope. Dry sand ~32, cohesive soil 50-70 (crisp ruts and lug prints).")]
     public float reposeAngle = 34f;
+    [Tooltip("deg. Slope that dug-up, loose soil slumps to when a tool (gripper, prop) moves it: crumbs, whatever the ground was before. " +
+             "Dry sand 33, crumbled crust and clay ~37. Wheels use reposeAngle for both.")]
+    public float spoilAngle = 37f;
     [Tooltip("0..1. Part of the soil pressed down by a wheel that disappears into a denser floor; the rest is pushed up beside the rut.")]
     [Range(0, 1)] public float compaction = 0.6f;
     [Tooltip("0..1. How readily spinning lugs dig soil out from under the wheel and throw it backwards (slip sinkage). Dry sand ~0.5, firm soil ~0.1.")]

@@ -46,7 +46,7 @@ namespace SimFlake.EditorTools
             {
                 g.notes = "Dry loose sand: wash beds, dunes, blow sand. Wheels sink and dig in when they spin. Bekker/shear: dry sand (Wong, LLL).";
                 g.kc = 0.99f; g.kphi = 1528f; g.n = 1.1f; g.crustStrength = 0; g.cohesion = 1.04f; g.frictionAngle = 30f; g.shearModulus = 0.02f;
-                g.rubberFriction = 0.42f; g.deformable = true; g.density = 1550; g.reposeAngle = 33; g.compaction = 0.35f; g.excavation = 0.5f;
+                g.rubberFriction = 0.42f; g.deformable = true; g.density = 1550; g.reposeAngle = 33; g.spoilAngle = 33; g.compaction = 0.35f; g.excavation = 0.5f;
                 g.roughnessFine = 0.001f; g.roughnessCoarse = 0.01f; g.disturbedDarkening = 0.14f; g.rollingResistance = 0.2f;
             });
             Ensure("Utah_Hardpack", g =>
@@ -54,7 +54,7 @@ namespace SimFlake.EditorTools
                 g.notes = "Dry silty desert soil with a thin crust: flats and tracks. Firm: a light rover leaves lug prints, a heavy one shallow ruts. " +
                           "Bekker/shear: sandy loam (Wong), stiffened for a dry compact soil; crust strength is an estimate.";
                 g.kc = 20f; g.kphi = 20000f; g.n = 0.9f; g.crustStrength = 60f; g.cohesion = 4f; g.frictionAngle = 33f; g.shearModulus = 0.012f;
-                g.rubberFriction = 0.65f; g.deformable = true; g.density = 1650; g.reposeAngle = 55; g.compaction = 0.7f; g.excavation = 0.15f;
+                g.rubberFriction = 0.65f; g.deformable = true; g.density = 1650; g.reposeAngle = 55; g.spoilAngle = 37; g.compaction = 0.7f; g.excavation = 0.15f;
                 g.roughnessFine = 0.003f; g.roughnessCoarse = 0.012f; g.disturbedDarkening = 0.3f; g.rollingResistance = 0.06f;
             });
             Ensure("Utah_BentoniteCrust", g =>
@@ -63,14 +63,14 @@ namespace SimFlake.EditorTools
                           "holds crisp prints. Bekker values are an estimate for a fluffy dry powder (a boot sinks 1-3 cm). (Wet bentonite is a different, " +
                           "far worse soil: not modelled.)";
                 g.kc = 2f; g.kphi = 800f; g.n = 0.8f; g.crustStrength = 12f; g.cohesion = 3f; g.frictionAngle = 24f; g.shearModulus = 0.008f;
-                g.rubberFriction = 0.45f; g.deformable = true; g.density = 1200; g.reposeAngle = 62; g.compaction = 0.75f; g.excavation = 0.2f;
+                g.rubberFriction = 0.45f; g.deformable = true; g.density = 1200; g.reposeAngle = 62; g.spoilAngle = 37; g.compaction = 0.75f; g.excavation = 0.2f;
                 g.roughnessFine = 0.006f; g.roughnessCoarse = 0.015f; g.disturbedDarkening = 0.35f; g.rollingResistance = 0.1f;
             });
             Ensure("Utah_Gravel", g =>
             {
                 g.notes = "Gravelly / pebbly soil and desert pavement: stones over silt. Rough, firm, little cohesion.";
                 g.kc = 0.1f; g.kphi = 8000f; g.n = 0.9f; g.crustStrength = 20f; g.cohesion = 0.3f; g.frictionAngle = 38f; g.shearModulus = 0.02f;
-                g.rubberFriction = 0.5f; g.deformable = true; g.density = 1750; g.reposeAngle = 38; g.compaction = 0.4f; g.excavation = 0.25f;
+                g.rubberFriction = 0.5f; g.deformable = true; g.density = 1750; g.reposeAngle = 38; g.spoilAngle = 38; g.compaction = 0.4f; g.excavation = 0.25f;
                 g.roughnessFine = 0.005f; g.roughnessCoarse = 0.015f; g.disturbedDarkening = 0.18f; g.rollingResistance = 0.08f;
             });
             Ensure("Utah_Slickrock", g =>

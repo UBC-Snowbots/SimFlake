@@ -26,6 +26,8 @@ Scenes with soil: `Scenes/SoilYard` and BadlandsTraversal's centre terrain.
 - **`SoilField`**: sparse 64x64 tiles of cells (0.5-2.5 cm by preset), only where a wheel has been: deformation, highest
   pressure carried, a "disturbed" mark. Base = terrain height (same triangle interpolation as Unity, checked to 0.02 mm)
   + small-scale relief (`SoilNoise`, two wavelengths, amplitudes per `GroundSpec`), identical in physics and shader.
+- **`ToolSoil`** (2026-12-13, plain C#, not used in the sim yet): other rigid things that move soil (gripper fingers, objects), in the same grid: cut, hand on, slump, keeps every cm³; per-tile `floor` = the lowest level
+  reached, above it is loose spoil (`GroundSpec.spoilAngle`). Rules, numbers and what comes next: `arm-soil-plan.md`. Test rig without PhysX (~20 s): `ToolRig.RunFromCommandLine`.
 - **`GroundSpec`** per terrain layer (`SoilTerrain.layerSpecs`, assigned by layer name in `SoilSetup.ForLayer`):
   `Grounds/Utah_{LooseSand,Hardpack,BentoniteCrust,Gravel,Slickrock}`. Literature values for similar soils (Wong), adjusted
   for a dry desert by judgment. **Nobody has measured the URC site or our wheels: treat every number as a starting point.**

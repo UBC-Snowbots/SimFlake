@@ -34,6 +34,9 @@ Staged photo of the servicing props (rover + arm holding the hammer, astronaut w
 `<player> --world UrcAutonomySite --rover chassis2026 --rover-config arm --servicing-photo` (interactive) or `-batchmode ... --servicing-photo-shots <dir>`
 (pictures + 30-frame bursts to spot flicker; montage them with ImageMagick).
 
+Soil moved by tools (gripper fingers), no PhysX, ~20 s: `$U -batchmode -nographics -releaseCodeOptimization -projectPath rover_sim -executeMethod SimFlake.EditorTools.ToolRig.RunFromCommandLine -logFile rig.log`
+(table + PASS/FAIL in the log, exit code; `claude/arm-soil-plan.md`).
+
 Perf bench breakdown: `--perf-bench-configs baseline,soil_high,soil_ultra` runs only those configs. In a development player
 (`BuildLinux -development`) the bench also logs Unity's profiler markers per config (PhysX simulate, FixedBehaviourUpdate, contact
 reports, Camera.Render, ...) in ms/frame, and in any player the awake rigidbodies grouped by component (`claude/perf-plan.md`).

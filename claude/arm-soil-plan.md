@@ -1,6 +1,6 @@
 # Plan: the arm moves sand and soil
 
-Written 2026-12-13. **Status: phase 0 done, next is phase 1.** Tick the phases off here as they are done; when all are, fold what is still
+Written 2026-12-13. **Status: phases 0 and 1 done, next is phase 2.** Tick the phases off here as they are done; when all are, fold what is still
 useful into `arm.md` / `soil.md` and delete this file.
 
 **Goal:** when the gripper goes into the ground to pick something up, the sand moves: prints, furrows, heaps pushed ahead of the
@@ -9,6 +9,9 @@ fingers, a dent where the object lay. The sand pushes back on the fingers, and t
 **How to use this plan.** The hard choices are made and were tried out (below), so don't reopen them unless a check fails. Do one
 phase per session, in order; each ends with something that works, its checks, a commit and a rebuilt personal player. Phases 1 and 3 are the
 tricky ones (worth a higher effort level), 2, 4 and 5 are mostly wiring. If a "done when" number is missed, find out why before going on.
+
+**Test rover (user, 2026-12-13): chassis_2026 with the stepper arm** (`--rover chassis2026 --rover-config arm`). The arm rig on its carriage (`--servicing-rig arm`, the
+same Arm.prefab) is for clean numbers; each phase from 2 on must also be shown working with the arm on that rover.
 
 Read first: `soil.md` ("Working on the soil model"), `arm.md` (gripper, "In soft ground", breakage), the class comments of
 `SoilField.cs`, `ArmInSoil.cs`, `ArmBreakage.cs`, and `StoneField.UpdateGround` (a small heightfield of the visible surface that only some bodies touch).
@@ -28,7 +31,7 @@ Read first: `soil.md` ("Working on the soil model"), `arm.md` (gripper, "In soft
 |---|---|---|
 | How is soil stored? | The existing height grid, no new one | Wheels, drawing and multiplayer already use it. Limit: no tunnels or overhangs; soil over a slanted finger is pushed aside |
 | Real particles? | Only a few loose grains for looks (phase 5) | Digging simulators pair a height field with particles in the same way ([Holz 2009](https://diglib.eg.org/items/af385bbf-0595-45cb-b286-44a7dd72903a), [Servin 2021](https://link.springer.com/doi/10.1186/s40323-021-00196-3)); a full particle bed is too slow for a laptop |
-| How does a finger know which cells it is in? | A 3 mm lattice of points through each part, made once at start | No raycasts per step, works for thin fingers at any angle, runs without PhysX |
+| How does a finger know which cells it is in? | A lattice of points (3.5 mm at High) near each part's surface, made once at start | No raycasts per step, works for thin fingers at any angle, runs without PhysX |
 | How does soil push back? | A joint with a force cap per axis, its anchor dragged along when the cap is reached | The finger weighs 76 g: explicit forces are unstable on it at 5 ms. Tried in Unity: steady, see below |
 | What do objects lie on? | Each gets a small hidden heightfield of the visible, deformed ground | Tried: 33 x 33 samples cost 0.05 ms to update, the body rests, follows and sleeps |
 | Wheel model | Not touched | Its benches stay valid |
@@ -37,18 +40,21 @@ Read first: `soil.md` ("Working on the soil model"), `arm.md` (gripper, "In soft
 
 **Moving soil:** `python3 tools/soil/arm_soil_proto.py [--pics <dir>]`, the reference to port from. One closed finger (14.5 x 55 mm) dragged 20 cm:
 
-| Case | Drag, N | Biggest jump per step, N | Heap ahead, mm | Dent left, mm | Slump passes |
+| Case | Push to get there, N | Drag, N | Biggest jump per step, N | Heap ahead, mm | Dent left, mm |
 |---|---|---|---|---|---|
-| Sand, 5 cm deep, 1 cm cells (High) | 69 | 1.1 | 39 | 28 | 2.9 |
-| 5 mm cells (Ultra) | 78 | 2.1 | 44 | 28 | 7.1 |
-| 1.5 cm cells (Medium) | 69 | 2.0 | 38 | 33 | 1.8 |
-| 2.5 cm cells (Low) | 51 | 2.2 | 26 | 23 | 1.1 |
-| 0.3 m/s instead of 0.05 | 74 | 1.4 | 42 | 30 | 3.2 |
-| 2 cm deep | 24 | 0.7 | 30 | 18 | 1.6 |
-| Leaning 25 deg | 83 | 1.9 | 46 | 32 | 6.2 |
-| Bentonite, 2.5 cm deep | 68 | 1.8 | 36 | 23 | 1.8 |
+| Sand, 5 cm deep, 1 cm cells (High) | 46 | 68 | 1.1 | 38 | 28 |
+| 5 mm cells (Ultra) | 46 | 74 | 1.5 | 41 | 28 |
+| 1.5 cm cells (Medium) | 46 | 64 | 1.6 | 35 | 29 |
+| 2.5 cm cells (Low) | 35 | 44 | 1.5 | 20 | 24 |
+| 0.3 m/s instead of 0.05 | 46 | 70 | 1.0 | 40 | 29 |
+| 2 cm deep | 16 | 23 | 0.7 | 29 | 18 |
+| Leaning 25 deg | 67 | 80 | 1.4 | 44 | 31 |
+| Bentonite, 2.5 cm deep | 43 | 43 | 0.9 | 35 | 23 |
+| Hardpack, 8 mm deep | 222 | 15 | 0.6 | 19 | 6 |
+| Sand, both fingers closed | 87 | 75 | 1.3 | 42 | - |
 
-Volume is kept to 0.0001 cm³ in all of them. Closing on a 17 mm bar and lifting it leaves a dent 18 mm deep with an 11 mm rim.
+(Table redone in phase 1, after corrections to the rules, marked * below.) Volume is kept to 0.001 cm³ in all of them. Closing on a 17 mm bar and lifting it leaves a dent 17 mm deep
+with a 10 mm rim.
 
 **Pushing back:** a throwaway Unity project (a 76 g finger on springs as soft as the arm) with the joint below. In sand at 200 Hz it went 51.7 mm deep at
 50 N. The soil force worked out from the joint matched the arm's side of the balance within 1 % (down) and 3 % (sideways). Held for 1 s it didn't
@@ -61,22 +67,27 @@ A *tool* is a group of rigid parts: a finger with its pad, the hand, an object o
 
 1. **Coverage.** Drop the tool's points into the cells, each cell split 2 x 2 (3 x 3 at Medium, 4 x 4 at Low): coverage `c` = share of sub-cells hit, `y` = mean of
    their lowest points. Coverage is what makes it smooth: with whole cells a finger moved 5 cm³ at once every centimetre.
-2. **Cut.** `H` = mean level of the two rings of free cells round the tool. A cell may hold at most `cap = c y + (1 - c) max(H, y)`; what is above is cut out. Never cut rock cells (`SoilField.IsRock`).
+2. **Cut.** `H` = mean level of the two rings of free cells round the tool. A cell may hold at most `cap = c y + (1 - c) L`, `L` = the highest free cell next to it*
+   (none: `y`, a gap between tools smaller than a cell holds nothing); what is above is cut out. Never cut rock cells (`SoilField.IsRock`). With `H` for `L` the same sand fell in and was dug out again every step.
 3. **Compact.** Only soil pressed *down* to a depth it has never had before loses volume (`GroundSpec.compaction` x the downward share of the motion). Needs a new
    per-cell **`floor`**: the lowest level reached so far. Without it, sand pushed back and forth slowly vanishes.
 4. **Hand on.** The rest goes to the free ring cells, weighted by `(max(0, cos)² + 0.02) / distance²`, where cos is against the tool's motion (outward from its middle when it goes straight down).
-5. **Slump.** Slopes over the angle of repose flow, up to 12 passes, stopping once the largest move is < 0.3 mm. Soil may flow into a tool's cell only up to its `cap`, so
+5. **Slump.** Slopes over the angle of repose flow (40 % of what is too steep per pass*), up to 12 passes, stopping once the largest move is < 0.3 mm. Soil may flow into a tool's cell only up to its `cap`, so
    walls lean on the finger and the hole fills when it leaves. Two angles: soil above `floor` is loose **spoil** (new `GroundSpec.spoilAngle`: sand 33, the rest 37-38), soil below it is intact
    (`reposeAngle`). With one angle, bentonite (62 deg) piled up 12 cm high in front of a finger.
-6. Keep slumping the patch for ~0.5 s after the last tool left it, then stop.
+   Ground that always was steeper than that stays, or one touch would set a whole hillside going.
+6. Slumping goes on where soil still moves after the tools have left, then stops by itself.
 
 ## The forces
 
 `z` = level round the tool minus the cell's underside. `b` = the footprint's smaller side.
 
-- **Down (bearing):** sum over covered cells of `c x cell² x p`, `p = max(crust, (kc/b + kphi) zⁿ)`; crust only where the soil is unbroken. Soil above `floor` is spoil: use loose sand's numbers for that part of the depth.
+- **Down (bearing):** footprint area x the mean over its cells of `p = (kc/b + kphi) (z + crust and loose layer as depth)ⁿ`.
+  - Area from the points' true extents*: covered sub-cells overstate a thin finger by up to 40 %.
+  - `z` from the level the soil had before this tool raised a rim round itself* (the rim made sand 20 % too stiff); that memory fades over 3 cm of sideways motion.
+  - The crust counts (as the depth that presses as hard, like under the wheels) only while the soil is unbroken. Soil above `floor` is spoil: loose sand's numbers.
 - **Sideways (drag):** `w (½ γ z² Kp + 2 c z √Kp) (1 + min(z/w, 2))`, `w` = width across the motion, `z` from the level *ahead* (ring cells weighted by cos²), low-passed over 40 ms (raw, it jumps by 28 N
-  from cell to cell). Plus `tan(⅔ φ)` x the down force. The last bracket (a narrow blade moves a wedge wider than itself, up to 3x, as for piles) is from memory of the
+  from cell to cell). Spoil has loose sand's cohesion at most. A tool in another one's shadow (closed fingers) only counts the part of its front that is free. Plus `tan(⅔ φ)` x the down force. The last bracket (a narrow blade moves a wedge wider than itself, up to 3x, as for piles) is from memory of the
   textbooks, not looked up: ESTIMATE.
 - **Up (pulling out):** small: 0.5 N + side area x 0.2 cohesion + side friction.
 - **Acts at** the footprint's middle, `z/3` above the lowest point.
@@ -119,26 +130,38 @@ tools/arm_test.sh        # arm alone, no soil: must stay as it is
   - on a busy machine the first arm in a world stood on the terrain instead of going into the soil (5 of 6 runs with the CPU loaded, 0 of 6 now): its terrain was marked one physics step too late.
   - dropped contacts can report leftover impulses (up to 137 N), which `ArmBreakage` counted as load: `ArmInSoil.Drops` skips them.
 
-### [ ] 1. The soil-moving core, without the arm
-- `Soil/ToolSoil.cs`, plain C#: points -> coverage, cut, hand on, slump, levels, the three caps. Port `arm_soil_proto.py` step by step.
-- `SoilField.Tile.floor` (`float[]`, made only when a tool touches the tile; none = `min(0, d)`), carried through `Patch` / `Fetch` / `Store`. Read it as `min(floor, d)`, so wheels and boots needn't know about it.
-- `GroundSpec.spoilAngle`, set in the assets themselves (`Utah_*`, `Mdrs_*`) and in `SoilSetup`: a new code default doesn't reach existing assets.
-- `ToolRig` beside `WheelRig` (editor, no PhysX): the same cases as the table, on `FlatSoil`, plus µs per step.
-- **Done when:** drag, heap and dent within 10 % of the table, volume error < 0.01 cm³, < 100 µs per step for two fingers at High.
+### [x] 1. The soil-moving core, without the arm (done 2026-12-13)
+- **`Soil/ToolSoil.cs`:** `SoilTool` (shape as points, `SetPose`, its `Soil` result) and `ToolSoil.Step(field, tools, dt)`. `SoilTool.FromColliders` makes the shape from a body's colliders.
+  `SoilField.Tile.floor`, `GroundSpec.spoilAngle` as planned.
+- **`Editor/ToolRig.cs`** (~20 s): `-executeMethod SimFlake.EditorTools.ToolRig.RunFromCommandLine -releaseCodeOptimization`, exit code 1 if something is off. **Run it after any change to `ToolSoil`**; rules changed there
+  must be changed in `arm_soil_proto.py` too, and its table copied into `ToolRig.Cases`.
+- **Results:** all 11 cases of the reference within a few %, volume within 0.001 cm³ (0.000 also 37 m up, 64 m out), no garbage, at rest after the tools leave. Wheel rigs byte for byte as before, chassis_2026 bench
+  as before (sand identical, hardpack within its run-to-run scatter).
+- **The stepper arm's closed fingers** (its own hulls, 2 x 16 x 55 mm at the pads):
+
+  | Soil | 60 N pushes them in | 5 cm deep takes | Dragged there the way they close |
+  |---|---|---|---|
+  | Wash sand | 35 mm | 104 N | 67 N |
+  | Bentonite | 21 mm | 172 N | 84 N |
+  | Gravel | 6.5 mm | (1060 N) | (60 N) |
+  | Hardpack | 2.2 mm | (2760 N) | |
+
+- **Speed:** two fingers ~105 µs per soil step at High. **Step the soil every 2nd physics step** (dt 10 ms): same results, half the cost. With the arm's fingers that is ~35 µs per physics step going in and
+  115-140 while dragging 5 cm deep (the heap reaches the fingers' rack then: the worst case). Ultra costs ~4x as much: not for this laptop.
 
 ### [ ] 2. The gripper leaves its marks (it still stands on the hard box)
-- `ArmInSoil` makes tools of: each finger with its pad, the hand (`link_6`, `ee_base_link`, `link_tt`), the wrist (`link_5`). Lattice from `Collider.ClosestPoint(p) == p`, 3 mm for fingers, 4.5 mm for the rest, only points within one
-  spacing of the surface; keep it per body name (FIX ARM makes a new arm).
+- `ArmInSoil` makes tools of: each finger with its pad, the hand (`link_6`, `ee_base_link`, `link_tt`), the wrist (`link_5`). `SoilTool.FromColliders` with `ToolSoil.Spacing(cell)` (~70 ms a finger:
+  once, kept per body name, as FIX ARM makes a new arm; again when the soil quality changes: `SoilWorld.Version`). Coarser points leave gaps.
 - Limit the dropped contacts to those links; the upper arm keeps its ordinary contact with the terrain.
-- A stepper on the `SoilWorld` object, order 40 (after the wheels at -200, before `ArmBreakage` at 50). It does nothing while the gripper is > 0.45 m up, soil or ruts are off, or on a multiplayer client (`NetSession.IsClient`).
+- A stepper on the `SoilWorld` object, every 2nd physics step, order 40 (after the wheels at -200, before `ArmBreakage` at 50). It does nothing while the gripper is > 0.45 m up, soil or ruts are off, or on a multiplayer client (`NetSession.IsClient`).
 - **Done when:** `--servicing-only soil` still passes, its pictures show a print, and a new `soildrag` part (5 cm deep in sand, 20 cm along) shows a furrow with a heap. Set `SoilRenderer.target` to the gripper in the
-  test: the drawn window follows the rover, which is elsewhere.
+  test: the drawn window follows the rover, which is elsewhere. Then the same with the arm mounted on chassis_2026: pictures of the print and the furrow, and `soil ms` with and without.
 
 ### [ ] 3. The soil pushes back
 - The joint above, one per tool that is in the soil; caps from `ToolSoil`; forces to `ArmBreakage`.
 - The hard box stays for rock, and as a safety net 0.30 m down under soil that gives way.
-- **Done when** (arm rig, `--arm-strength 1` too):
-  - pushed with 60 N the tips go 51 ± 5 mm into wash sand, 26 ± 5 into bentonite, < 3 mm into hardpack;
+- **Done when** (arm rig, `--arm-strength 1` too, then on chassis_2026, whose suspension gives way as well):
+  - pushed with 60 N the closed tips go 35 ± 5 mm into wash sand, 21 ± 4 into bentonite, < 4 mm into hardpack (phase 1's table; the placeholder's 51 and 26 were for one 20 x 50 mm tip);
   - dragged 5 cm deep in sand: 55-85 N at the wrist, nothing breaks (the real motors may stall: 70 N is ~14 N m at the wrist, which has 18);
   - held still for 2 s: < 0.2 mm of drift; pulled out: < 10 N;
   - `tools/arm_test.sh` as in phase 0; breakage sees the load (its gripper mount force ≈ the soil force).
@@ -168,12 +191,13 @@ tools/arm_test.sh        # arm alone, no soil: must stay as it is
 - `SoilWorld.FixedUpdate` returns early when there are no wheels: the test rig has none, so don't hang the tool step on it.
 - Changing an object's layer or ignoring a collider pair at run time re-filters its whole body: fine for a prop with a few hulls, ~10 s for the arm. The arm uses contact modification instead.
 - `Tile.d` is relative to relief + terrain, `Patch.h` is world height. `floor` is relative, like `d`.
+- `ToolSoil` takes heights relative to its patch (`Patch.y0`) and gives world heights back. Its tools' poses are read once per step: set them all before `Step`.
 - Timing faults only show under load: run new contact tests several at a time with the CPU busy as well.
 - Use `SoilField.PeekHeight` where a read shouldn't create tiles.
 - The user often has uncommitted work: commit only your own files.
 
 ## Estimates, and what would settle them
-- All soil numbers are literature values for similar soils. Best single check: push a 15 x 55 mm block into dry sand with a luggage scale and note mm at 20, 40 and 60 N; then drag it 5 cm deep and read the scale (the sim will say ~51 mm at 60 N, and ~70 N).
+- All soil numbers are literature values for similar soils. Best single check: push a 15 x 55 mm block into dry sand with a luggage scale and note the N it takes to get 2 and 5 cm in; then drag it 5 cm deep, wide side first (the sim says 16, 46 and 68 N).
 - Spoil angles, the wedge factor of up to 3, and no grit between pad and object (it would grip less) are guesses.
 
 ## Not in this plan
