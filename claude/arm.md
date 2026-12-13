@@ -39,7 +39,7 @@ which wrist pose points the pads down).
 - **Gear ratios differ from the firmware's** (not changed): old firmware 50 / 160 / 92.3 / 43.9 / 57 / 5.18, a later Zephyr version has axis 4 at 345.1, axis 6 at 170 and the
   gripper at 100 with "double check with arm"; the sim uses 50 / 100 / 50 / 26.85 / 50 / 13.73. The firmware reads encoders on the motor side, so the real feedback wouldn't show play or flex; the sim
   publishes the joints' true angles.
-- **In soft ground** (`Robot/Arm/ArmInSoil.cs`, 2026-12-12, PLACEHOLDER until the arm works on the soil model, `TODO.md`): over soil the arm passes through the terrain and stands on a hidden
+- **In soft ground** (`Robot/Arm/ArmInSoil.cs`, 2026-12-12, PLACEHOLDER until the arm works on the soil model, plan: `arm-soil-plan.md`): over soil the arm passes through the terrain and stands on a hidden
   hard layer (physics layer 14 `ArmGround`, hits only the arm) as deep as a fingertip pushed with 60 N sinks by Bekker: wash sand 51 mm, bentonite crust
   26, gravel and talus 3, hardpack and sandstone 0 (measured 48 / 24 / 2 / 9 / 0 / 0; talus and sandstone are uneven under the box). The soil neither resists on the way in nor moves.
 - **Gripper**: closing on something builds force through the finger flex (`ArmController.fingerStiffness`, N/mm) until the motor

@@ -5,6 +5,8 @@ works) once it is done. Smaller "not done" items live in the notes (actors.md, s
 
 ## End effector and arm in the soil (digging)
 
+**Planned in detail (2026-12-13, not started): [arm-soil-plan.md](arm-soil-plan.md)**: phases, checks, a tried-out prototype (`tools/soil/arm_soil_proto.py`). Start there.
+
 The arm should dig into the sand a little. Nobody knows yet whether the lander will stand on soft sand or hardpack.
 
 - **Now (placeholder):** `Robot/Arm/ArmInSoil.cs`: the arm passes through the top layer (wash sand ~5 cm, bentonite crust 2.5, gravel 0.3, hardpack 0) and
