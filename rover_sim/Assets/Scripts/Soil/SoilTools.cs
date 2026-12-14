@@ -6,8 +6,9 @@ using UnityEngine;
 /// Runs <see cref="ToolSoil"/> in the sim: everything rigid that moves soil besides wheels and boots (the arm's gripper, <see cref="ArmInSoil"/>)
 /// adds itself here and is stepped together, about every 10 ms (every 2nd physics step at 200 Hz; the results are the same as every step, ToolRig).
 /// One per scene, on the <see cref="SoilWorld"/>'s object, made when first asked for. After the wheels' soil step, before ArmBreakage (50).
+/// The soil pushes back on the parts that are links of the arm (<see cref="SoilPush"/>), every physics step.
 /// Idle (nothing near the ground, soil at rest) it costs nothing. Not on a multiplayer client: the host's tiles come over the network.
-/// <c>--no-soil-tools</c> switches it off (for comparisons).
+/// <c>--no-soil-tools</c> switches it off, <c>--no-soil-push</c> only the pushing back (for comparisons).
 /// </summary>
 [AddComponentMenu(""), DefaultExecutionOrder(40)]
 public class SoilTools : MonoBehaviour
@@ -22,11 +23,22 @@ public class SoilTools : MonoBehaviour
         public bool active;
         /// <summary>Its shape and what the soil did to it in the last soil step; null until it first came near the ground.</summary>
         public SoilTool Tool { get; internal set; }
-        internal float cell; internal bool was;
+        /// <summary>The soil's push on it in the last physics step, N (world; only for links of an arm), and where that acts.</summary>
+        public Vector3 Force => push != null ? push.Force : Vector3.zero;
+        public Vector3 Point => push != null ? push.Point : frame != null ? frame.position : Vector3.zero;
+        internal float cell; internal bool was; internal SoilPush push; internal SoilTool.Result held;
+        /// <summary>The joint to the soil made anew in the next step (the articulation its link is in was).</summary>
+        public void Let() { push?.Destroy(); push = null; }
+        internal void Drop() { Let(); held = default; }
         public Part(string name, Transform frame, Collider[] colliders) { this.name = name; this.frame = frame; this.colliders = colliders; }
     }
 
     public static bool On = Array.IndexOf(Environment.GetCommandLineArgs(), "--no-soil-tools") < 0;
+    /// <summary>The soil pushes back on the arm's links. Off: it only moves, and <see cref="ArmInSoil"/> stops the gripper.</summary>
+    public static bool PushBack = On && Array.IndexOf(Environment.GetCommandLineArgs(), "--no-soil-push") < 0;
+    /// <summary>The soil moves and pushes back here and now (not with ruts or soil off, not on a multiplayer client).</summary>
+    public static bool Resists => PushBack && Works(SoilWorld.Instance);
+    static bool Works(SoilWorld w) => On && w != null && w.Active && w.ruts && !SimFlake.Net.NetSession.IsClient;
     /// <summary>Time spent here (Stopwatch ticks) and soil steps done, for profiling. (Also in <see cref="SoilWorld.SoilTicks"/>.)</summary>
     public static long Ticks, Steps;
     /// <summary>Of that, making the parts' shapes (once each, when they first come near the ground or the grid's cells change).</summary>
@@ -48,20 +60,41 @@ public class SoilTools : MonoBehaviour
     int count;
 
     public void Add(Part p) { if (!parts.Contains(p)) parts.Add(p); }
-    public void Remove(Part p) => parts.Remove(p);
+    public void Remove(Part p) { parts.Remove(p); p.Drop(); }
     public int Count => parts.Count;
+
+    void OnDisable() { foreach (var p in parts) p.Drop(); }
 
     void FixedUpdate()
     {
-        var w = SoilWorld.Instance;
-        if (!On || w == null || !w.Active || !w.ruts || SimFlake.Net.NetSession.IsClient) return;
-        int every = Mathf.Max(1, Mathf.RoundToInt(Interval / Time.fixedDeltaTime));
-        if (++count % every != 0) return;
-        now.Clear(); bool made = false;
-        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        var w = SoilWorld.Instance; float dt = Time.fixedDeltaTime;
+        if (!Works(w)) { foreach (var p in parts) p.Drop(); return; }
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); bool busy = false;
+        foreach (var p in parts) if (p.push != null) { p.push.Read(dt); if (p.push.Jumped) p.held = default; busy = true; }
+        int every = Mathf.Max(1, Mathf.RoundToInt(Interval / dt));
+        if (++count % every == 0) busy |= Move(w, dt * every);
         foreach (var p in parts)
         {
-            if (!p.active || p.frame == null) { p.was = false; continue; }
+            if (!PushBack || !p.active || p.frame == null) { if (p.push != null) p.Drop(); continue; }
+            if (p.push == null)
+            {
+                if (!p.held.inSoil || !p.frame.TryGetComponent(out ArticulationBody b)) continue;
+                p.push = new SoilPush(p.name, b);
+            }
+            p.push.Set(p.held, dt);
+        }
+        if (!busy) return;
+        long t = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+        Ticks += t; SoilWorld.SoilTicks += t;
+    }
+
+    // One soil step. False: nothing to do.
+    bool Move(SoilWorld w, float dt)
+    {
+        now.Clear(); bool made = false;
+        foreach (var p in parts)
+        {
+            if (!p.active || p.frame == null) { p.was = false; p.held = default; continue; }
             if (p.Tool == null || p.cell != w.Field.cell)
             {
                 if (made) { p.was = false; continue; }      // one per step, or the gripper coming near the ground costs a frame (20 ms for all four)
@@ -76,9 +109,10 @@ public class SoilTools : MonoBehaviour
             p.Tool.SetPose(p.frame.position, p.frame.rotation);
             now.Add(p.Tool);
         }
-        if (now.Count == 0 && !Soil.Busy) return;
-        Soil.Step(w.Field, now, Time.fixedDeltaTime * every);
-        long dt = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
-        Ticks += dt; Steps++; SoilWorld.SoilTicks += dt;
+        if (now.Count == 0 && !Soil.Busy) return false;
+        Soil.Step(w.Field, now, dt);
+        foreach (var p in parts) if (p.was) p.held = p.Tool.Soil;      // (a part whose shape is being made again keeps what it had)
+        Steps++;
+        return true;
     }
 }

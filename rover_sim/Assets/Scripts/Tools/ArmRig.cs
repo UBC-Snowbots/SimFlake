@@ -47,7 +47,7 @@ public sealed class ArmRig : PadRig
     /// <summary>The farthest the plan itself was from what was asked (joints at their stops), since the last ResetPeaks: m, rad.</summary>
     public float PlanOff { get; private set; }
     public float PlanTurn { get; private set; }
-    public Vector3 Force => force;
+    public override Vector3 Force => force;
     public ArmController Arm => arm;
 
     public override Vector3 TargetPos => aimP;
@@ -467,7 +467,7 @@ public sealed class ArmRig : PadRig
     }
 
     /// <summary>Debug: the plan and what it is off by.</summary>
-    public string State => $"joints {string.Join(" ", s.Skip(4).Select(v => (v * Mathf.Rad2Deg).ToString("0")))}, carriage {string.Join(" ", s.Take(4).Select(v => v.ToString("0.000")))}, plan off {PlanOff * 1000:0.0} mm {PlanTurn * Mathf.Rad2Deg:0.0} deg, nudge {(biasP * 1000).ToString("F1")} {biasR.magnitude * Mathf.Rad2Deg:0.0} deg, feels {force.ToString("F0")} {torque.ToString("F1")}; {Touched}";
+    public string State => $"joints {string.Join(" ", s.Skip(4).Select(v => (v * Mathf.Rad2Deg).ToString("0")))}, carriage {string.Join(" ", s.Take(4).Select(v => v.ToString("0.000")))}, plan off {PlanOff * 1000:0.0} mm {PlanTurn * Mathf.Rad2Deg:0.0} deg, nudge {(biasP * 1000).ToString("F1")} {biasR.magnitude * Mathf.Rad2Deg:0.0} deg, feels {force.ToString("F0")} {torque.ToString("F1")}, soil {(arm.TryGetComponent(out ArmInSoil s0) ? s0.SoilForce : Vector3.zero).ToString("F0")}; {Touched}";
 
     /// <summary>Debug: where the pads and a held body touch, in the grip frame (mm), and how hard.</summary>
     public string Touching(Rigidbody b)

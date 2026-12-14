@@ -25,7 +25,7 @@ fixed, and what is still open). `CLAUDE.md` keeps a short overview and a pointer
 | [drive-physics.md](drive-physics.md) | Drivetrain model (DriveWheel, motor/wheel/ground specs), physics settings, tyre rays vs colliders, bench, masses, results, dead motors, start-up |
 | [soil.md](soil.md) | Soil model (WheelSoilModel, SoilField, GroundSpecs, quality presets, rendering, numerics), results, and how it was built (iteration loop, mistakes not to repeat) |
 | [arm.md](arm.md) | Arm: stepper model, gripper, collisions, breakage strengths, mounting on the rover, arm camera, tests |
-| [arm-soil-plan.md](arm-soil-plan.md) | PLAN, phases 0-2 done: the arm and the objects it picks up move the soil (furrows, heaps, dents) and the soil pushes back; decisions, rules, forces, phases with checks; prototype `tools/soil/arm_soil_proto.py` |
+| [arm-soil-plan.md](arm-soil-plan.md) | PLAN, phases 0-3 done: the arm and the objects it picks up move the soil (furrows, heaps, dents) and the soil pushes back; decisions, rules, forces, phases with checks; prototype `tools/soil/arm_soil_proto.py` |
 | [chassis-breakage.md](chassis-breakage.md) | Wheels / bogies / rockers / mast coming off: load model, strengths, repair, measured peaks |
 | [players.md](players.md) | Windows and macOS player builds from Linux; releases, the launcher, updates |
 | [multiplayer.md](multiplayer.md) | Multiplayer: decisions (downloaded players, one host, own sync on LiteNetLib), where the host can run (gerald bench), how to host / join, protocol and sync, `--net-test`, results, phases 2-4 |

@@ -20,6 +20,8 @@ public abstract class PadRig
     /// <summary>The load the job puts on the pads since the last <see cref="ResetPeaks"/>, N and N m.</summary>
     public float PeakForce { get; protected set; }
     public float PeakTorque { get; protected set; }
+    /// <summary>The load on the pads now (smoothed over ~50 ms), N, world: what pushes on them. Zero for a rig that can't feel it.</summary>
+    public virtual Vector3 Force => Vector3.zero;
     /// <summary>Called after every physics step while the rig moves or waits (traces, pictures).</summary>
     public Action OnStep;
     public virtual void ResetPeaks() { PeakForce = PeakTorque = 0; }

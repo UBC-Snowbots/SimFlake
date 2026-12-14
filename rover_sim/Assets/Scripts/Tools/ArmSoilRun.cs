@@ -12,6 +12,7 @@ using UnityEngine;
 ///     [--arm-soil-at x,z] [--arm-soil-depth 0.04] [--arm-soil-film 10]
 /// (-nographics: numbers only). It starts where the world puts the rover (the sand lane in SoilYard); --arm-soil-at puts it elsewhere
 /// first (the other lanes: x = -12 hardpack, 0 bentonite, 12 gravel, 24 slickrock). --arm-soil-film: that many pictures a second of it all.
+/// Where the soil pushes back (not with <c>--no-soil-push</c>), how hard, too: <see cref="SoilPushChecks"/>.
 /// Logs PASS / FAIL lines; exit code 1 if any failed.
 /// </summary>
 public class ArmSoilRun : MonoBehaviour
@@ -55,9 +56,12 @@ public class ArmSoilRun : MonoBehaviour
 
         // a spot ahead of the rover it can work at, pads pointing down
         Transform baseT = arm.GetComponentsInChildren<ArticulationBody>().First(b => b.name == "link_0").transform;
-        double[] q = null; string how = ""; float depth = F("--arm-soil-depth", 0.04f); Vector3 drag = default; Quaternion down = default;
-        foreach (var (ahead, across) in new[] { 0f, -0.1f, 0.1f, -0.2f, 0.2f }.SelectMany(x => new[] { 0.65f, 0.6f, 0.7f, 0.55f }.Select(z => (z, x))))
+        // where the soil pushes back the arm gives: to push with 80 N, or drag 5 cm deep, it is sent 2-3 cm further down than it gets
+        double[] q = null; string how = ""; float deepest = 0.04f; float depth = F("--arm-soil-depth", 0.04f); Vector3 drag = default; Quaternion down = default;
+        bool mixed = false;       // only if there is no spot with one kind of soil (the URC site, from where the rover starts)
+        foreach (var (any, sent, ahead, across) in new[] { false, true }.SelectMany(any => (SoilTools.PushBack ? new[] { 0.08f, 0.06f, 0.04f } : new[] { 0.04f }).SelectMany(s => new[] { 0f, -0.1f, 0.1f, -0.2f, 0.2f }.SelectMany(x => new[] { 0.65f, 0.6f, 0.7f, 0.55f }.Select(z => (any, s, z, x))))))
         {
+            deepest = sent;
             foreach (int turn in new[] { 0, 90 })
             {
                 q = null;
@@ -67,15 +71,18 @@ public class ArmSoilRun : MonoBehaviour
                     .SelectMany(o => Physics.OverlapSphere(spot + heading * new Vector3(o.Item1, 0, o.Item2), 0.05f, ~0, QueryTriggerInteraction.Ignore))
                     .FirstOrDefault(c => !(c is TerrainCollider) && c.GetComponentInParent<RoverPayload>() == null && c.gameObject.layer != 14);
                 if (lies != null) { how = $"{lies.name} lies there"; continue; }
+                // one kind of soil (where two meet is fine for the arm, not for comparing numbers)
+                var one = w.FindBase(spot.x, spot.z).SpecAt(spot.x, spot.z);
+                if (new[] { (0.16f, 0.14f), (-0.14f, 0.14f), (0.16f, -0.15f), (-0.14f, -0.15f), (0f, -0.15f) }.Any(o => { Vector3 c = spot + heading * new Vector3(o.Item1, 0, o.Item2); return w.FindBase(c.x, c.z)?.SpecAt(c.x, c.z) != one; })) { how = "two soils meet there"; if (!any) continue; mixed = true; } else mixed = false;
                 // the grip frame: z down, x (the way the fingers close) across the rover, or along it
                 down = Quaternion.LookRotation(Vector3.down, heading * (turn == 0 ? Vector3.forward : Vector3.right));
                 q = rig.Plan(spot + Vector3.up * 0.12f, down, spot.y, out how);
                 // and everywhere else it will be sent: the furrow nearer the rover, the pick-up further out, the pokes beside it
-                foreach (var (x, z, h) in new[] { (-0.1f, -0.11f, -0.04f), (0.2f, -0.11f, 0.2f), (0f, 0.1f, -0.03f), (0f, 0.1f, 0.12f), (0.13f, 0f, 0.14f), (0.13f, 0f, -0.04f) })
-                    if (q != null && rig.Plan(spot + heading * new Vector3(x, h, z), down, spot.y, out how) == null) q = null;
+                foreach (var (x, z, h) in new[] { (-0.1f, -0.11f, -sent), (0.1f, -0.11f, -sent), (0f, 0f, -sent), (0.2f, -0.11f, 0.2f), (0f, 0.1f, -0.03f), (0f, 0.1f, 0.12f), (0.13f, 0f, 0.14f), (0.13f, 0f, -0.04f) })
+                    if (q != null && rig.Plan(spot + heading * new Vector3(x, h, z), down, spot.y + Mathf.Min(0, h + 0.04f), out how) == null) q = null;
                 if (q != null) break;
             }
-            if (q != null) { Info($"{mc.transform.root.name} on {w.FindBase(spot.x, spot.z).SpecAt(spot.x, spot.z)?.name}, the arm's base {Mm(baseT.position.y - spot.y)} over the ground, works {ahead:0.00} m ahead of it, {across:0.00} to the right: {how}"); break; }
+            if (q != null) { Info($"{mc.transform.root.name} on {w.FindBase(spot.x, spot.z).SpecAt(spot.x, spot.z)?.name}, the arm's base {Mm(baseT.position.y - spot.y)} over the ground, works {ahead:0.00} m ahead of it, {across:0.00} to the right, down to {Mm(deepest)} under the ground: {how}"); break; }
         }
         if (q == null) { Check(false, "the arm reaches no spot on the ground ahead of the rover: " + how); Finish(); yield break; }
         view = heading; drag = down * Vector3.right; if (Vector3.Dot(drag, heading * Vector3.right) < 0) drag = -drag;
@@ -97,15 +104,22 @@ public class ArmSoilRun : MonoBehaviour
         double v0 = Volume(), c0 = SoilTools.Get().Soil.Compacted;
         yield return Shot("over_it", Cam(0, 0.42f), spot + Vector3.up * 0.03f);
 
+        {
+            Vector3 b0 = baseT.position; float rock = 0; var was = rig.OnStep; rig.OnStep = () => { was(); rock = Mathf.Max(rock, (baseT.position - b0).magnitude); };
+            yield return rig.Wait(2f); rig.OnStep = was;
+            Info($"hovering for 2 s, the arm's base moves {rock * 1000:0.000} mm (the rover on its wheels)");
+        }
         // 1. pushed in and pulled out
+        bool gives = spec != null && spec.deformable, pushes = gives && SoilTools.PushBack && SoilTools.On;
+        var push = new SoilPushChecks(rig, arm, spec, spec != null ? spec.name : "ground", false, Check, Info) { Mixed = mixed };
+        if (mixed) Info("two soils meet where it works: the drag is only logged");
         rig.ResetPeaks();
-        yield return rig.MoveTo(Above(0, -depth), down, 0.05f, () => rig.PeakForce > 80);
+        if (pushes) yield return push.In(spot); else yield return rig.MoveTo(Above(0, -depth), down, 0.05f, () => rig.PeakForce > 80);
         float deep = spot.y - Lowest(parts), peak = rig.PeakForce;
         Info($"pushed {Mm(deep)} in, {peak:0} N; {string.Join(", ", parts.Where(p => p.Tool != null && p.Tool.Soil.inSoil).Select(p => $"{p.name} {Mm(p.Tool.Soil.Depth)} deep"))}");
         yield return Shot("in", Cam(0, 0.42f), spot + Vector3.up * 0.02f);
-        yield return rig.MoveTo(Above(0, 0.08f), down, 0.08f);
+        if (pushes) { yield return push.Out(0.08f); push.Unbroken("pushing it in"); } else yield return rig.MoveTo(Above(0, 0.08f), down, 0.08f);
         yield return Shot("print", Cam(0, 0.4f), spot);
-        bool gives = spec != null && spec.deformable;
         float dent = Dent(spot, 0.06f, out float rim);
         Check(!gives || deep < 0.008f || dent > 0.4f * deep, $"the print: {Mm(dent)} deep, rim {Mm(rim)} high, after going {Mm(deep)} in");
 
@@ -114,9 +128,13 @@ public class ArmSoilRun : MonoBehaviour
         Vector3 At(float x, float h) => Above(x, h) - fwd;
         yield return rig.MoveTo(At(-len / 2, 0.06f), down, 0.1f);
         rig.ResetPeaks();
-        yield return rig.MoveTo(At(-len / 2, -depth * 0.85f), down, 0.05f, () => rig.PeakForce > 60);
-        // off the hard layer under the soil: dragged along pressed onto that, its friction stalls the base motor
-        if (rig.Force.y > 20) yield return rig.MoveTo(rig.PalmPos + Vector3.up * 0.002f, down, 0.02f);
+        if (pushes) yield return push.Down(At(-len / 2, 0), drag * len, SoilPushChecks.DragDepth, spec != null && spec.name.Contains("Sand") ? 110 : SoilPushChecks.Push, false);
+        else
+        {
+            yield return rig.MoveTo(At(-len / 2, -depth * 0.85f), down, 0.05f, () => rig.PeakForce > 60);
+            // no push back: off the hard layer under the soil. Dragged along pressed onto that, its friction stalls the base motor
+            if (rig.Force.y > 20) yield return rig.MoveTo(rig.PalmPos + Vector3.up * 0.002f, down, 0.02f);
+        }
         long t0 = SoilTools.Ticks, n0 = SoilTools.Steps, all0 = SoilWorld.SoilTicks; float from = Time.fixedTime; rig.ResetPeaks();
         float went = 0; int wentN = 0;      // how deep the tips really are in the middle of it
         var film0 = rig.OnStep; var path = new System.Text.StringBuilder(); int every = 0; var ais = arm.GetComponent<ArmInSoil>();
@@ -127,13 +145,13 @@ public class ArmSoilRun : MonoBehaviour
             if (along > -0.03f && along < 0.05f && !float.IsInfinity(l)) { went += spot.y - l; wentN++; }
             if (every++ % 200 == 0) path.Append($" [{Vector3.Dot(rig.TargetPos - spot, drag) * 1000:0}/{Vector3.Dot(rig.PalmPos - spot, drag) * 1000:0}: aim {(spot.y - rig.TargetPos.y + tipOff) * 1000:0} tips {(spot.y - rig.PalmPos.y + tipOff) * 1000:0} hard {ais.Depth * 1000:0} mm, {rig.Force.ToString("0")} N, lost {string.Join(",", Enumerable.Range(0, 6).Select(i => arm.Drive(i).lostSteps))}]");
         };
-        yield return rig.MoveBy(drag * len, 0.05f);        // as deep as it got
+        if (pushes) yield return push.Along(drag, len); else yield return rig.MoveBy(drag * len, 0.05f);        // as deep as it got
         rig.OnStep = film0; went /= Mathf.Max(1, wentN);
         Info("along the drag, wanted/real mm:" + path);
         float ms = (float)((SoilTools.Ticks - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency), steps = (Time.fixedTime - from) / Time.fixedDeltaTime;
         Info($"dragged 20 cm, {rig.PeakForce:0} N at most; moving the soil took {ms / steps:0.000} ms per physics step ({ms / Math.Max(1, SoilTools.Steps - n0):0.000} per soil step), wheels {(float)((SoilWorld.SoilTicks - all0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency) / steps - ms / steps:0.000}");
         yield return Shot("dragged", Cam(0, 0.5f) - fwd, spot - fwd);
-        yield return rig.MoveTo(At(len / 2, 0.1f), down, 0.08f);
+        if (pushes) yield return push.Out(0.1f, 12); else yield return rig.MoveTo(At(len / 2, 0.1f), down, 0.08f);
         yield return rig.MoveTo(At(len / 2 + 0.1f, 0.2f), down, 0.15f);
         yield return Shot("furrow", Cam(0, 0.5f) - fwd, spot - fwd);
         yield return Shot("furrow_top", spot - fwd + Vector3.up * 0.55f - heading * Vector3.forward * 0.12f, spot - fwd);
@@ -176,19 +194,19 @@ public class ArmSoilRun : MonoBehaviour
         {
             yield return rig.MoveTo(at + Vector3.up * 0.06f, down, 0.15f);
             if (rig.Off > 0.015f) { Check(false, $"{what}: the arm is {Mm(rig.Off)} from where it was sent"); yield break; }
-            double m0 = SoilTools.Get().Soil.Moved; rig.ResetPeaks(); float low = float.MaxValue;
+            double m0 = SoilTools.Get().Soil.Moved; rig.ResetPeaks(); float low = float.MaxValue, ground = SoilPushChecks.Ground(at);
             rig.OnStep = () => low = Mathf.Min(low, Lowest(arm.GetComponent<ArmInSoil>().Parts));
             // down until it is 2 cm in, or the ground holds it (the wrist may have lost steps: how far down that is isn't known)
-            yield return rig.MoveTo(new Vector3(at.x, spot.y + tipOff - 0.08f, at.z), down, 0.05f, () => rig.PeakForce > 60 || spot.y - low > 0.02f);
+            yield return rig.MoveTo(new Vector3(at.x, spot.y + tipOff - 0.08f, at.z), down, 0.05f, () => rig.PeakForce > 60 || ground - low > 0.02f);
             rig.OnStep = null;
-            float tips = rig.PalmPos.y - tipOff - spot.y;
-            // firm ground (gravel): the hard layer holds it before the tips are in the soil at all
-            bool held = low > spot.y + 0.01f && rig.PeakForce > 60 && Mathf.Abs(tips) < 0.015f;
-            if (held) low = spot.y;
+            float tips = rig.PalmPos.y - tipOff - ground;
+            // no push back, firm ground (gravel): the hard layer holds it before the tips are in the soil at all
+            bool held = !SoilTools.PushBack && low > ground + 0.01f && rig.PeakForce > 60 && Mathf.Abs(tips) < 0.015f;
+            if (held) low = ground;
             yield return rig.MoveTo(at + Vector3.up * 0.06f, down, 0.15f);
             float dent = Dent(at, 0.05f, out _);
             float cm3 = (float)(SoilTools.Get().Soil.Moved - m0) * 1e6f;
-            Check(low < spot.y + 0.01f && (spot.y - low < 0.008f || cm3 > 0 && dent > 0.3f * (spot.y - low)), $"{what}: {w.Field.cell * 1000:0} mm cells, {string.Join(" + ", arm.GetComponent<ArmInSoil>().Parts.Select(p => $"{p.name} {p.Tool?.Points ?? 0}"))} points, in {Mm(spot.y - low)} {(held ? $", held at the surface (tips {Mm(tips)} over it)" : "")}, dent {Mm(dent)}, {cm3:0} cm3 moved");
+            Check(low < ground + 0.01f && (ground - low < Mathf.Max(0.008f, w.Field.cell / 2) || cm3 > 0 && dent > 0.3f * (ground - low)), $"{what}: {w.Field.cell * 1000:0} mm cells, {string.Join(" + ", arm.GetComponent<ArmInSoil>().Parts.Select(p => $"{p.name} {p.Tool?.Points ?? 0}"))} points, in {Mm(ground - low)} {(held ? $", held at the surface (tips {Mm(tips)} over it)" : "")}, dent {Mm(dent)}, {cm3:0} cm3 moved");
         }
         yield return rig.Close();
         // pushed against firm ground its motors lost steps and it drifted into another posture: start from a fresh plan
@@ -203,14 +221,28 @@ public class ArmSoilRun : MonoBehaviour
             yield return Poke("soil quality " + q, over);
         }
         w.SetQuality(was); yield return rig.Wait(0.5f);
-        // a fresh arm, in its home pose; then one finger of it broken off (there: in any other pose the whole arm comes apart, claude/TODO.md)
-        var fresh = arm.GetComponent<ArmBreakage>().Repair();
+        // the rover lifted 5 cm and dropped with the gripper in the soil, as FIX CHASSIS does: that is no motion through the soil
+        var arms = arm.GetComponent<ArmBreakage>(); var root = ArticulationMemory.Root(arm.Joint(0)); float most = 0;
+        yield return rig.MoveTo(over + Vector3.up * 0.06f, down, 0.15f);
+        rig.ResetPeaks(); yield return rig.MoveTo(new Vector3(over.x, spot.y + tipOff - 0.06f, over.z), down, 0.03f, () => arm.GetComponent<ArmInSoil>().SoilForce.magnitude > 40);
+        float before = arm.GetComponent<ArmInSoil>().SoilForce.magnitude; arms.ResetPeaks();
+        root.TeleportRoot(root.transform.position + Vector3.up * 0.06f, root.transform.rotation); root.velocity = root.angularVelocity = Vector3.zero; arms.Moved();
+        rig.OnStep = () => most = Mathf.Max(most, arm.GetComponent<ArmInSoil>().SoilForce.magnitude);
+        yield return rig.Wait(1.5f); rig.OnStep = null;
+        Check(!arms.AnyBroken, $"the rover lifted 6 cm and dropped with the gripper in the soil: {before:0} N before, {most:0} N at most as it lands, nothing breaks (most loaded {arms.links.Max(l => l.peak) * 100:0} %)");
+        // a finger breaks off with the arm bent and the gripper pushed into the soil: the rest of it holds, in the soil too
+        var b = arm.GetComponent<ArmBreakage>(); int Parts(Component a) => a.GetComponent<ArmInSoil>().Parts.Count;
+        yield return rig.MoveTo(over + Vector3.up * 0.06f, down, 0.15f);
+        rig.ResetPeaks(); yield return rig.MoveTo(new Vector3(over.x, spot.y + tipOff - 0.06f, over.z), down, 0.03f, () => arm.GetComponent<ArmInSoil>().SoilForce.magnitude > 40);
+        Vector3 was0 = rig.PalmPos; float force = arm.GetComponent<ArmInSoil>().SoilForce.magnitude;
+        b.Break(b.links.First(l => l.name == "finger_left"));
+        yield return rig.Wait(1.5f);
+        Check(b.links.Count(l => l.broken) == 1 && (rig.PalmPos - was0).magnitude < 0.03f, $"a finger broken off while {force:0} N push on the gripper: {b.links.Count(l => l.broken)} part(s) off, the hand moved {Mm((rig.PalmPos - was0).magnitude)}, the soil now gives {arm.GetComponent<ArmInSoil>().SoilForce.magnitude:0} N");
+        Check(Parts(b) == 3 && !b.GetComponent<ArmInSoil>().Parts.Any(p => p.name == "finger_left"), $"the soil works with {string.Join(", ", b.GetComponent<ArmInSoil>().Parts.Select(p => p.name))}");
+        yield return rig.MoveTo(over + Vector3.up * 0.1f, down, 0.1f);
+        var fresh = b.Repair();
         for (int i = 0; i < 300; i++) yield return new WaitForFixedUpdate();
-        int Parts() => fresh.GetComponent<ArmInSoil>().Parts.Count;
-        Check(fresh.gameObject != arm && Parts() == 4 && SoilTools.Get().Count <= 4, $"after FIX ARM: {Parts()} parts on the new arm, {SoilTools.Get().Count} in the soil's list (the old arm's are gone)");
-        fresh.Break(fresh.links.First(l => l.name == "finger_left"));
-        for (int i = 0; i < 300; i++) yield return new WaitForFixedUpdate();
-        Check(Parts() == 3 && !fresh.GetComponent<ArmInSoil>().Parts.Any(p => p.name == "finger_left"), $"a finger broken off: the soil works with {string.Join(", ", fresh.GetComponent<ArmInSoil>().Parts.Select(p => p.name))}");
+        Check(fresh.gameObject != arm && Parts(fresh) == 4 && SoilTools.Get().Count <= 4 && !fresh.AnyBroken, $"after FIX ARM: {Parts(fresh)} parts on the new arm, {SoilTools.Get().Count} in the soil's list (the old arm's are gone)");
     }
 
     void Finish() { Debug.Log($"[ArmSoil] done: {(fails == 0 ? "PASS" : fails + " FAILED")} ({dir})"); Application.Quit(fails == 0 ? 0 : 1); }

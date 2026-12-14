@@ -37,6 +37,9 @@ public class ArmLinkContacts : MonoBehaviour
         forces.Add(f);
     }
 
+    /// <summary>A force on the link that is no contact (the soil it is in, <see cref="SoilPush"/>). Between the physics step and ArmBreakage.</summary>
+    public void AddForce(Vector3 point, Vector3 force, string from) { points.Add(point); forces.Add(force); lastOther = from; }
+
     /// <summary>Called by ArmBreakage after reading (callbacks of one step arrive before the next FixedUpdate).</summary>
     public void Clear() { points.Clear(); forces.Clear(); }
 }

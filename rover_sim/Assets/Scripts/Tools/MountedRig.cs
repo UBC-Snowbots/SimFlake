@@ -16,7 +16,7 @@ public sealed class MountedRig : PadRig
     Vector3 aimP, force, torque, tareF, tareT; Quaternion aimR; bool free = true;
 
     public ArmController Arm => arm;
-    public Vector3 Force => force;
+    public override Vector3 Force => force;
     public override Vector3 TargetPos => aimP;
     public override Quaternion TargetRot => aimR;
     public override Vector3 PalmPos => ArmRig.Palm(hand).p;

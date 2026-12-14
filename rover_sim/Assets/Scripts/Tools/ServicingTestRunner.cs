@@ -100,6 +100,7 @@ public class ServicingTestRunner : MonoBehaviour
         if (only != null && Do("friction")) yield return FrictionProbe();
         if (withArm && SoilWorld.Instance != null && Do("soil")) yield return SoilWorld.Instance.Active ? Soil() : SoilOff();
         if (withArm && only != null && Do("soildrag") && SoilWorld.Instance != null && SoilWorld.Instance.Active) yield return SoilDrag();
+        if (withArm && only != null && Do("soilgrip") && SoilWorld.Instance != null && SoilWorld.Instance.Active) yield return SoilGrip();
         if (Do("lift")) yield return Lifts();
         if (Do("controls")) yield return Controls();
 
@@ -523,7 +524,10 @@ public class ServicingTestRunner : MonoBehaviour
     }
 
     // ---- soil (arm only, on a world with soil) ---------------------------------------------------------------------------------
-    /// <summary>The closed fingers pushed into the ground: they go in as deep as that soil lets a fingertip (ArmInSoil), then it holds.</summary>
+    SoilPushChecks PushChecks(string soil, GroundSpec spec) => new SoilPushChecks(rig, ((ArmRig)rig).Arm, spec, soil, ArmRig.Strength > 2, Check, Info);
+
+    /// <summary>The closed fingers pushed into the ground: they go in as deep as 60 N push them in that soil, stay there and come out again.
+    /// (<c>--no-soil-push</c>, and on rock: as deep as the hard layer under the soil is, <see cref="ArmInSoil"/>, then that holds.)</summary>
     IEnumerator Soil()
     {
         var w = SoilWorld.Instance; var spots = SoilSpots();
@@ -533,6 +537,15 @@ public class ServicingTestRunner : MonoBehaviour
             float top = w.SurfaceHeight(p), want = Mathf.Max(ArmInSoil.Sinkage(spec), top - ((SoilTerrain)w.FindBase(p.x, p.z)).BaseHeight(p.x, p.z) + 0.002f);
             var down = Quaternion.LookRotation(Vector3.down, Vector3.forward);
             yield return NewRig(new Vector3(p.x, top + 0.12f, p.z), down, 0, false, Vector3.right);
+            if (SoilTools.PushBack && SoilTools.On && spec.deformable)
+            {
+                var push = PushChecks("soil " + kv.Key, spec);
+                Trace("soil", () => $"tips {Mm(push.Deep)} under the surface, {(rig as ArmRig)?.State}");
+                yield return push.In(p);
+                yield return Shot("soil_" + kv.Key, ((ArmRig)rig).Arm.Joint(5).transform, new Vector3(0.5f, 0.1f, -0.5f), new Vector3(0, -0.15f, 0));
+                yield return push.Out(); push.Unbroken("pushing it in");
+                continue;
+            }
             Info($"soil {kv.Key}: {(rig is ArmRig q ? q.Arm.GetComponent<ArmInSoil>().Depth * 1000 : 0):0.0} mm to the hard layer; the surface is {Mm(top - ((SoilTerrain)w.FindBase(p.x, p.z)).BaseHeight(p.x, p.z))} above it");
             Trace("soil", () => $"tips {Mm(top - (rig.PalmPos.y - TipAhead))} under the surface, {(rig as ArmRig)?.State}");
             rig.ResetPeaks();
@@ -566,7 +579,8 @@ public class ServicingTestRunner : MonoBehaviour
         return spots;
     }
 
-    /// <summary>The closed fingers 45 mm into wash sand and 20 cm through it: a furrow, a heap at its end, and all the sand still there.</summary>
+    /// <summary>The closed fingers 5 cm into wash sand and 20 cm through it: a furrow, a heap at its end, and all the sand still there. Where the soil
+    /// pushes back, its force too: first without a push down on the fingers, then beside it still pressed down as hard as getting there took.</summary>
     IEnumerator SoilDrag()
     {
         var w = SoilWorld.Instance; Vector3 p = SoilSpots()["Mdrs_WashSand"].p; float top = w.SurfaceHeight(p);
@@ -575,12 +589,16 @@ public class ServicingTestRunner : MonoBehaviour
         yield return NewRig(mark.position + new Vector3(-0.1f, 0.12f, 0), Quaternion.LookRotation(Vector3.down, Vector3.forward), 0, false, Vector3.forward);
         double Sum() { double s = 0; foreach (var t in w.Field.Tiles) foreach (float d in t.d) s += d; return s * w.Field.cell * w.Field.cell; }
         double v0 = Sum(), c0 = SoilTools.Get().Soil.Compacted;
-        yield return rig.MoveBy(Vector3.down * (0.12f - TipAhead + 0.045f), 0.05f, () => rig.PeakForce > 80);
-        long t0 = SoilTools.Ticks; int n = 0; rig.ResetPeaks(); rig.OnStep = () => n++;
-        yield return rig.MoveBy(Vector3.right * 0.2f, 0.05f);
-        rig.OnStep = null; float ms = (float)((SoilTools.Ticks - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency) / n, force = rig.PeakForce;
+        var push = SoilTools.PushBack && SoilTools.On ? PushChecks("soil drag", ((SoilTerrain)w.FindBase(p.x, p.z)).SpecAt(p.x, p.z)) : null;
+        Trace("drag", () => push != null ? $"tips {Mm(push.Deep)} under the surface, {(rig as ArmRig)?.State}" : (rig as ArmRig)?.State);
+        var trace = rig.OnStep;
+        if (push != null) yield return push.Down(mark.position + Vector3.left * 0.1f, Vector3.right * 0.2f, SoilPushChecks.DragDepth, 180, true);
+        else yield return rig.MoveBy(Vector3.down * (0.12f - TipAhead + 0.045f), 0.05f, () => rig.PeakForce > 80);
+        long t0 = SoilTools.Ticks; int n = 0; rig.ResetPeaks(); rig.OnStep = () => { n++; trace?.Invoke(); };
+        if (push != null) yield return push.Along(Vector3.right, 0.2f); else yield return rig.MoveBy(Vector3.right * 0.2f, 0.05f);
+        rig.OnStep = trace; float ms = (float)((SoilTools.Ticks - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency) / n, force = rig.PeakForce;
         yield return Shot("soildrag_in", mark, new Vector3(0.3f, 0.3f, -0.35f), Vector3.zero);
-        yield return rig.MoveBy(Vector3.up * 0.25f, 0.15f);
+        if (push != null) yield return push.Out(0.2f, 12); else yield return rig.MoveBy(Vector3.up * 0.25f, 0.15f);
         yield return rig.Wait(0.5f);
         yield return Shot("soildrag", mark, new Vector3(0.3f, 0.3f, -0.35f), Vector3.zero);
         float deep = 0, heap = 0; var f = w.Field;
@@ -589,7 +607,35 @@ public class ServicingTestRunner : MonoBehaviour
         float Undisturbed(float x) { var t = (SoilTerrain)w.FindBase(p.x + x, p.z); t.Roughness(p.x + x, p.z, out float a, out float b); return t.BaseHeight(p.x + x, p.z) + SoilNoise.Relief(p.x + x, p.z, a, b); }
         double err = (Sum() - v0 + SoilTools.Get().Soil.Compacted - c0) * 1e6;
         Check(deep > 0.01f && heap > 0.01f && Math.Abs(err) < 1, $"soil drag: a furrow {Mm(deep)} deep, the heap at its end {Mm(heap)} high, {err:+0.00;-0.00} cm3 gained or lost ({F(force)} N, {ms:0.000} ms per physics step)");
+        if (push != null)
+        {
+            Vector3 beside = mark.position + new Vector3(-0.1f, 0, 0.25f);
+            yield return rig.MoveTo(beside + Vector3.up * 0.12f, rig.TargetRot, 0.15f);
+            var pressed = PushChecks("soil drag, pressed down", ((SoilTerrain)w.FindBase(p.x, p.z)).SpecAt(p.x, p.z));
+            yield return pressed.Down(beside, Vector3.right * 0.2f, SoilPushChecks.DragDepth, 180, false);
+            yield return pressed.Along(Vector3.right, 0.2f);
+            yield return pressed.Out();
+        }
         rig.Destroy(); rig = null; Destroy(mark.gameObject);
+        yield return new WaitForFixedUpdate();
+    }
+
+    /// <summary>Open, 25 mm into every soil and closed there, as round an object.</summary>
+    IEnumerator SoilGrip()
+    {
+        if (!SoilTools.PushBack || !SoilTools.On) { Info("soilgrip: the soil doesn't push back (--no-soil-push), nothing to check"); yield break; }
+        var w = SoilWorld.Instance;
+        foreach (var kv in SoilSpots())
+        {
+            Vector3 p = kv.Value.p; var spec = ((SoilTerrain)w.FindBase(p.x, p.z)).SpecAt(p.x, p.z);
+            if (!spec.deformable) continue;
+            yield return NewRig(new Vector3(p.x, w.SurfaceHeight(p) + 0.12f, p.z), Quaternion.LookRotation(Vector3.down, Vector3.forward), 0.03f, false, Vector3.forward);
+            var push = PushChecks("soil grip " + kv.Key, spec);
+            Trace("grip", () => $"tips {Mm(push.Deep)} under the surface, {Mm(rig.Gap)} apart, {(rig as ArmRig)?.State}");
+            yield return push.CloseIn(p, 0.02f);
+            yield return push.Out();
+        }
+        rig.Destroy(); rig = null;
         yield return new WaitForFixedUpdate();
     }
 

@@ -39,10 +39,10 @@ which wrist pose points the pads down).
 - **Gear ratios differ from the firmware's** (not changed): old firmware 50 / 160 / 92.3 / 43.9 / 57 / 5.18, a later Zephyr version has axis 4 at 345.1, axis 6 at 170 and the
   gripper at 100 with "double check with arm"; the sim uses 50 / 100 / 50 / 26.85 / 50 / 13.73. The firmware reads encoders on the motor side, so the real feedback wouldn't show play or flex; the sim
   publishes the joints' true angles.
-- **In soft ground** (`Robot/Arm/ArmInSoil.cs`, 2026-12-12, the push-back is a PLACEHOLDER, plan: `arm-soil-plan.md`): over soil the gripper (fingers, hand, wrist; the rest of the arm stands on the terrain) passes through the terrain and stands on a hidden
-  hard layer (physics layer 14 `ArmGround`, hits only the arm) as deep as a fingertip pushed with 60 N sinks by Bekker: wash sand 51 mm, bentonite crust
-  26, gravel and talus 3, hardpack and sandstone 0 (measured 48 / 24 / 2 / 9 / 0 / 0; talus and sandstone are uneven under the box). The soil doesn't resist on the way in. It does move since 2026-12-13
-  (`Soil/SoilTools.cs`, `ToolSoil`): prints, furrows, heaps, in the wheels' grid, so ruts and cameras show them. Test with pictures: `--arm-soil` (`testing.md`).
+- **In soft ground** (`Robot/Arm/ArmInSoil.cs`, `Soil/SoilTools.cs`, `SoilPush.cs`, 2026-12-14; how and why: `arm-soil-plan.md`): over soil the gripper (fingers, hand, wrist; the rest of the arm stands on the terrain)
+  passes through the terrain's collider, moves the soil (prints, furrows, heaps, in the wheels' grid, so ruts and cameras show them) and the soil pushes back: 60 N push the closed fingertips 34 mm into wash sand, 21 into bentonite, 4 into
+  hardpack, 7 into gravel; dragging them 5 cm deep through sand takes ~60 N. The motors feel it (pushed too hard they lose steps) and so does breakage. A hidden hard layer (physics layer 14 `ArmGround`, hits only the arm) is
+  left for rock, and 0.30 m down as a safety net. `--no-soil-push` = the old way (no resistance, the hard layer as deep as 60 N would sink). Tests: `--arm-soil`, `--servicing-only soil,soildrag,soilgrip` (`testing.md`).
 - **Gripper**: closing on something builds force through the finger flex (`ArmController.fingerStiffness`, N/mm) until the motor
   stalls; when the command stops the field stays put, so it keeps squeezing (test: 37-38 N held 2 s with no command, a 1 kg box
   holds). Finger pads: real friction 1.0 (`ArmController.PadFriction`, rubber, estimate), but `GripperPad` is set to

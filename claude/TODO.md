@@ -5,14 +5,12 @@ works) once it is done. Smaller "not done" items live in the notes (actors.md, s
 
 ## End effector and arm in the soil (digging)
 
-**Planned in detail (2026-12-13, phases 0-2 done): [arm-soil-plan.md](arm-soil-plan.md)**: phases, checks, a tried-out prototype (`tools/soil/arm_soil_proto.py`). Start there.
+**Planned in detail (2026-12-13, phases 0-3 done): [arm-soil-plan.md](arm-soil-plan.md)**: phases, checks, a tried-out prototype (`tools/soil/arm_soil_proto.py`). Start there.
 
 The arm should dig into the sand a little. Nobody knows yet whether the lander will stand on soft sand or hardpack.
 
-- **Now (placeholder):** `Robot/Arm/ArmInSoil.cs`: the arm passes through the top layer (wash sand ~5 cm, bentonite crust 2.5, gravel 0.3, hardpack 0) and
-  stands on a hidden hard layer. The gripper leaves prints, furrows and heaps, but the soil doesn't resist on the way in (`arm.md`).
-- **To build:** resistance to fingers pushed in and dragged through it, load on the joints (it would count for breakage); then
-  picking things up off sand (the hose end, the hammer) and scooping a sample.
+- **Now:** the gripper goes into the soil as deep as it is pushed, leaves prints, furrows and heaps, and the soil pushes back on it, on the motors and on the joints' strength (`arm.md`, "In soft ground").
+- **To build:** objects that lie in the soil and are picked up off it (the hammer, the cache, the hose end): phase 4; then scooping a sample.
 
 ## End effector vs. props (the rest)
 

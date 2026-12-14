@@ -554,28 +554,60 @@ public sealed class ToolSoil
         float covered = share * cell * cell, full = (s1 + more) * (s2 + more), area = s1 * s2 * Mathf.Min(1, covered / full), b = Mathf.Max(Mathf.Min(s1, s2), 0.01f);
         if (moves && w1 >= w0) t.width = w1 - w0 + d; else if (!t.was) t.width = Mathf.Max(s1, s2);
 
-        // Bearing (Bekker): intact soil under the floor; the loose layer and the crust over it count as the depth of intact soil that presses the same.
-        float k = (g.kc / b + g.kphi) * 1000f, n = Mathf.Max(g.n, 0.3f), kl = (LooseKc / b + LooseKphi) * 1000f;
-        float Loose(float z) => z <= 0 ? 0 : Mathf.Min(kl * Mathf.Pow(z, LooseN), k * Mathf.Pow(z, n));
-        float floor = Mathf.Min(F, t.refLevel), whole = Mathf.Clamp01(1 + sunk / 0.003f);
-        float over = Mathf.Pow(Loose(t.refLevel - floor) / k, 1 / n) + Mathf.Pow(g.crustStrength * 1000f / k, 1 / n) * whole, sum = 0;
-        for (int a = 0; a < t.n; a++)
-            sum += t.c[a] * (t.y[a] >= floor ? Loose(t.refLevel - t.y[a]) : k * Mathf.Pow(floor - t.y[a] + over, n));
-        float bearing = sum / share * area;
-
-        // Drag: passive earth pressure over the depth ahead, with a wedge of soil up to 3x as wide as the tool (ESTIMATE). Spoil has little cohesion.
-        float zA = Mathf.Max(0, A - lowest), lA = Mathf.Max(0, A - AF), f = Mathf.Min(1, dt / AheadTime);
+        float floor = Mathf.Min(F, t.refLevel), whole = Mathf.Clamp01(1 + sunk / 0.003f), zA = Mathf.Max(0, A - lowest), lA = Mathf.Max(0, A - AF), f = Mathf.Min(1, dt / AheadTime);
         if (!t.was) { t.zAhead = zA; t.looseAhead = lA; t.open = open; }
         else { t.zAhead += (zA - t.zAhead) * f; t.looseAhead += (lA - t.looseAhead) * f; t.open += (open - t.open) * f; }
-        float zz = t.zAhead, l = Mathf.Min(zz, t.looseAhead), Kp = g.Kp, gam = g.density * 9.81f, co = g.cohesion * 1000f, wide = Mathf.Max(t.width, 1e-3f);
-        float drag = t.open * wide * (1 + Mathf.Min(zz / wide, 2)) * (0.5f * gam * zz * zz * Kp + 2 * Mathf.Sqrt(Kp) * (Mathf.Min(co, LooseCohesion * 1000f) * l + co * (zz - l)));
+        float deep = Mathf.Max(0, H - lowest), sides = 2 * (s1 + s2) * deep, bearing = 0, drag = 0, pull = 0.5f;
+        // Where two soils meet under it, each carries its share: by the one under its middle, the force would jump from sand's to hardpack's and back.
+        Soils(t, g);
+        for (int s = 0; s < soils.Count; s++)
+        {
+            g = soils[s];
+            // Bearing (Bekker): intact soil under the floor; the loose layer and the crust over it count as the depth of intact soil that presses the same.
+            float k = (g.kc / b + g.kphi) * 1000f, n = Mathf.Max(g.n, 0.3f), kl = (LooseKc / b + LooseKphi) * 1000f;
+            float Loose(float z) => z <= 0 ? 0 : Mathf.Min(kl * Mathf.Pow(z, LooseN), k * Mathf.Pow(z, n));
+            float over = Mathf.Pow(Loose(t.refLevel - floor) / k, 1 / n) + Mathf.Pow(g.crustStrength * 1000f / k, 1 / n) * whole, sum = 0, part = 0;
+            for (int a = 0; a < t.n; a++)
+            {
+                if (soils.Count > 1 && soilOf[a] != s) continue;
+                part += t.c[a];
+                sum += t.c[a] * (t.y[a] >= floor ? Loose(t.refLevel - t.y[a]) : k * Mathf.Pow(floor - t.y[a] + over, n));
+            }
+            bearing += sum / share * area;
 
-        // Pulling out: the sides stick (a fifth of the cohesion, ESTIMATE) and rub (earth pressure at rest ~ half the weight above, 2/3 of phi).
-        float deep = Mathf.Max(0, H - lowest), sides = 2 * (s1 + s2) * deep;
-        float pull = 0.5f + sides * (0.2f * co + 0.25f * gam * deep * Mathf.Tan(g.frictionAngle * Mathf.Deg2Rad * 2 / 3));
+            // Drag: passive earth pressure over the depth ahead, with a wedge of soil up to 3x as wide as the tool (ESTIMATE). Spoil has little cohesion.
+            float zz = t.zAhead, l = Mathf.Min(zz, t.looseAhead), Kp = g.Kp, gam = g.density * 9.81f, co = g.cohesion * 1000f, wide = Mathf.Max(t.width, 1e-3f), of = soils.Count > 1 ? part / share : 1;
+            drag += of * t.open * wide * (1 + Mathf.Min(zz / wide, 2)) * (0.5f * gam * zz * zz * Kp + 2 * Mathf.Sqrt(Kp) * (Mathf.Min(co, LooseCohesion * 1000f) * l + co * (zz - l)));
+
+            // Pulling out: the sides stick (a fifth of the cohesion, ESTIMATE) and rub (earth pressure at rest ~ half the weight above, 2/3 of phi).
+            pull += of * sides * (0.2f * co + 0.25f * gam * deep * Mathf.Tan(g.frictionAngle * Mathf.Deg2Rad * 2 / 3));
+        }
+        g = soils[0];
 
         t.Soil.inSoil = true; t.Soil.ground = g; t.Soil.level = H; t.Soil.ahead = A; t.Soil.lowest = lowest; t.Soil.velocity = v;
         t.Soil.bearing = bearing; t.Soil.drag = drag; t.Soil.pullOut = pull; t.Soil.area = area; t.Soil.width = t.width;
+    }
+
+    readonly List<GroundSpec> soils = new List<GroundSpec>(); int[] soilOf = new int[256];
+
+    // The soils under the tool, the one under its middle first, and which one each of its cells is (only filled in if there is more than one).
+    void Soils(SoilTool t, GroundSpec mid)
+    {
+        soils.Clear(); soils.Add(mid);
+        float cell = field.cell; bool same = true;
+        for (int k = 0; k < 4 && same; k++)
+            same = At(k % 2 == 0 ? t.i0 : t.i1, k < 2 ? t.j0 : t.j1) == mid;
+        if (same) return;
+        if (soilOf.Length < t.n) soilOf = new int[2 * t.n];
+        for (int a = 0; a < t.n; a++)
+        {
+            var g = At(patch.ix0 + t.cell[a] % nx, patch.iz0 + t.cell[a] / nx);
+            int s = soils.IndexOf(g);
+            if (s < 0) { s = soils.Count; soils.Add(g); }
+            soilOf[a] = s;
+        }
+        // rock (no soil to carry anything here: its collider does) counts as the soil beside it
+        GroundSpec At(int i, int j) { float x = (i + 0.5f) * cell, z = (j + 0.5f) * cell; var g = field.BaseAt(x, z)?.SpecAt(x, z); return g != null && g.deformable ? g : mid; }
     }
 
     // Rule 4, on the cells of the box and then wherever soil moved. Every pass works on the heights before it (no direction is favoured).

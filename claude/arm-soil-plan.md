@@ -1,6 +1,6 @@
 # Plan: the arm moves sand and soil
 
-Written 2026-12-13. **Status: phases 0-2 done, next is phase 3.** Tick the phases off here as they are done; when all are, fold what is still
+Written 2026-12-13. **Status: phases 0-3 done, next is phase 4.** Tick the phases off here as they are done; when all are, fold what is still
 useful into `arm.md` / `soil.md` and delete this file.
 
 **Goal:** when the gripper goes into the ground to pick something up, the sand moves: prints, furrows, heaps pushed ahead of the
@@ -20,8 +20,7 @@ Read first: `soil.md` ("Working on the soil model"), `arm.md` (gripper, "In soft
 
 - `SoilField` is a height grid (1 cm cells at High) with deformation, carried pressure and a "disturbed" mark. Wheels, boots and stones already
   change it through `Fetch` / `Store`; drawing and multiplayer follow from `TileChanged` by themselves.
-- `ArmInSoil` is a placeholder: the arm's contacts with the terrain are dropped and a hidden hard box stops the fingertips at the depth 60 N would
-  reach. The soil doesn't move or resist on the way.
+- The gripper goes into the soil, moves it and is held by it (`SoilPush`, phase 3). The hidden hard box is only for rock and a safety net.
 - Props lie on the plain terrain collider, not on the ground you see. The relief drawn on top differs from it by up to several cm, so an object can
   look buried or floating. Nothing sinks in or leaves a dent.
 
@@ -169,17 +168,35 @@ tools/arm_test.sh        # arm alone, no soil: must stay as it is
   No soil gained or lost (0.00 cm³ of up to 5200 moved). Cost: 0.12 ms per physics step while dragging in sand (wheels: 0.53, unchanged), ~5 µs while hovering near the ground, nothing further up.
   Low / Medium / High, FIX ARM and a broken-off finger work. `arm_test.sh` 54/54, all servicing jobs with the arm pass, `--servicing-only soil` depths as before.
 
-### [ ] 3. The soil pushes back
-- **First fix the bent arm that falls apart when one part breaks** (`TODO.md`): with soil loads on the joints, parts will break in bent poses.
-- What phase 2 showed about the placeholder: fingers pressed on the hard box and dragged stall the base motor by friction (thousands of lost steps), and on gravel the box (3 mm down, a plane) holds the tips before
-  they touch uneven ground. Both should go with the box. The mounted test eases off 2 mm before it drags (`ArmSoilRun`): take that out then.
-- The joint above, one per tool that is in the soil; caps from `ToolSoil`; forces to `ArmBreakage`.
-- The hard box stays for rock, and as a safety net 0.30 m down under soil that gives way.
-- **Done when** (arm rig, `--arm-strength 1` too, then on chassis_2026, whose suspension gives way as well):
-  - pushed with 60 N the closed tips go 35 ± 5 mm into wash sand, 21 ± 4 into bentonite, < 4 mm into hardpack (phase 1's table; the placeholder's 51 and 26 were for one 20 x 50 mm tip);
-  - dragged 5 cm deep in sand: 55-85 N at the wrist, nothing breaks (the real motors may stall: 70 N is ~14 N m at the wrist, which has 18);
-  - held still for 2 s: < 0.2 mm of drift; pulled out: < 10 N;
-  - `tools/arm_test.sh` as in phase 0; breakage sees the load (its gripper mount force ≈ the soil force).
+### [x] 3. The soil pushes back (done 2026-12-14)
+- **The bent arm** no longer falls apart when a part breaks (`Robot/ArticulationMemory.cs`, `gotchas.md`; test `bent`). On the way: rovers with a mounted arm ran at 6 / 1 solver iterations, now 30 / 20 (+0.22 ms per
+  physics step). It matters here: at 6 / 1 the fingers shook sideways in the sand at ~45 Hz.
+- **`Soil/SoilPush.cs`**, one per part in the soil, driven by `SoilTools` every physics step: the joint of "The forces", as planned, plus what the tries showed:
+  - **No `swapBodies`.** Without it the drives act along the anchor's axes (world), also on a tilted, rolling finger; with it the force had the wrong sign.
+  - Each axis has its own limit, so the anchor is turned to have x along the sideways force, z gets 0.3 of the limit. Else a diagonal drag gets up to 41 % too much.
+  - **Limits change over distance, not time** (`Renew`, 3 mm; down at once). They come from the way the finger is moving right now, at rest that is rounding noise: they jumped between 10 and 45 N and the finger stuck and slipped.
+  - What the soil held at the lowest point it still holds when the finger springs back (0.1 mm up and `ToolSoil` sees no contact any more); forgotten over 1 cm sideways.
+  - More than 5 cm in one step is a teleport: let go, start anew.
+- **`ToolSoil`:** where two soils meet under a tool each carries its share (by the one under its middle, the force jumped from sand's to hardpack's and back: 0 to 126 N). Uniform ground: as before, `ToolRig` passes.
+- **`ArmInSoil`:** the hard box lies 0.30 m down where every part of the gripper is over soil, at the surface on rock and at the world's edge, and never over the gripper's lowest point. `--no-soil-push` (or ruts off) = as in phase 2.
+- **Checks:** `Tools/SoilPushChecks.cs`, used by `--servicing-only soil,soildrag,soilgrip` (arm rig) and `--arm-soil` (rover); `testing.md`. `--soil-csv <file>` = every physics step as a table: start there when something looks odd.
+- **Results:**
+
+  | | Wash sand | Bentonite | Hardpack | Gravel |
+  |---|---|---|---|---|
+  | 60 N push the tips in, rig | 34 mm | 21 | 3.9 (under the ground round them) | 7.0 |
+  | the same, the arm's own motors | 34 | 21 | 3.2 | 7.9 |
+  | chassis_2026 | 36 | 23 | 4.4 (one finger first) | - |
+  | held 2 s, the tips move | 0.12 mm | 0.16 | 0.09 | 0.05 |
+  | pulled out, held back by | 5 N | 6 | 1 | 1 |
+
+  Dragged 20 cm, 5 cm deep in wash sand: 59 N at the wrist, 69 pressed down (rig); 61 (chassis_2026). Out of the furrow: 9-10 N. Breakage sees the same load within 0.2 N. A finger broken off while the bent arm pushes into
+  the soil: one part off, the hand moves 1 mm. The rover lifted 6 cm and dropped with the gripper in the soil: nothing breaks (518 N for a moment on hardpack).
+- **For phase 4:** closing in wash sand, tips 21 mm deep, the fingers meet and squeeze as in the air (the soil holds them back by 5-7 N each; bentonite 13-17). With the tips 40 mm deep they stall 35-40 mm apart
+  (30-40 N each): about three quarters of that (worked out) is the sand's cohesion of 1.04 kPa, a fit for wheels; real dry sand has next to none. If picking up needs it deeper, look there first.
+- **Cost:** 0.18 ms per physics step while dragging in sand (0.11 without the push back; chassis_2026, High, idle machine), ~5 us hovering: a little over phase 5's budget of 0.15.
+- **Known, left:** the soil's drag is about a fifth under phase 1's 67 N. The rover itself creeps 0.5-1 mm in 2 s with the arm in the air (wheels on soil, not new). F9 to soil quality Off with the gripper deep in the soil: the terrain's
+  collider is back at once, round the gripper. Pushed against hardpack by position, the arm's motors stall and lose thousands of steps: right for steppers, but where the arm is isn't known afterwards.
 
 ### [ ] 4. Objects lie in the soil (the pickup itself)
 - `Soil/SoilProp.cs` on the rock pick hammer, cache, sample tube and lock key, added when they wake over a `SoilTerrain`:

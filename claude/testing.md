@@ -41,6 +41,9 @@ The rover's own arm in the soil, with pictures (~90 s; print, furrow, pick-up, s
 `rover_sim.x86_64 -batchmode --world SoilYard --rover chassis2026 --rover-config arm --rosbridge-url ws://192.0.2.1:9 --arm-soil <dir> --arm-soil-at -24,-26` (x = -24 sand, -12 hardpack, 0 bentonite, 12 gravel;
 `--world UrcAutonomySite` without `--arm-soil-at`; `--arm-soil-film 10` = that many pictures a second of all of it). `Tools/MountedRig.cs` moves a mounted arm by pad position for other tests; ask its `Plan` first what is in reach
 (pads straight down: ~0.55-0.75 m ahead of the arm's base).
+How the soil pushes back on the gripper (`Tools/SoilPushChecks.cs`: depth at 60 N, held, pulled out, dragged, closed in it, breakage) is checked there and, with cleaner numbers, on the arm rig (~2 min):
+`rover_sim.x86_64 -batchmode -nographics --world UrcAutonomySite --task servicing --rosbridge-url ws://192.0.2.1:9 --servicing-test <dir> --servicing-rig arm --servicing-only soil,soildrag,soilgrip [--arm-strength 1]`
+(`--arm-strength 1` = the real motors). Both take `--soil-csv <file>` (forces, limits and depth of every part, every physics step) and `--no-soil-push` (to compare).
 
 Perf bench breakdown: `--perf-bench-configs baseline,soil_high,soil_ultra` runs only those configs. In a development player
 (`BuildLinux -development`) the bench also logs Unity's profiler markers per config (PhysX simulate, FixedBehaviourUpdate, contact
