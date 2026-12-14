@@ -713,6 +713,9 @@ public class ShotgunItem : ActorItem
         }
     }
 
+    /// <summary>Where the right wrist should be, round the wrist of the stock (also tests).</summary>
+    public Vector3 RightWristTarget => gunPos - gunRot * new Vector3(-0.03f, 0.035f, 0.075f);
+
     /// <summary>Where the left wrist should be, held at the forend (tests: how far short of it the arm falls).</summary>
     public Vector3 LeftWristTarget => ForendWrist(Mathf.SmoothStep(0, 1, Aim));
 
@@ -742,7 +745,7 @@ public class ShotgunItem : ActorItem
         var t = body.transform;
         // right hand round the wrist of the stock: knuckles forward and down the grip, thumb over the top
         right.active = right.ik = true;
-        right.position = gunPos - f * 0.075f + r * 0.03f - u * 0.035f;
+        right.position = RightWristTarget;
         right.fingers = (f * 0.75f - u * 0.45f - r * 0.35f).normalized;
         right.thumb = (u * 0.6f - r * 0.5f + f * 0.4f).normalized;
         right.grip = 0.92f;

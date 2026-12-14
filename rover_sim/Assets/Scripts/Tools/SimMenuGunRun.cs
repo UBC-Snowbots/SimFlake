@@ -6,7 +6,8 @@ using UnityEngine;
 // 2 m to the right) and in first person: <dir>/<gun>_<run|sprint>_<side|fp>_<nn>.png (tools/gun_anim_sheet.sh <dir> makes
 // contact sheets). Logs [GunRun] lines per run: how far each wrist slides on the gun (its place in the gun's frame against the
 // one standing still: the hands must stay on it; for the shotguns' left hand, how far short of the forend it is), how far the gun bounces against the chest and against the ground, and how
-// far it swings (deg). Exit 1 when a wrist slides more than 3 cm on the gun (or is more than 3 cm short of the forend). Any scene with room to run (ChassisPlayground).
+// far it swings (deg). First, standing (ready and aiming): <gun>_stand_<ready|aim>_<side|front|fp>.png and how far each
+// shotgun wrist is from its place on the gun. Exit 1 when a wrist slides more than 3 cm on the gun (or is more than 3 cm short of the forend). Any scene with room to run (ChassisPlayground).
 public partial class SimMenu
 {
     System.Collections.IEnumerator GunRunShots(string dir)
@@ -45,6 +46,49 @@ public partial class SimMenu
         const float Fps = 30f;
         Time.captureDeltaTime = 1f / Fps;
         var fails = new List<string>();
+
+        // standing, ready and aiming: each hand on its place on the gun? (pictures from the side, the front left and first person)
+        var front = new GameObject("Gun stand camera").AddComponent<Camera>();
+        front.enabled = false; front.fieldOfView = 32; front.nearClipPlane = 0.05f;
+        if (view != null) { front.clearFlags = view.clearFlags; front.backgroundColor = view.backgroundColor; }
+        foreach (var (name, item) in guns)
+        {
+            a.Hotbar.Select(a.Hotbar.items.IndexOf(item));
+            a.SetParkour(false);
+            a.SetView(AstronautController.ViewMode.FirstPerson);
+            a.Teleport(Ground(home) + Vector3.up * 0.05f, yaw);
+            a.scriptMove = Vector2.zero; a.scriptRun = false;
+            Transform wr = null, wl = null;
+            foreach (var b in a.HandBones(true)) { wr = b; break; }
+            foreach (var b in a.HandBones(false)) { wl = b; break; }
+            foreach (bool aim in new[] { false, true })
+            {
+                if (item is ShotgunItem sa) sa.aiming = aim; else if (item is PistolItem pa) pa.aiming = aim;
+                yield return Wait(1.0f);
+                yield return new WaitForEndOfFrame();
+                string st = aim ? "aim" : "ready";
+                if (item is ShotgunItem sg)
+                {
+                    float r = Vector3.Distance(wr.position, sg.RightWristTarget), l = Vector3.Distance(wl.position, sg.LeftWristTarget);
+                    Debug.Log($"[GunRun] {name} standing {st}: wrist short of its place R {r * 100:0.0} cm, L {l * 100:0.0} cm");
+                    if (r > 0.03f) fails.Add($"{name} standing {st}: right wrist {r * 100:0.0} cm short of the grip");
+                    if (l > 0.03f) fails.Add($"{name} standing {st}: left wrist {l * 100:0.0} cm short of the forend");
+                }
+                var tr = a.transform;
+                Vector3 c = tr.position + tr.up * 1.2f + tr.forward * 0.25f;
+                side.transform.position = c + tr.right * 2.0f + tr.forward * 0.3f + tr.up * 0.1f; side.transform.LookAt(c);
+                front.transform.position = c + tr.forward * 1.9f - tr.right * 0.9f + tr.up * 0.25f; front.transform.LookAt(c);
+                foreach (var (cam, tag) in new[] { (side, "side"), (front, "front"), ((Camera)null, "fp") })
+                {
+                    shotCamera = cam;
+                    shotPath = System.IO.Path.Combine(dir, $"{name}_stand_{st}_{tag}.png");
+                    BeginShot(); EndShot();
+                }
+            }
+            if (item is ShotgunItem s0) s0.aiming = false; else if (item is PistolItem p0) p0.aiming = false;
+            yield return Wait(0.6f);
+        }
+        Destroy(front.gameObject);
 
         foreach (var (name, item) in guns)
         {
