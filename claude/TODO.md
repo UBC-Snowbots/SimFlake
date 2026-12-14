@@ -5,17 +5,20 @@ works) once it is done. Smaller "not done" items live in the notes (actors.md, s
 
 ## End effector and arm in the soil (digging)
 
-**Planned in detail (2026-12-13, phases 0-3 done): [arm-soil-plan.md](arm-soil-plan.md)**: phases, checks, a tried-out prototype (`tools/soil/arm_soil_proto.py`). Start there.
+**Planned in detail (2026-12-13, phases 0-4 done): [arm-soil-plan.md](arm-soil-plan.md)**: phases, checks, a tried-out prototype (`tools/soil/arm_soil_proto.py`). Start there.
 
 The arm should dig into the sand a little. Nobody knows yet whether the lander will stand on soft sand or hardpack.
 
-- **Now:** the gripper goes into the soil as deep as it is pushed, leaves prints, furrows and heaps, and the soil pushes back on it, on the motors and on the joints' strength (`arm.md`, "In soft ground").
-- **To build:** objects that lie in the soil and are picked up off it (the hammer, the cache, the hose end): phase 4; then scooping a sample.
+- **Now:** the gripper goes into the soil as deep as it is pushed, leaves prints, furrows and heaps, and the soil pushes back on it, on the motors and on the joints' strength (`arm.md`, "In soft ground"). The hammer, cache, tube and key lie in it and are picked up off it, by the arm on
+  chassis_2026 too.
+- **To build:** grains, sound, a menu switch (phase 5); the fuel hose in the soil; then scooping a sample.
+- **Found, not fixed:** the sample tube rattles in the cache's foam, so neither falls asleep (with or without soil). `--hammer-item-shots` on the URC site: the astronaut's 33 swings at the
+  rover's camera all miss (since before this work; throwing, landing and picking up pass).
 
 ## End effector vs. props (the rest)
 
 The arm does every servicing job on a stiff carriage (2026-12-12, `servicing.md` "With the arm itself") and picks up the rock pick hammer (`arm.md`). Still to do: the key in the
-locks and the keyboard with the arm; picking the hammer off the URC terrain / soil; the jobs from the rover, parked at the lander; rubber that gives (the pads are rigid faces);
+locks and the keyboard with the arm; the jobs from the rover, parked at the lander; rubber that gives (the pads are rigid faces);
 measuring the real arm's flex and play (`arm.md`, "Not checked").
 
 ## Character creator (the rest)

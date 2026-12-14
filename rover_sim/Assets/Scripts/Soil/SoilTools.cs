@@ -31,6 +31,22 @@ public class SoilTools : MonoBehaviour
         public void Let() { push?.Destroy(); push = null; }
         internal void Drop() { Let(); held = default; }
         public Part(string name, Transform frame, Collider[] colliders) { this.name = name; this.frame = frame; this.colliders = colliders; }
+        /// <summary>A free body (<see cref="SoilProp"/>): the soil doesn't push back on it here. With <paramref name="box"/> its shape is that box (in its frame).</summary>
+        public Part(string name, Rigidbody body, Collider[] colliders, (Vector3 lo, Vector3 hi)? box = null) : this(name, body.transform, colliders) { this.body = body; this.box = box; }
+        internal readonly Rigidbody body; readonly (Vector3 lo, Vector3 hi)? box;
+
+        internal SoilTool Make(float spacing)
+        {
+            if (!(box is (Vector3 lo, Vector3 hi))) return SoilTool.FromColliders(name, colliders, frame, spacing);
+            return SoilTool.Box(name, hi - lo, new Vector3((lo.x + hi.x) / 2, lo.y, (lo.z + hi.z) / 2), spacing);
+        }
+
+        // The points of a tool's shape are the middles of small cubes, half a cube inside its skin: a thing that lies on the ground would sink in by that much before
+        // the soil feels it. (The fingers' numbers were worked out with it.)
+        internal void SetPose()
+        {
+            if (body != null) Tool.SetPose(body.position + Vector3.down * (Tool.spacing / 2), body.rotation); else Tool.SetPose(frame.position, frame.rotation);
+        }
     }
 
     public static bool On = Array.IndexOf(Environment.GetCommandLineArgs(), "--no-soil-tools") < 0;
@@ -38,6 +54,8 @@ public class SoilTools : MonoBehaviour
     public static bool PushBack = On && Array.IndexOf(Environment.GetCommandLineArgs(), "--no-soil-push") < 0;
     /// <summary>The soil moves and pushes back here and now (not with ruts or soil off, not on a multiplayer client).</summary>
     public static bool Resists => PushBack && Works(SoilWorld.Instance);
+    /// <summary>The soil moves (and carries what lies in it).</summary>
+    public static bool Moves => Works(SoilWorld.Instance);
     static bool Works(SoilWorld w) => On && w != null && w.Active && w.ruts && !SimFlake.Net.NetSession.IsClient;
     /// <summary>Time spent here (Stopwatch ticks) and soil steps done, for profiling. (Also in <see cref="SoilWorld.SoilTicks"/>.)</summary>
     public static long Ticks, Steps;
@@ -61,7 +79,8 @@ public class SoilTools : MonoBehaviour
 
     public void Add(Part p) { if (!parts.Contains(p)) parts.Add(p); }
     public void Remove(Part p) { parts.Remove(p); p.Drop(); }
-    public int Count => parts.Count;
+    /// <summary>Links of arms in the list (not the things that lie about).</summary>
+    public int Count { get { int n = 0; foreach (var p in parts) if (p.body == null) n++; return n; } }
 
     void OnDisable() { foreach (var p in parts) p.Drop(); }
 
@@ -78,7 +97,7 @@ public class SoilTools : MonoBehaviour
             if (!PushBack || !p.active || p.frame == null) { if (p.push != null) p.Drop(); continue; }
             if (p.push == null)
             {
-                if (!p.held.inSoil || !p.frame.TryGetComponent(out ArticulationBody b)) continue;
+                if (p.body != null || !p.held.inSoil || !p.frame.TryGetComponent(out ArticulationBody b)) continue;
                 p.push = new SoilPush(p.name, b);
             }
             p.push.Set(p.held, dt);
@@ -101,12 +120,12 @@ public class SoilTools : MonoBehaviour
                 made = true;
                 p.cell = w.Field.cell;      // the points must be closer together than the grid's sub-cells
                 long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                p.Tool = SoilTool.FromColliders(p.name, p.colliders, p.frame, ToolSoil.Spacing(p.cell));
+                p.Tool = p.Make(ToolSoil.Spacing(p.cell));
                 MakeTicks += System.Diagnostics.Stopwatch.GetTimestamp() - m0;
             }
             if (!p.was) p.Tool.Reset();
             p.was = true;
-            p.Tool.SetPose(p.frame.position, p.frame.rotation);
+            p.SetPose();
             now.Add(p.Tool);
         }
         if (now.Count == 0 && !Soil.Busy) return false;

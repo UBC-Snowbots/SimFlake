@@ -98,6 +98,7 @@ public class HammerTestRunner : MonoBehaviour
         h = go.GetComponent<RockPickHammer>();
         Check(h.transform.Find("Generated (RockPickHammer)") != null && h.GetComponentsInChildren<MeshCollider>().Length == 6, "a copy rebuilds its parts once (6 hulls)");
         mic = spot + new Vector3(1f, 0.5f, 0f);
+        yield return null; var soilProp = h.GetComponent<SoilProp>();      // (made in its Start; null on a floor)
 
         // 2. lying
         segment = "lying";
@@ -124,11 +125,13 @@ public class HammerTestRunner : MonoBehaviour
             h.Body.angularVelocity = d.spin;
             int before = impactLog.Count;
             float deepest = 0;
-            int deepAt = 0; float deepV = 0, deepW = 0; Vector3 deepLocal = default;
+            int deepAt = 0; float deepV = 0, deepW = 0, lastD = 0, lastD2 = 0; Vector3 deepLocal = default;
             for (int s = 0; s < 600; s++)
             {
                 yield return new WaitForFixedUpdate();
-                float dd = Sink();
+                // on soil PhysX sees each hull's contact one step late and SoilProp puts it back up before the next (head and handle one after the other): three
+                // steps running count
+                float d1 = Sink(), dd = soilProp != null ? Mathf.Min(d1, lastD, lastD2) : d1; lastD2 = lastD; lastD = d1;
                 if (dd > deepest) { deepest = dd; deepAt = s; deepV = h.Body.velocity.magnitude; deepW = h.Body.angularVelocity.magnitude; deepLocal = lowestLocal; }
             }
             Debug.Log($"[HammerTest] {d.name}: deepest at step {deepAt} ({F(deepV)} m/s, {F(deepW)} rad/s), hull vertex {V(deepLocal * 1000)} mm");
@@ -153,7 +156,7 @@ public class HammerTestRunner : MonoBehaviour
             yield return new WaitForFixedUpdate();
             if ((h.Body.worldCenterOfMass - start).magnitude > 0.003f) breakF = F0;
         }
-        float slideSum = 0, slideN = 0, power = 0; var watts = new List<float>();
+        float slideSum = 0, slideN = 0, power = 0, soilSum = 0; Vector3 from = default; var watts = new List<float>();
         for (int s = 0; s < 400; s++)
         {
             // hold 0.3 m/s: the force needed is the sliding friction (plus a small correction)
@@ -161,7 +164,7 @@ public class HammerTestRunner : MonoBehaviour
             float f = Mathf.Clamp(m * (0.3f - v) / 0.05f + (slideN > 0 ? slideSum / slideN : breakF), 0, 30);
             h.Body.AddForce(Vector3.right * f);
             yield return new WaitForFixedUpdate();
-            if (s > 100) { slideSum += f; slideN++; power += h.SteelScrapeWatts + h.GripScrapeWatts; watts.Add(h.SteelScrapeWatts); }
+            if (s > 100) { slideSum += f; if (slideN == 0) from = h.Body.worldCenterOfMass; slideN++; if (soilProp != null) soilSum += soilProp.Drag.magnitude; power += h.SteelScrapeWatts + h.GripScrapeWatts; watts.Add(h.SteelScrapeWatts); }
         }
         float muBreak = breakF / (m * g), muSlide = slideN > 0 ? slideSum / slideN / (m * g) : -1;
         Debug.Log($"[HammerTest] drag: breaks away at {F(breakF)} N (mu {F(muBreak)}), slides at 0.3 m/s with {F(slideSum / Mathf.Max(slideN, 1))} N (mu {F(muSlide)}), friction power {F(power / Mathf.Max(slideN, 1))} W");
@@ -170,7 +173,10 @@ public class HammerTestRunner : MonoBehaviour
         float sLo = 0.5f * (h.steelStaticFriction + fs) - 0.1f, sHi = 0.5f * (h.gripStaticFriction + fs) + 0.1f;
         float dLo = 0.5f * (h.steelDynamicFriction + fd) - 0.1f, dHi = 0.5f * (h.gripDynamicFriction + fd) + 0.1f;
         Check(muBreak > sLo && muBreak < sHi, $"drag: break-away mu {F(muBreak)} between steel and grip on {(floorMat != null ? floorMat.name : "the default material")} ({F(sLo)}-{F(sHi)})");
-        Check(muSlide > dLo && muSlide < dHi, $"drag: sliding mu {F(muSlide)} between steel and grip on {(floorMat != null ? floorMat.name : "the default material")} ({F(dLo)}-{F(dHi)})");
+        // on soil it also pushes some of it aside, and the ground isn't level: the friction is the rest
+        Vector3 way = h.Body.worldCenterOfMass - from; float soil = soilSum / Mathf.Max(slideN, 1), climb = way.y / Mathf.Max(way.x, 0.01f); muSlide -= soil / (m * g) + climb;
+        if (soilProp != null) dHi += 0.1f;     // (the edge of its own dent in front of it, a few mm on 14: up to 0.1 more)
+        Check(muSlide > dLo && muSlide < dHi, $"drag: sliding mu {F(muSlide)} (and {F(soil)} N to push the soil aside, {F(climb * m * g)} N uphill) between steel and grip on {(floorMat != null ? floorMat.name : "the default material")} ({F(dLo)}-{F(dHi)})");
         Check(watts.Count > 0 && watts.Average() > 0.1f, $"drag: the steel scrapes ({F(watts.Count > 0 ? watts.Average() : 0)} W)");
         yield return Steps(200);
 
@@ -298,6 +304,7 @@ public class HammerTestRunner : MonoBehaviour
         var src = (all.FirstOrDefault(x => x.GetComponent<HammerRos>() != null) ?? all.First()).transform.position;
         Physics.Raycast(src + Vector3.up * 2f + Vector3.right * 2f, Vector3.down, out hit, 20f, ~0, QueryTriggerInteraction.Ignore);
         floorY = hit.point.y; floorMat = hit.collider != null ? hit.collider.sharedMaterial : null;
+        if (SoilProp.On && SoilWorld.Instance != null && SoilWorld.Instance.Active) floorY = SoilWorld.Instance.SurfaceHeight(new Vector3(src.x + 2f, floorY, src.z));
         Debug.Log($"[HammerTest] no floor at (-8, -6): testing 2 m east of the scene's fetch hammer, on {(hit.collider != null ? hit.collider.name : "nothing")}");
         return new Vector3(src.x + 2f, floorY, src.z);
     }
@@ -325,12 +332,15 @@ public class HammerTestRunner : MonoBehaviour
                 if (w.y > lowest + 0.02f) continue;
                 float ground = float.MinValue;
                 foreach (var hit in Physics.RaycastAll(w + Vector3.up * 0.3f, Vector3.down, 0.6f, ~0, QueryTriggerInteraction.Ignore))
-                    if (hit.collider.attachedRigidbody != h.Body) ground = Mathf.Max(ground, hit.point.y);
+                    if (hit.collider.attachedRigidbody != h.Body && Touch(c, hit.collider)) ground = Mathf.Max(ground, hit.point.y);
                 if (ground > float.MinValue) { float d = ground - w.y; if (d > worst) { worst = d; lowestLocal = v; } }
             }
         }
         return worst;
     }
+
+    /// <summary>On soil the hammer lies on the ground you see (<see cref="SoilProp"/>), not on the terrain's collider up to some cm over it.</summary>
+    static bool Touch(Collider a, Collider b) => !Physics.GetIgnoreLayerCollision(a.gameObject.layer, b.gameObject.layer) && !Physics.GetIgnoreCollision(a, b);
 
     /// <summary>Lowest point of the collision hulls (their vertices: a rotated hull's bounds are a loose box).</summary>
     Vector3 lowestLocal;

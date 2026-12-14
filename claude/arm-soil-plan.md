@@ -1,6 +1,6 @@
 # Plan: the arm moves sand and soil
 
-Written 2026-12-13. **Status: phases 0-3 done, next is phase 4.** Tick the phases off here as they are done; when all are, fold what is still
+Written 2026-12-13. **Status: phases 0-4 done, next is phase 5 (finishing).** Tick the phases off here as they are done; when all are, fold what is still
 useful into `arm.md` / `soil.md` and delete this file.
 
 **Goal:** when the gripper goes into the ground to pick something up, the sand moves: prints, furrows, heaps pushed ahead of the
@@ -198,16 +198,32 @@ tools/arm_test.sh        # arm alone, no soil: must stay as it is
 - **Known, left:** the soil's drag is about a fifth under phase 1's 67 N. The rover itself creeps 0.5-1 mm in 2 s with the arm in the air (wheels on soil, not new). F9 to soil quality Off with the gripper deep in the soil: the terrain's
   collider is back at once, round the gripper. Pushed against hardpack by position, the arm's motors stall and lose thousands of steps: right for steppers, but where the arm is isn't known afterwards.
 
-### [ ] 4. Objects lie in the soil (the pickup itself)
-- `Soil/SoilProp.cs` on the rock pick hammer, cache, sample tube and lock key, added when they wake over a `SoilTerrain`:
-  - a 33 x 33 `TerrainCollider` under it, spacing `max(cell, 1.3 x length / 32)`, on a new layer that only a new `SoilProp` layer touches, with the terrain's PhysicMaterial (the hammer's sound reads its name); the prop ignores the terrain's collider, as `StoneField` does for loose stones;
-  - heights = the grid, but within 1.5 cells of the prop no higher than its underside + 3 mm, or PhysX throws it out when sand heaps against it;
-  - updated only when its tiles changed or it moved, with `WakeUp()`; asleep it costs nothing;
-  - first contact: lift it onto the visible surface, as `StoneField.FixedUpdate` does;
-  - sinks by Bekker under its weight and whatever presses on it (contact impulse, low-passed over 50 ms), at most 2 mm per step.
-- Each `SoilProp` is also a tool in phase 1's step, so sand isn't put inside it and its dent appears when it is lifted.
-- Test `soilpick`: the arm rig takes the hammer by the shank (180-200 mm up) off wash sand, bentonite and hardpack, tips 15-25 mm in the sand.
-- **Done when:** lifted 20 cm with < 8 mm of slip on all three; at rest it lies within 5 mm of the ground you see, asleep; a dent stays; `/sim/hammer/lifted` is still right; `--hammer-test` passes in both worlds. Picture for the user with chassis_2026 + arm and the astronaut.
+### [x] 4. Objects lie in the soil (the pickup itself) (2026-12-14)
+- **`Soil/SoilProp.cs`** on the hammer, cache, sample tube and lock key (each adds itself in `Start`; nothing happens in a world without soil). Near the ground the object stands on a hidden 33 x 33 `TerrainCollider` of its own
+  that follows the soil grid (spacing `max(cell, 1.3 x length / 32)`), on layer 16 `PropGround`, which only layer 15 `SoilProp` touches; it ignores the terrain's collider. `--no-soil-props` = as before.
+  - **How the ground gives way:** heights are the soil's, but never over the object's underside (its hulls as planes, plus points along their edges), and only lowered by what is really over it. Under load the ground goes down
+    **at the contact points PhysX reports**, at most 0.1 mm per soil step under its own weight, 2 mm when pushed hard, until the soil (`ToolSoil`'s bearing) carries the load. It stays awake until then.
+  - The object is also a tool in `SoilTools`: no sand inside it, it leaves a dent.
+  - **A box** (the cache) is bedded in when it is put down: along the ground's plane, at its mean height, the bumps make room. Standing on the highest three it was 7 deg off and tipped when its lid was pushed.
+  - What stands on the ground (a rack, a lander's foot) carries what stands on it: there the soil is left out.
+  - Soil switched off (F9): it is lifted onto the terrain's collider, which is up to a few cm higher.
+- **Found on the way, fixed:**
+  - **The hammer's `ContinuousDynamic` collision made energy:** dropped from 1 m it gained up to 70 J and landed 2-6 m away (3.6 m on the old ground, hardpack). Now `ContinuousSpeculative`: it stays within 10 cm.
+  - **The soil forgot what it held by trembling** (phase 3, `SoilPush`): it added up the solver's jitter as if it were travel, so pressed fingers crept 0.5 mm in 2 s and the force sagged. Now only net movement counts (`Travel`, 0.2 mm).
+    Phase 3's tests never showed it because their soil steps always started in the same phase as the arm.
+  - In the servicing test the arm pushed the cache's lid with 80-130 N, gripped the cache and let the tube down by the world's vertical. Now round the hinge (22-30 N) and along the cache's own axis.
+- **Tests** (`testing.md`): `soilrest`, `soilpick` (arm rig), and the rover's own arm picks the hammer up in `--arm-soil`.
+
+  | Hammer picked up by the shank | Wash / loose sand | Bentonite | Hardpack | Gravel | URC site |
+  |---|---|---|---|---|---|
+  | Arm rig: tips in / slip | 19 / 0.2 mm | 15 / 2.5 | 5 / 0.8 | - | (the same spots) |
+  | chassis_2026: tips in / slip | 17 / 0.1 mm | 4 / 0.0 | 0-1 / 0.0 | -1 / 0.0 | 16 / 0.0 |
+
+  At rest: hammer, tube and key 0-4 mm into the ground you see, asleep after 0.5-1.2 s, the hammer's 8.7 N carried. A dent of 13 mm where it was picked out of wash sand. `/sim/hammer/lifted` right, `--hammer-test` passes in both
+  worlds, all servicing jobs (95 + 48 checks), lander, arm (77), multiplayer pass.
+- **Cost:** 0.4-0.5 ms per physics step per object *while it moves on the ground*; next to nothing asleep or carried more than 3 cm clear of it.
+- **Known, left:** the tube rattles in the cache's foam and keeps the cache awake (older: also with `--no-soil-props`). The hose still lies on the terrain's collider. Dragged over soil the hammer takes 0.1 more friction than it should
+  (the edge of its own dent in front of it). Rolling resistance is an estimate.
 
 ### [ ] 5. Finishing
 - **Grains:** a small `ParticleSystem` (~300) when a tool or prop leaves the soil. Take their volume from the ring and put it back where they land, so volume still adds up. No colliders.
@@ -218,6 +234,11 @@ tools/arm_test.sh        # arm alone, no soil: must stay as it is
 - **Notes:** `arm.md`, `soil.md`, `props.md`, `testing.md`, `TODO.md`, the `CLAUDE.md` line.
 
 ## Traps
+- **PhysX and heightfields changed at run time:** a pair that hasn't moved keeps its old contacts (so the heightfield is nudged 5 mm up and down, with its heights the other way); a hull makes no contact before it is *in* the heightfield,
+  whatever the contact offset (so a fast object is put back up before the next step, or a thin one falls through).
+- **Each object's hidden ground must touch only that object** (`SoilProp.Apart`, again each time a collider is switched on): the tube's, under the cache, threw the cache up with 580 N. It looked like bad luck in one run of five.
+- Changing the layer matrix wakes every body in the world: do it before the scene loads.
+- Anything slower than 10 cm/s falls asleep after 0.4 s, also while it is sinking.
 - A light part must never get a large explicit force. If the joint misbehaves, look at the caps first, don't switch to `AddForce`.
 - A new hidden ground collider is seen by every ray with mask `~0`: lidar, astronaut feet, mouse pointer. Check each. (Wheels skip `TerrainCollider`s already.)
 - `SoilWorld.FixedUpdate` returns early when there are no wheels: the test rig has none, so don't hang the tool step on it.

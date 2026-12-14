@@ -42,7 +42,8 @@ which wrist pose points the pads down).
 - **In soft ground** (`Robot/Arm/ArmInSoil.cs`, `Soil/SoilTools.cs`, `SoilPush.cs`, 2026-12-14; how and why: `arm-soil-plan.md`): over soil the gripper (fingers, hand, wrist; the rest of the arm stands on the terrain)
   passes through the terrain's collider, moves the soil (prints, furrows, heaps, in the wheels' grid, so ruts and cameras show them) and the soil pushes back: 60 N push the closed fingertips 34 mm into wash sand, 21 into bentonite, 4 into
   hardpack, 7 into gravel; dragging them 5 cm deep through sand takes ~60 N. The motors feel it (pushed too hard they lose steps) and so does breakage. A hidden hard layer (physics layer 14 `ArmGround`, hits only the arm) is
-  left for rock, and 0.30 m down as a safety net. `--no-soil-push` = the old way (no resistance, the hard layer as deep as 60 N would sink). Tests: `--arm-soil`, `--servicing-only soil,soildrag,soilgrip` (`testing.md`).
+  left for rock, and 0.30 m down as a safety net. `--no-soil-push` = the old way (no resistance, the hard layer as deep as 60 N would sink). Objects lie in the soil too (`Soil/SoilProp.cs`): the arm
+  on chassis_2026 picks the hammer up off sand, bentonite, gravel and hardpack. On hard ground: touch it gently (25 N; leaning on it the motors lose steps), ease off, then close. Tests: `--arm-soil`, `--servicing-only soil,soildrag,soilgrip,soilrest,soilpick` (`testing.md`).
 - **Gripper**: closing on something builds force through the finger flex (`ArmController.fingerStiffness`, N/mm) until the motor
   stalls; when the command stops the field stays put, so it keeps squeezing (test: 37-38 N held 2 s with no command, a 1 kg box
   holds). Finger pads: real friction 1.0 (`ArmController.PadFriction`, rubber, estimate), but `GripperPad` is set to

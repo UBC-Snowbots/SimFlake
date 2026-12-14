@@ -162,8 +162,8 @@ public class RockPickHammer : MonoBehaviour
 
     void Awake() => Build();
 
-    // the astronaut can pick it up with E (HammerItem, an easter egg)
-    void Start() => HammerItem.MakePickable(this);
+    // the astronaut can pick it up with E (HammerItem, an easter egg); on soil it lies in it
+    void Start() { HammerItem.MakePickable(this); SoilProp.Add(Body); }
 
     /// <summary>Carried in a hand (<see cref="HammerItem"/>): kinematic, colliders off, posed by the item every frame.</summary>
     public bool Held { get; private set; }
@@ -207,7 +207,9 @@ public class RockPickHammer : MonoBehaviour
         Body = GetComponent<Rigidbody>();
         if (Body == null) Body = gameObject.AddComponent<Rigidbody>();
         Body.interpolation = RigidbodyInterpolation.Interpolate;
-        Body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;   // a dropped tool: no tunnelling, little sinking
+        // a dropped tool: no tunnelling, little sinking. Not ContinuousDynamic: its sweeps push a spinning hammer with up to 70 J more than it had (dropped from 1 m
+        // it has 9), and it landed metres away
+        Body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
         Body.maxAngularVelocity = 100f;   // the project default (7 rad/s) would cap a tumbling hammer
         Body.solverIterations = 10;
 

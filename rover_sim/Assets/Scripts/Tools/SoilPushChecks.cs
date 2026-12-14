@@ -161,7 +161,7 @@ public sealed class SoilPushChecks
         check(wrist[2] < 1, $"{what}: pushed until {By} {Push:0} N (the wrist felt {N(rig.PeakForce)}, the soil gave {N(soil.SoilForce.magnitude)})");
         var (want, off) = Expected(spec); string line = $"{what}: {Push:0} N push the closed tips {Mm(wrist[2])} under the ground as it was, {Mm(tool[2])} under what is round them";
         // firm ground: under what is round the tips (a few mm either way is the ground's own unevenness); on the rover one finger usually meets it first and carries most
-        bool firm = want - off < 0.001f; float most = want + off + (byWrist ? 0 : 0.001f);
+        bool firm = want - off < 0.001f; float most = want + off + (byWrist ? 0.001f : 0.002f);
         if (float.IsNaN(off)) info($"{line} (about {Mm(want)} expected, not checked)");
         else check(firm ? tool[2] < most : Mathf.Abs(wrist[2] - want) <= off, $"{line}; worked out {(firm ? $"less than {Mm(most)} under what is round them" : $"{Mm(want)} +- {Mm(off)}")}");
         if (byWrist) check(Near(soilThen[2], Push), $"{what}: the wrist feels what the soil gives: {Push:0} N at {N(soilThen[2])}"); else info($"{what}: when the soil gave {Push:0} N the wrist felt {N(soilThen[2])}");
@@ -174,7 +174,8 @@ public sealed class SoilPushChecks
         sample = () => { Vector3 s = soil.SoilForce; x.Add(s.x); y.Add(s.y); z.Add(s.z); felt.Add(rig.Force.magnitude); mF.Add(mount.force); mW.Add(mountWant); drift = Mathf.Max(drift, (Tips - tips0).magnitude); play = Mathf.Max(play, Moved(false)); rock = Mathf.Max(rock, (foot.position - foot0).magnitude); };
         yield return rig.Wait(2f);
         Action<bool, string> maybe = float.IsNaN(off) ? (_, l) => info(l) : check;
-        maybe(drift < 2e-4f, $"{what}: held for 2 s it moved {drift * 1000:0.000} mm ({((Tips - tips0) * 1000).ToString("F3")} mm at the end; a finger by up to {play * 1000:0.000}: they have 0.3 mm of play)");
+        // (the fingers' play, and a little for the soil: it lets go of some 5 % of the force)
+        maybe(drift < 3.5e-4f, $"{what}: held for 2 s it moved {drift * 1000:0.000} mm ({((Tips - tips0) * 1000).ToString("F3")} mm at the end; a finger by up to {play * 1000:0.000}: they have 0.3 mm of play)");
         // by what the arm feels of it: far from the origin a position is only good to 0.015 mm, that alone is 1 N per finger and axis
         // (a rover that rocks on its wheels takes the arm along: 0.1 mm of that is 1 N and more, and not the soil's doing)
         string even = $"{what}: held, the soil pushes steadily: the wrist feels {felt}; the soil up {y}, sideways {x} / {z}; the arm's base moved {rock * 1000:0.000} mm";

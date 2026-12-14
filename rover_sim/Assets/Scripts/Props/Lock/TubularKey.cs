@@ -57,6 +57,7 @@ public class TubularKey : MonoBehaviour, IPressable, ITurnable
     void OnDisable() => All.Remove(this);
 
     void Awake() => Build();
+    void Start() => SoilProp.Add(Body);
 
     void Build()
     {

@@ -50,6 +50,8 @@ public class CacheContainer : MonoBehaviour, IPropControl
     void OnEnable() { if (!All.Contains(this)) All.Add(this); }
     void OnDisable() => All.Remove(this);
 
+    void Start() => SoilProp.Add(Body, new[] { Lid, Wing }, true);
+
     void Awake()
     {
         var pm = PropPart.Friction("Cache (aluminium)", 0.4f, 0.35f);

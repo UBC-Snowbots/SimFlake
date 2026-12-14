@@ -134,7 +134,7 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
 - **Soil:** deformable ground with Bekker/Janosi-Hanamoto terramechanics (ruts, sinkage, lug shear), rendered with tessellation:
   `claude/soil.md` (includes how it was built and mistakes not to repeat).
 - **Arm** (the old stepper arm; don't model the Maxon one yet): stepper motors with lost steps, backlash, flex, gripper squeeze, Newton-Euler breakage, mounting on the rover: `claude/arm.md`. The gripper moves the sand it
-  reaches into and the sand pushes back; next: objects lying in it, phase 4 of `claude/arm-soil-plan.md`.
+  reaches into, the sand pushes back, and props lie in it (`SoilProp`) and are picked up off it; next: phase 5 of `claude/arm-soil-plan.md`.
 - **Chassis breakage** (wheels, bogies, rockers, mast come off under load): `claude/chassis-breakage.md`.
 - **Playable astronaut** (character creator, items, footprints in soil, K = go limp as a ragdoll / get up): `claude/actors.md`.
 - **Sound** is synthesised from the physics (no audio files): `claude/sound-model.md`.

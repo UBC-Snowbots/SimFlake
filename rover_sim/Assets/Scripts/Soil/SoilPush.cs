@@ -40,6 +40,7 @@ public sealed class SoilPush
     Vector3 went;                       // how far the link's point moved in the last physics step
     SoilTool.Result soil;               // what the soil can hold, the last time the link was in it
     float carry, drag;                  // N, its limits down and sideways, smoothed over the way
+    Travel travel;
     float held, deepest;                // the push the soil held at the lowest point so far, N, and where that was
     float capY, capH;
     Quaternion turn = Quaternion.identity;      // x along the sideways force
@@ -102,16 +103,16 @@ public sealed class SoilPush
         if (!on)
         {
             on = true; strain = Vector3.zero; local = at; pos = t.position; rot = t.rotation;
-            went = soil.velocity * dt; held = 0; deepest = float.MaxValue;
+            went = soil.velocity * dt; held = 0; deepest = float.MaxValue; travel = default;
             carry = soil.bearing; drag = soil.drag;
         }
         else local += (at - local) * Mathf.Min(1, dt / PointTime);      // the strain stays: the force doesn't jump as its point moves
 
         // pushing down: what the soil carries there, or what it carried already at the lowest point (springing back takes nothing off that)
         if (strain.y <= 0 || s.inSoil && s.lowest < deepest - 1e-4f) { held = 0; deepest = soil.lowest; }
-        float side = Mathf.Sqrt(went.x * went.x + went.z * went.z), renew = side / Renew + Mathf.Max(0, -went.y) / RenewDown;
+        var (side, down) = travel.Add(went); float renew = side / Renew + down / RenewDown;
         carry += ((s.inSoil ? s.bearing : 0) - carry) * Mathf.Min(1, renew);
-        drag += (soil.drag - drag) * Mathf.Min(1, went.magnitude / Renew);
+        drag += (soil.drag - drag) * Mathf.Min(1, (side + down) / Renew);
         held *= Mathf.Max(0, 1 - side / Forget);
         float bearing = held = Mathf.Max(carry, held);
 
@@ -143,5 +144,22 @@ public sealed class SoilPush
         if (go == null) return;
         Drives(0, 0); go.SetActive(false);      // now: Destroy waits for the end of the frame, physics steps later
         Object.Destroy(go);
+    }
+}
+
+/// <summary>How far a thing in the soil has really gone, not how much it trembles: a solver's jitter of a few um per step adds up to mm per second, and soil that forgets
+/// what it held over that lets a pressed finger creep. Counts what goes beyond <see cref="Slack"/> from where it was.</summary>
+public struct Travel
+{
+    const float Slack = 2e-4f;
+    Vector3 net;
+    /// <summary>A step, m; returns how far that took it sideways and down.</summary>
+    public (float side, float down) Add(Vector3 step)
+    {
+        net += step;
+        float flat = Mathf.Sqrt(net.x * net.x + net.z * net.z), side = Mathf.Max(0, flat - Slack), down = Mathf.Max(0, -net.y - Slack);
+        if (side > 0) { net.x *= Slack / flat; net.z *= Slack / flat; }
+        net.y = Mathf.Clamp(net.y, -Slack, Slack);
+        return (side, down);
     }
 }

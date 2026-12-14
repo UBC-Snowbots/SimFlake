@@ -24,7 +24,7 @@ using UnityEngine;
 /// coupler still goes on, only when named; photo = pictures from the cameras of the two photos the lander was measured on); <c>--servicing-trace</c> logs the insertions step by step.
 /// </summary>
 [DefaultExecutionOrder(-30)]
-public class ServicingTestRunner : MonoBehaviour
+public partial class ServicingTestRunner : MonoBehaviour
 {
     static string Arg(string n) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
     static string F(float v) => v.ToString("0.##", CultureInfo.InvariantCulture);
@@ -101,6 +101,8 @@ public class ServicingTestRunner : MonoBehaviour
         if (withArm && SoilWorld.Instance != null && Do("soil")) yield return SoilWorld.Instance.Active ? Soil() : SoilOff();
         if (withArm && only != null && Do("soildrag") && SoilWorld.Instance != null && SoilWorld.Instance.Active) yield return SoilDrag();
         if (withArm && only != null && Do("soilgrip") && SoilWorld.Instance != null && SoilWorld.Instance.Active) yield return SoilGrip();
+        if (only != null && Do("soilrest") && SoilWorld.Instance != null && SoilWorld.Instance.Active) yield return SoilRest();
+        if (withArm && only != null && Do("soilpick") && SoilWorld.Instance != null && SoilWorld.Instance.Active) yield return SoilPick();
         if (Do("lift")) yield return Lifts();
         if (Do("controls")) yield return Controls();
 
@@ -213,12 +215,12 @@ public class ServicingTestRunner : MonoBehaviour
         yield return rig.MoveBy(Vector3.up * 0.16f);
         Check(tube.transform.position.y > c.position.y + 0.12f, $"tube: lifted out of the rack, {Load}");
         yield return Shot("tube_lift", c, new Vector3(-0.3f, 0.4f, -0.5f), new Vector3(-0.1f, 0.15f, 0));
-        Vector3 off = rig.TargetPos - tube.transform.position;
-        Vector3 over = cache.HoleTop + off; over.y = rig.TargetPos.y;
-        yield return rig.MoveTo(over + c.right * 0.003f, down);           // 3 mm off: the foam's lead-in has to take it
+        // along the cache's own axis: on uneven ground it stands a few degrees off upright
+        var lean = Quaternion.FromToRotation(Vector3.up, c.up); var along = lean * down;
+        Vector3 to = c.position + c.up * 0.008f + lean * (rig.TargetPos - tube.transform.position) + c.right * 0.003f;         // 3 mm off: the foam's lead-in has to take it
+        yield return rig.MoveTo(to + c.up * Mathf.Max(0.12f, rig.TargetPos.y - to.y), along);
         Trace("tube", () => V(c.InverseTransformPoint(tube.transform.position) * 1000) + $" tilt {F(Vector3.Angle(tube.transform.up, c.up))}");
-        Vector3 to = cache.HoleTop + off + c.right * 0.003f; to.y = c.position.y + 0.008f + off.y;
-        yield return rig.MoveTo(to, down, 0.08f);
+        yield return rig.MoveTo(to, along, 0.08f);
         yield return Shot("tube_in", c, new Vector3(-0.45f, 0.45f, -0.6f), new Vector3(0, 0.12f, 0));
         yield return rig.OpenBy(0.008f);
         float slip = (rig.InPalm(tube.GripPoint) - p0).magnitude;
@@ -232,12 +234,14 @@ public class ServicingTestRunner : MonoBehaviour
         if (withArm)
         {
             // an arm on a deck can't get behind and under the open lid to take its handle: closed fingers from above push it past
-            // upright from behind, it falls shut, and they press on it
-            Vector3 behind = cache.HingePoint + c.forward * (0.065f + ArmRig.PadWide / 2) + Vector3.up * 0.115f;
+            // upright from behind, and it falls shut
+            Vector3 behind = cache.HingePoint + c.forward * (0.073f + ArmRig.PadWide / 2) + Vector3.up * 0.100f;
             yield return NewRig(behind + Vector3.up * 0.08f, down, 0.002f, false, -c.forward);
             yield return rig.MoveTo(behind, down);
             yield return Shot("lid_push", c, new Vector3(-0.5f, 0.45f, 0.2f), new Vector3(0, 0.15f, 0.05f));
-            yield return rig.MoveBy(-c.forward * 0.12f, 0.15f);
+            // round the hinge with it until it goes over by itself, below ~55 deg (the handle's weight sits behind the lid). (Pushed straight along, its top edge rises into the fingers' step and jams there: 100 N down on
+            // the back edge of a 1.26 kg box, which on soil levers it up)
+            yield return rig.Swing(cache.HingePoint, c.right, -72f);
             string lidLoad = Load;
             yield return rig.Wait(0.5f);
             yield return rig.MoveBy(Vector3.up * 0.08f, 0.2f);
@@ -271,11 +275,12 @@ public class ServicingTestRunner : MonoBehaviour
         Check(cache.Locked && cache.ControlState == "locked with tube", $"lock: wing turned {F(cache.LockDeg)} deg ({cache.ControlState}), {Load}");
 
         // 5. carried by the handle into the drawer
-        var top = Quaternion.LookRotation(Vector3.down, c.right);
+        // square to the box, however it stands: gripped crooked it squares up in the pads on the way, and comes to the drawer as far off the other way
+        var top = Quaternion.LookRotation(-c.up, c.right);
         hp = cache.HandlePoint;
         // the arm's base behind the cache as it will stand at the drawer
-        yield return NewRig(hp + Vector3.up * 0.08f, top, 0.05f, false, c.rotation * Quaternion.Inverse(drawer.NestRotation) * -drawer.transform.forward);
-        yield return rig.MoveTo(hp + Vector3.down * Over, top);
+        yield return NewRig(hp + c.up * 0.08f, top, 0.05f, false, c.rotation * Quaternion.Inverse(drawer.NestRotation) * -drawer.transform.forward);
+        yield return rig.MoveTo(hp - c.up * Over, top);
         yield return rig.Close();
         Held("the cache handle", Behind(0.025f));
         p0 = rig.InPalm(cache.HandlePoint);

@@ -15,6 +15,8 @@ public class SampleTube : MonoBehaviour
     void OnEnable() { if (!All.Contains(this)) All.Add(this); }
     void OnDisable() => All.Remove(this);
 
+    void Start() => SoilProp.Add(Body);
+
     void Awake()
     {
         var glass = PropJoints.Mat(null, new Color(0.78f, 0.86f, 0.9f), 0.1f, 0.92f);

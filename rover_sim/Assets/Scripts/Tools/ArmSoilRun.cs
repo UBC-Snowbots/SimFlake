@@ -182,6 +182,7 @@ public class ArmSoilRun : MonoBehaviour
         Check(!arm.GetComponent<ArmBreakage>().AnyBroken, "nothing broke");
         t0 = SoilTools.Ticks; n0 = SoilTools.Steps; float moved = (float)SoilTools.Get().Soil.Moved; yield return rig.Wait(1f);
         Info($"hovering 12 cm up: {(SoilTools.Ticks - t0) * 1e6 / System.Diagnostics.Stopwatch.Frequency / Math.Max(1, SoilTools.Steps - n0):0.0} us per soil step, {(SoilTools.Get().Soil.Moved - moved) * 1e6:0.0} cm3 still moving");
+        if (SoilProp.On && SoilTools.Moves) yield return Hammer(arm, down);
         yield return Changes(arm, down, Above(0.13f, 0.06f));
         Finish();
     }
@@ -243,6 +244,59 @@ public class ArmSoilRun : MonoBehaviour
         var fresh = b.Repair();
         for (int i = 0; i < 300; i++) yield return new WaitForFixedUpdate();
         Check(fresh.gameObject != arm && Parts(fresh) == 4 && SoilTools.Get().Count <= 4 && !fresh.AnyBroken, $"after FIX ARM: {Parts(fresh)} parts on the new arm, {SoilTools.Get().Count} in the soil's list (the old arm's are gone)");
+    }
+
+    /// <summary>The rock pick hammer lies on the ground, 10 cm further out: the rover's own arm picks it up by the shank, the fingertips 2 cm in the soil, and lays it down.</summary>
+    IEnumerator Hammer(ArmController arm, Quaternion down)
+    {
+        Vector3 ahead = view * Vector3.forward, g = spot + ahead * 0.1f, close = down * Vector3.right, along = Vector3.Cross(close, Vector3.up).normalized;
+        if (Vector3.Dot(along, ahead) < 0) along = -along;      // its head away from the rover
+        const float up = 0.19f;                                 // m up the handle: the shank, near its centre of mass
+        float yaw = Vector3.SignedAngle(Vector3.ProjectOnPlane(RockPickHammer.Lying(0) * Vector3.up, Vector3.up), along, Vector3.up);
+        // pushed against firm ground its motors lost steps and it drifted into another posture: start from a fresh plan (as in Changes)
+        var plan = rig.Plan(g + Vector3.up * (0.12f + ArmRig.TipAhead), down, g.y, out string how, true);
+        if (plan == null) { Check(false, "no posture for the hammer: " + how); yield break; }
+        yield return rig.Go(plan); yield return rig.Wait(0.5f); rig.Tare();
+        // somebody stands by and watches
+        var who = FindObjectOfType<AstronautController>();
+        if (who != null)
+        {
+            Vector3 at = spot + view * new Vector3(-1.15f, 0, 0.55f), look = g - at; at.y = SoilWorld.Instance.SurfaceHeight(at) + 0.02f;
+            who.Teleport(at, Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg);
+            int i = who.Hotbar != null ? who.Hotbar.items.FindIndex(it => it is CommandDeviceItem) : -1; if (i >= 0) who.Hotbar.Select(i);
+        }
+        var rot = RockPickHammer.Lying(yaw); g.y = SoilWorld.Instance.SurfaceHeight(g);
+        var h = HammerItem.Make("Hammer (for the rover's arm)", g - rot * Vector3.up * up + Vector3.up * (RockPickHammer.LyingHeight + 0.01f), rot);
+        for (int i = 0; i < 10 && (i < 2 || !h.Body.IsSleeping()); i++) yield return rig.Wait(0.5f);
+        var sp = h.GetComponent<SoilProp>();
+        Vector3 Grip() => h.transform.TransformPoint(0, up, 0);
+        Check(h.Body.IsSleeping() && h.OnGround && !h.Lifted, $"the hammer lies there, asleep {h.Body.IsSleeping()} ({h.Body.velocity.magnitude * 1000:0.0} mm/s, presses with {sp?.Load ?? 0:0.0} N, the soil carries {sp?.Carries ?? 0:0.0})");
+        yield return Shot("hammer_lies", Cam(0, 0.6f) + ahead * 0.1f, g);
+        yield return rig.OpenBy(Mathf.Max(0, 0.04f - rig.Gap / 2));
+        rig.ResetPeaks(); var arms = arm.GetComponent<ArmBreakage>(); arms.ResetPeaks();
+        Vector3 p = Grip(); float ground = g.y;
+        // 2 cm in, or onto firm ground: no harder than it takes to know that it is (leaning on it the motors lose steps and the fingers come down beside the balance point)
+        yield return rig.MoveTo(new Vector3(p.x, ground - 0.02f + ArmRig.TipAhead, p.z), down, 0.05f, () => rig.PeakForce > (rig.PalmPos.y - ArmRig.TipAhead > ground - 0.005f ? 25 : 80));
+        float inBy = ground - (rig.PalmPos.y - ArmRig.TipAhead), pushed = rig.PeakForce;
+        // off the ground's push before the fingers close: pressed onto hardpack with 60 N their friction there takes the squeeze
+        yield return rig.MoveTo(rig.PalmPos + Vector3.up * 0.0015f, down, 0.01f); yield return rig.Wait(0.2f);
+        yield return rig.Close();
+        float squeeze = rig.Squeeze, off = rig.Off;
+        Vector3 held = rig.InPalm(Grip()), from = h.Body.worldCenterOfMass;
+        yield return Shot("hammer_closed", Cam(0, 0.6f) + ahead * 0.1f, g);
+        yield return rig.MoveTo(g + Vector3.up * (0.12f + ArmRig.TipAhead), down, 0.08f);
+        yield return rig.Wait(1f);
+        float slip = (rig.InPalm(Grip()) - held).magnitude, rose = h.Body.worldCenterOfMass.y - from.y;
+        Check(rose > 0.09f && slip < 0.008f && h.Lifted && !h.OnGround, $"the rover picks the hammer up: tips {Mm(inBy)} in ({pushed:0} N), {squeeze:0} N a finger on the shank ({Mm(off)} from where it was sent), {Mm(rose)} up, slipped {Mm(slip)}, Lifted {h.Lifted}");
+        Check(!arms.AnyBroken, $"nothing broke (most loaded {arms.links.OrderByDescending(l => l.peak).Select(l => $"{l.name} {l.peak * 100:0} %").First()})");
+        yield return Shot("hammer_up", Cam(0, 0.8f) + ahead * 0.1f, g + Vector3.up * 0.06f);
+        yield return Shot("hammer_all", spot + view * new Vector3(1.9f, 1.25f, 2.4f), spot + view * new Vector3(-0.35f, 0.8f, -0.1f));
+        yield return Shot("hammer_all2", spot + view * new Vector3(1.0f, 0.8f, 3.0f), spot + view * new Vector3(-0.45f, 0.8f, 0));
+        // down again
+        yield return rig.MoveTo(g + Vector3.up * (0.03f + ArmRig.TipAhead), down, 0.08f);
+        yield return rig.OpenBy(0.03f); yield return rig.MoveTo(g + Vector3.up * (0.12f + ArmRig.TipAhead), down, 0.15f); yield return rig.Wait(1.5f);
+        Check(!h.Lifted && h.OnGround && h.Body.velocity.magnitude < 0.005f, $"laid down again: on the ground {h.OnGround}, {h.Body.velocity.magnitude * 1000:0.0} mm/s");
+        Destroy(h.gameObject); yield return rig.Close();
     }
 
     void Finish() { Debug.Log($"[ArmSoil] done: {(fails == 0 ? "PASS" : fails + " FAILED")} ({dir})"); Application.Quit(fails == 0 ? 0 : 1); }

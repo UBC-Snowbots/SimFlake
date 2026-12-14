@@ -28,6 +28,8 @@ Scenes with soil: `Scenes/SoilYard` and BadlandsTraversal's centre terrain.
   + small-scale relief (`SoilNoise`, two wavelengths, amplitudes per `GroundSpec`), identical in physics and shader.
 - **`ToolSoil`** (2026-12-13, plain C#): other rigid things that move soil (gripper fingers, objects), in the same grid: cut, hand on, slump, keeps every cm³; per-tile `floor` = the lowest level
   reached, above it is loose spoil (`GroundSpec.spoilAngle`). Rules, numbers and what comes next: `arm-soil-plan.md`. Test rig without PhysX (~20 s): `ToolRig.RunFromCommandLine`. **`SoilTools`** runs it in the sim, every 2nd physics step, for whatever adds a `SoilTools.Part` (the arm's gripper does, `ArmInSoil`), and has the soil push back on the arm's links (`SoilPush`, 2026-12-14: a joint to the soil with a force limit).
+- **`SoilProp`** (2026-12-14): objects that lie in the soil and not on the terrain's collider (hammer, cache, tube, key): a small hidden heightfield each, the visible surface, that gives way until the soil carries them.
+  Physics layers 15 `SoilProp`, 16 `PropGround`. A new prop: `SoilProp.Add(body)` in its `Start`. How and why: `arm-soil-plan.md`, phase 4.
 - **`GroundSpec`** per terrain layer (`SoilTerrain.layerSpecs`, assigned by layer name in `SoilSetup.ForLayer`):
   `Grounds/Utah_{LooseSand,Hardpack,BentoniteCrust,Gravel,Slickrock}`. Literature values for similar soils (Wong), adjusted
   for a dry desert by judgment. **Nobody has measured the URC site or our wheels: treat every number as a starting point.**

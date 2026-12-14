@@ -94,3 +94,8 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
   frame runs several steps, so do it in `OnEnable` (2026-12-13: the arm stood on soil terrain only when the CPU was busy).
 - **A link taken out of an articulation (`SetActive(false)`, reparenting) zeroes every joint's `jointPosition`** in what is left, at the pose it is in: drives that hold old targets then yank it apart (`TODO.md`, bent arm).
 - **An ignored contact (`IgnoreContact`) can still report an impulse** in `OnCollisionStay`, a leftover value: skip such pairs when adding up forces (`ArmInSoil.Drops`).
+- **`ContinuousDynamic` makes energy on a spinning body** (2026-12-14: a hammer dropped from 1 m gained up to 70 J in one contact, with hardly any contact impulse reported): use `ContinuousSpeculative`.
+- **A `TerrainCollider` changed or moved at run time:** a resting pair keeps its old contacts until one of them moves, and a hull gets no contact before it is inside the heightfield. `Physics.IgnoreCollision` is forgotten when a
+  collider is switched off. More of this: `arm-soil-plan.md`, Traps.
+- **Changing the layer collision matrix wakes every body:** do it in `RuntimeInitializeOnLoadMethod(BeforeSceneLoad)`.
+- **Adding up `|v| dt` counts the solver's jitter as travel** (mm per second): count net movement (`Travel` in `SoilPush.cs`).

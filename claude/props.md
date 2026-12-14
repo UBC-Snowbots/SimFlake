@@ -200,7 +200,7 @@ client borrows the hammer with E (the host hands it over if it is free). Props m
 
 **Physics:**
 - **Colliders:** six convex hulls (head face, head pick, shank, neck, grip butt, grip top), steel 0.5 / 0.4 friction and 0.2 bounce,
-  grip 0.9 / 0.8 and 0.3 (handbook ranges, estimates). `ContinuousDynamic`, max angular velocity 100 rad/s (project default 7).
+  grip 0.9 / 0.8 and 0.3 (handbook ranges, estimates). `ContinuousSpeculative` (`ContinuousDynamic` gave a spinning hammer up to 70 J it never had), max angular velocity 100 rad/s (project default 7).
 - **Hulls have flats, not vertices, on the half-axes** (2026-12-06, `PropGeometry.FlatsOnAxes` + `Loft(..., phase 0.5)`): each flat sits
   on the true half-width, the corners bulge out by ≤ 0.6 mm. **Why:** with a vertex there, the shank's hull was an octagon with a ridge
   along each narrow side. The arm's flat pads pinched the ridge, and a polygon squeezed on its corners is unstable: it rolled 26-180°
@@ -402,11 +402,11 @@ Positions are the constants at the top.
   - **The arm picks it up** by the shank (2026-12-06, `tools/arm_test.sh -- --arm-test-only hammer`, details in `arm.md`). The old
     "fingers only close to ~57 mm" was wrong (they close to 0). It failed because of two bugs: knife-edge hulls (fixed: flats) and
     `Lifted` counting speculative contacts (fixed). The rubber grip, 160 mm from the centre of mass, is still a marginal grasp. Not
-    tested yet: the other URC props (key, knobs, valve lever, switches); picking it off terrain or soil; rubber pad compliance (the
+    tested yet: the other URC props (key, knobs, valve lever, switches); rubber pad compliance (the
     pads are rigid, PhysX gives line / point contacts, so torsional friction depends on where the contact points land).
     Photos clamp it (`--servicing-photo`).
   - The astronaut can pick it up with E (`Actors/HammerItem.cs`; what it does and its test, `--hammer-item-shots`, are in the code).
-  - The URC site hammer only sits on PhysX terrain: it doesn't sink into the soil model or leave a print.
+  - On soil the hammer, cache, tube and key lie in the ground you see, sink in and leave a dent (`Soil/SoilProp.cs`, 2026-12-14; `arm-soil-plan.md`, phase 4); arms pick the hammer up off sand, clay, gravel and hardpack.
   - The sound is uncalibrated (see above).
   - The grip colour isn't confirmed.
 

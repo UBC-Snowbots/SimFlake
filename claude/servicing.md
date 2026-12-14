@@ -198,7 +198,9 @@ velocity commands as on the rover. Motors 5x as strong by default (`--arm-streng
   **jams when dead centred, low, to a side or tilted 2 deg** (over 70 N). 1.5 mm off diagonally is on the edge: went on in 16 of 17 runs. The test backs off and aims higher if it jams.
 - **Reach over a handle** until it sits behind the gripping strip's 1 mm step: 15 mm deeper than the tips. Else 4.9 kg twists out.
 - **Pinch a switch cover by its sides.** The closed tips are 55 mm wide with rounded corners and push it shut instead of up.
-- The open lid's handle can't be gripped from behind with the arm on a deck: push the lid over with closed fingers.
+- The open lid's handle can't be gripped from behind with the arm on a deck: push the lid over with closed fingers. Swing them round the hinge (22-30 N); straight along, the lid's edge
+  jams in the fingers' step, and 100 N on its back edge tips the box on soft ground.
+- **Work along the box's own axes,** it stands 2-5 deg off upright on soil: gripped crooked the cache squares up in the pads on the way and misses the nest.
 - With the drawer open the forearm hits it when turning the L-handle: do the L-handle first. From straight above the coupler the wrist touches the keyboard (our layout guess): lean the hand ~35 deg back.
 
 ### How sure are we of each prop?
@@ -242,9 +244,8 @@ would settle the most important one.
 ## Not done (wanted)
 
 - **The arm on the rover at the lander:** the arm does every job from a stiff carriage; parked on the rover (soft suspension, its reach) it isn't tested.
-- **The arm in the soil model:** for now it passes through soft top soil (`arm.md`).
 - **The astronaut carrying** the tube, the cache and the hose (E); sounds for the drawer, latches and coupler.
-- **The hose on soft ground:** it lies on PhysX terrain, doesn't sink in or leave a print. Dragged, each link is a synced body in multiplayer.
+- **The hose on soft ground:** it lies on PhysX terrain, doesn't sink in or leave a print (the cache and tube do, 2026-12-14). Dragged, each link is a synced body in multiplayer.
 - **Cam arms** are shown hanging loose and don't collide.
 - **Questions for the team** (who has been to URC?): does the door's latch swing out, slide or turn; is the cache still the black box, and what are its lid and
   lock; where do the keyboard, locks, valve and hose inlet go; does the hose end carry the type C coupler, and are its arms on; is the whole
