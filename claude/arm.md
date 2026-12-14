@@ -8,7 +8,7 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
 Code: `Scripts/Robot/ArmController.cs` (topics, commands), `Robot/Arm/` (`StepperMotorSpec`, `StepperDrive`, `ArmBreakage`,
 `ArmLinkContacts`), `Robot/RoverPayload.cs` (mounting), setup `Editor/ArmSetup.cs` (menu `SimFlake > Arm > Set Up Arm`, or
 `-executeMethod SimFlake.EditorTools.ArmSetup.SetUpFromCommandLine`: creates missing specs, keeps existing ones, rewrites Arm.prefab's
-physics + breakage strengths and the chassis_2024 mount). Tests: `tools/arm_test.sh [--no-build] [-- --arm-test-only hold,move,limit,geom,grip,drop,push,rover,swapdrive]`
+physics + breakage strengths and the chassis_2024 mount). Tests: `tools/arm_test.sh [--no-build] [-- --arm-test-only hold,move,limit,geom,grip,drop,push,bent,rover,swapdrive]`
 (builds ArmScene, runs `Tools/ArmTestRunner.cs` headless in its own test area at (100, 0, 100), ~4 min, PASS/FAIL list; `--arm-test-nobreak` +
 `PEAKS` lines = peak loads per joint, `--arm-test-trace`, `--arm-break-filter`, `--arm-test-ramps`; `hammer` = picking up the real rock pick
 hammer, `--arm-hammer-case 0,1,..` / `--arm-hammer-trace`; `flex` = stiffness, play and standing still, `roll` = the wrist through +-400°, `slip` = real grip friction (`slipcontrol`: rigid-body pads); `gprobe` (only when named) = finger gap over the whole stroke, pad face maps,

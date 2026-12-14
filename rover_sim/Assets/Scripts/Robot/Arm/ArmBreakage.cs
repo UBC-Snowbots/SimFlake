@@ -177,6 +177,7 @@ public class ArmBreakage : MonoBehaviour
             var b = kv.Key; var k = kv.Value;
             if (b == null || !b.isActiveAndEnabled) continue;
             Vector3 com = b.worldCenterOfMass, w = b.angularVelocity;
+            if (k.samples > 0 && (com - k.com).sqrMagnitude > 0.25f) k.samples = 0;   // teleported, as in ChassisBreakage
             Vector3 vel = k.samples > 0 ? (com - k.com) / dt : Vector3.zero;
             if (k.samples >= 2)
             {
@@ -244,6 +245,9 @@ public class ArmBreakage : MonoBehaviour
         if (toBreak != null) Break(toBreak);
     }
 
+    /// <summary>The arm was put somewhere else (its rover stood up again): that is not an acceleration. 5 cm in one step looked like 2000 m/s2.</summary>
+    public void Moved() { foreach (var k in kin.Values) k.samples = 0; }
+
     /// <summary>Forget the peak loads (menu: RESET PEAKS).</summary>
     public void ResetPeaks() { foreach (var l in links) l.peak = l.peakForce = l.peakMoment = 0; }
 
@@ -276,18 +280,20 @@ public class ArmBreakage : MonoBehaviour
         var b = l.body;
         var go = b.gameObject;
         Vector3 v = kin.TryGetValue(b, out var k) ? k.vel : Vector3.zero, w = b.angularVelocity;
+        var was = ArticulationMemory.Of(b);
         go.SetActive(false);                      // leaves the articulation (the rover's, if mounted)
         go.transform.SetParent(null, true);
         if (go.scene != gameObject.scene && gameObject.scene.IsValid()) SceneManager.MoveGameObjectToScene(go, gameObject.scene);
         b.immovable = false;
         b.useGravity = true;
         go.SetActive(true);                       // its own articulation now, nothing drives it
+        was.Restore();                            // both were made anew, with every joint at 0
         b.velocity = v;
         b.angularVelocity = w;
         debris.Add(go);
 
         RefreshSubtrees();
-        foreach (var kk in kin.Values) kk.samples = 0;   // the break itself is not an acceleration
+        Moved();                                  // the break itself is not an acceleration
         var ac = GetComponent<ArmController>();
         if (ac != null) ac.RefreshDrives();
         Debug.Log($"[ArmBreakage] {NiceName(l.name)} ({l.name}) broke: {l.brokeBecause}" + (LogDetails ? "\n  " + Describe(l) : ""));
@@ -307,6 +313,7 @@ public class ArmBreakage : MonoBehaviour
         if (ac != null && fresh.TryGetComponent(out ArmController fac)) ac.CopySettingsTo(fac);
 
         if (homeParent == null && transform.parent != null) homeParent = transform.parent;
+        var rover = ArticulationMemory.Of(homeParent);      // the rover's joints (the fresh arm's start at 0, its home pose)
         gameObject.SetActive(false);
         fresh.SetActive(false);   // so it wakes up only once it is in place
         fresh.transform.SetParent(homeParent, false);
@@ -314,6 +321,7 @@ public class ArmBreakage : MonoBehaviour
         fresh.transform.localRotation = homeLocalRot;
         if (homeParent == null && gameObject.scene.IsValid()) SceneManager.MoveGameObjectToScene(fresh, gameObject.scene);
         fresh.SetActive(true);   // the spare was copied before anything moved: home pose, same mount settings
+        rover.Restore();
         // On a rover: leave out the rover parts it overlaps again (RoverPayload.Apply did that for the old colliders only;
         // without it the solver pushes e.g. a camera on the deck plate out of the arm and the fresh arm breaks at once).
         var payload = homeParent != null ? homeParent.GetComponentInParent<RoverPayload>() : null;

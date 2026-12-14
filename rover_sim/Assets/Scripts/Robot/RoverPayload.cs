@@ -53,9 +53,10 @@ public class RoverPayload : MonoBehaviour
             if (c != Configuration.None) Debug.LogWarning($"[RoverPayload] {name} can't carry {c}");
             return false;
         }
+        var was = ArticulationMemory.Of(armMount);      // the rover's joints, which an arm coming or going would set to 0
         Clear();
         configuration = c;
-        if (c != Configuration.Arm) return true;
+        if (c != Configuration.Arm) { was.Restore(); return true; }
 
         // Build it inactive, so it joins the rover's articulation only once it is in place.
         var staging = new GameObject("payload staging");
@@ -68,6 +69,7 @@ public class RoverPayload : MonoBehaviour
         arm.transform.localPosition = Vector3.zero;
         arm.transform.localRotation = Quaternion.identity;
         arm.SetActive(true);
+        was.Restore();
         Destroy(staging);
         Mounted(arm, "arm mounted");
         return true;

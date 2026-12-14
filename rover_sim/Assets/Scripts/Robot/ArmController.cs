@@ -60,7 +60,7 @@ public class ArmController : MonoBehaviour
     [Header("Physics")]
     [Tooltip("The URDF import had gravity off on the arm links; the motors now carry the arm's weight.")]
     public bool armGravity = true;
-    [Tooltip("Solver iterations when the arm is its own articulation (not on a rover).")]
+    [Tooltip("Solver iterations of the articulation the arm is in, the rover's when mounted (at least; more set already is kept).")]
     public int solverIterations = 30;
     public int solverVelocityIterations = 20;
 
@@ -137,8 +137,13 @@ public class ArmController : MonoBehaviour
     {
         breakage = GetComponent<ArmBreakage>();
         if (!TryGetComponent(out ArmInSoil _)) gameObject.AddComponent<ArmInSoil>();
-        var root = GetComponentsInChildren<ArticulationBody>().FirstOrDefault(b => b.isRoot);
-        if (root != null) { root.solverIterations = solverIterations; root.solverVelocityIterations = solverVelocityIterations; }
+        // (until 2026-12-14 only a root of its own was found: mounted arms, and their rovers with them, ran at the project's 6 / 1)
+        var root = ArticulationMemory.Root(GetComponentInChildren<ArticulationBody>());
+        if (root != null)
+        {
+            root.solverIterations = Mathf.Max(root.solverIterations, solverIterations);
+            root.solverVelocityIterations = Mathf.Max(root.solverVelocityIterations, solverVelocityIterations);
+        }
         BuildDrives();
 
         subs.Add(Ros.Subscribe<rover_msgs.msg.ArmCommand>(armCommandTopicName, ArmCommandCallback));

@@ -57,6 +57,11 @@ public class ArmTestRunner : MonoBehaviour
             if (e.prefab != null && e.prefab.TryGetComponent(out RoverPayload p)) { roverPrefab = e.prefab; armPrefab = p.armPrefab; }
         if (armPrefab == null) { Log("FAIL no chassis with a RoverPayload/arm prefab in the RoverCatalog"); Application.Quit(1); yield break; }
 
+        // ArmScene's own arm stands at 30 / 20 solver iterations, and PhysX solves what it batches together with the highest count among it:
+        // as long as it is there, a rover set to 6 / 1 gets 30 / 20 too. Off for comparing them.
+        if (Arg("--arm-test-solver") != null || Environment.GetCommandLineArgs().Contains("--arm-test-alone") || only != null && only.Contains("solvertime"))
+            foreach (var other in FindObjectsOfType<ArmController>()) { Log($"switched off the scene's own arm ({other.name})"); other.gameObject.SetActive(false); }
+
         var ground = GameObject.CreatePrimitive(PrimitiveType.Cube);
         ground.name = "arm test ground";
         ground.transform.position = Origin + new Vector3(0, -0.5f, 0);
@@ -76,6 +81,8 @@ public class ArmTestRunner : MonoBehaviour
         if (Run("hammer")) yield return HammerGrasps();
         if (Run("drop")) yield return Drop();
         if (Run("push")) yield return Push();
+        if (Run("bent")) yield return Bent();
+        if (only != null && only.Contains("solvertime")) yield return SolverTime();
         if (Run("rover")) yield return Rover();
         if (Run("swapdrive")) yield return SwapWhileDriving();
         if (Run("hold")) yield return Hold();
@@ -927,6 +934,190 @@ public class ArmTestRunner : MonoBehaviour
         Kill(a);
     }
 
+    // ---- breaking in a bent pose ----
+
+    /// <summary>One part broken off on purpose while the arm is bent: only that part may go, everything else stays where it was. (PhysX makes
+    /// the articulation anew when a link leaves it, and forgets its joints' positions and speeds: <see cref="ArticulationMemory"/>.)</summary>
+    IEnumerator Bent()
+    {
+        Log("== bent: a part broken off with the arm bent");
+        yield return BentCase("finger, holding", Origin + new Vector3(24, 1.2f, 0), false, "finger_left", false);
+        yield return BentCase("wrist, holding", Origin + new Vector3(27, 1.2f, 0), false, "link_5", false);
+        yield return BentCase("finger, elbow turning", Origin + new Vector3(30, 1.2f, 0), false, "finger_left", true);
+        yield return BentCase("finger, on the rover driving", Origin + new Vector3(40, 0.45f, -40), true, "finger_left", false);
+        yield return BentCase("wrist, on the rover driving", Origin + new Vector3(46, 0.45f, -40), true, "link_5", false);
+        yield return BentWheel(Origin + new Vector3(52, 0.45f, -40));
+    }
+
+    /// <summary>The rover's parts coming off and going back on remake the same articulation: a wheel off, FIX CHASSIS, and a new arm, with the arm bent.</summary>
+    IEnumerator BentWheel(Vector3 at)
+    {
+        var rover = SpawnRover(at, out var body); var payload = rover.GetComponent<RoverPayload>(); payload.Apply(RoverPayload.Configuration.Arm);
+        Configure(payload.Arm); var a = payload.Arm.GetComponent<ArmController>(); var br = payload.Arm; var cb = rover.GetComponent<ChassisBreakage>();
+        yield return Steps(1.5f);
+        float[] pose = { 20, -57, 80, 15, 25, 40 };
+        for (int i = 0; i < ArmController.NUM_AXES; i++) P(a, i, pose[i]);
+        yield return Steps(5f);
+        for (int i = 0; i < ArmController.NUM_AXES; i++) V(a, i, 0);
+        yield return Steps(1f);
+        solver.Clear(); solverOk = true; Solver(body, "arm mounted");
+        foreach (string what in new[] { "a wheel comes off the rover", "FIX CHASSIS" })
+        {
+            var r0 = Enumerable.Range(0, 6).Select(a.Reading).ToArray(); var lost0 = Enumerable.Range(0, 6).Select(i => a.Drive(i).lostSteps).ToArray();
+            br.ResetPeaks(); float drift = 0;
+            if (what == "FIX CHASSIS") cb.Repair(); else cb.Break(cb.joints.First(j => j.part == ChassisBreakage.Part.Wheel), "test");
+            for (float t = 0; t < 2f; t += Time.fixedDeltaTime) { yield return new WaitForFixedUpdate(); for (int i = 0; i < 6; i++) drift = Mathf.Max(drift, Mathf.Abs((float)(a.Reading(i) - r0[i]))); }
+            Solver(body, what);
+            long lost = Enumerable.Range(0, 6).Sum(i => a.Drive(i).lostSteps - lost0[i]);
+            // (FIX CHASSIS drops the rover 5 cm onto its wheels: a motor may slip a pole or two, 4 steps each)
+            Check(!br.AnyBroken && drift < 2f && lost <= (what == "FIX CHASSIS" ? 8 : 0) && body.up.y > 0.9f, $"bent, {what}: the arm holds its pose (within {drift:0.00} deg, {lost} steps lost, highest load {br.links.Max(l => l.peak) * 100:0} %)" + (br.AnyBroken ? " BROKE: " + string.Join(", ", br.links.Where(l => l.broken).Select(l => l.name + " " + l.brokeBecause)) : ""));
+        }
+        // FIX ARM and no arm: the rover's own joints and its wheels' angles stay
+        foreach (string what in new[] { "FIX ARM", "the arm taken off" })
+        {
+            var mine = rover.GetComponentsInChildren<ArticulationBody>().Where(b => b.GetComponentInParent<ArmBreakage>() == null && b.dofCount == 1).ToArray(); var q0 = mine.Select(Q).ToArray();
+            if (what == "FIX ARM") payload.Arm.Repair(); else payload.Apply(RoverPayload.Configuration.None);
+            yield return new WaitForFixedUpdate();
+            float off = mine.Select((b, i) => Mathf.Abs(Q(b) - q0[i]) * Mathf.Rad2Deg).Max();
+            Check(off < 0.5f, $"bent, {what}: the rover's joints stay where they were ({off:0.00} deg off; the furthest turned {q0.Max(Mathf.Abs) * Mathf.Rad2Deg:0} deg)");
+            yield return Steps(0.5f);
+            Solver(body, what);
+        }
+        payload.Apply(RoverPayload.Configuration.Arm); yield return Steps(1f); Solver(body, "mounted again");
+        payload.Arm.Break(payload.Arm.links.First(l => l.name == "link_5")); yield return Steps(0.5f); Solver(body, "wrist broken off");
+        Check(solverOk || Arg("--arm-test-solver") != null, "bent: the rover keeps its solver iterations: " + string.Join(", ", solver));
+        rover.SetActive(false); Destroy(rover);
+        yield return Steps(0.2f);
+    }
+
+    // The rover's solver iterations must outlast whatever puts links in or takes them out.
+    readonly List<string> solver = new List<string>(); bool solverOk = true;
+    void Solver(Transform body, string when)
+    {
+        var r = body.GetComponent<ArticulationBody>(); var want = body.GetComponentInParent<RobotPhysicsSetup>();
+        solver.Add($"{when} {r.solverIterations}/{r.solverVelocityIterations}");
+        if (r.solverIterations < (want != null ? want.solverIterations : 30) || r.solverVelocityIterations < (want != null ? want.solverVelocityIterations : 20)) solverOk = false;
+    }
+
+    // --arm-test-solver 6,1: hold the rover's solver iterations there (comparisons)
+    void ForceSolver(GameObject rover, Transform body)
+    {
+        var f = Arg("--arm-test-solver")?.Split(','); if (f == null) return;
+        var t = rover.AddComponent<PhysicsStepTimer>(); t.root = body.GetComponent<ArticulationBody>(); t.Force = new Vector2Int(int.Parse(f[0]), int.Parse(f[1]));
+    }
+
+    /// <summary>Only when named: PhysX time per step of the rover with the arm at different solver iterations, standing and driving, in turns.</summary>
+    IEnumerator SolverTime()
+    {
+        var rover = SpawnRover(Origin + new Vector3(0, 0.45f, -40), out var body); var mc = rover.GetComponent<MotorController>(); var payload = rover.GetComponent<RoverPayload>();
+        Log($"== solvertime: {roverPrefab.name} with the arm, PhysX ms per step (median of blocks in turns)");
+        foreach (bool arm in new[] { true, false })
+        {
+            payload.Apply(arm ? RoverPayload.Configuration.Arm : RoverPayload.Configuration.None);
+            yield return Steps(2f);
+            var t = rover.AddComponent<PhysicsStepTimer>(); t.root = body.GetComponent<ArticulationBody>();
+            var sets = new[] { new Vector2Int(1, 1), new Vector2Int(6, 1), new Vector2Int(30, 20), new Vector2Int(255, 255) };
+            foreach (float v in new[] { 0f, 0.5f })
+            {
+                var all = sets.ToDictionary(s => s, s => new List<float>()); var read = sets.ToDictionary(s => s, s => "");
+                for (int k = 0; k < 24; k++)
+                {
+                    t.Force = sets[k % 4]; yield return Steps(0.1f); t.ms.Clear();
+                    for (int i = 0; i < 200; i++) { mc.CmdVelCallback(Twist(k % 8 < 4 ? v : -v)); yield return new WaitForFixedUpdate(); }
+                    all[t.Force].AddRange(t.ms); read[t.Force] = $"{t.root.solverIterations}/{t.root.solverVelocityIterations}";
+                }
+                Log($"  {(arm ? "with" : "without")} arm, {(v == 0 ? "standing" : "driving 0.5 m/s")}: " + string.Join(", ", sets.Select(s => $"{s.x}/{s.y} (reads {read[s]}) {PhysicsStepTimer.Median(all[s]):0.000} ms")));
+            }
+            mc.CmdVelCallback(Twist(0)); yield return Steps(0.5f);
+            if (arm)
+            {
+                // does it change how the arm holds? 60 N on the hand for half a second each, the best first (at 1 / 1 it is torn out of its pose)
+                var hand = payload.Arm.links.First(l => l.name == "ee_base_link").body;
+                foreach (var s in sets.Reverse())
+                {
+                    t.Force = s; yield return Steps(0.5f); Vector3 p0 = hand.worldCenterOfMass - body.position; float most = 0;
+                    for (int i = 0; i < 100; i++) { hand.AddForce(new Vector3(0, 60, 0)); yield return new WaitForFixedUpdate(); most = Mathf.Max(most, (hand.worldCenterOfMass - body.position - p0).magnitude); }
+                    Log($"  60 N up on the hand at {s.x}/{s.y}: {most * 1000:0.0000} mm");
+                    yield return Steps(0.5f);
+                }
+            }
+            Destroy(t);
+        }
+        rover.SetActive(false); Destroy(rover);
+        yield return Steps(0.2f);
+    }
+
+    static float Q(ArticulationBody b) => b != null && b.jointPosition.dofCount > 0 ? b.jointPosition[0] : 0;
+    static float Qd(ArticulationBody b) => b != null && b.jointVelocity.dofCount > 0 ? b.jointVelocity[0] : 0;
+
+    IEnumerator BentCase(string what, Vector3 at, bool mounted, string part, bool turning)
+    {
+        GameObject rover = null; Transform body = null; MotorController mc = null; ArmController a;
+        if (mounted)
+        {
+            rover = SpawnRover(at, out body); mc = rover.GetComponent<MotorController>();
+            var payload = rover.GetComponent<RoverPayload>(); payload.Apply(RoverPayload.Configuration.Arm);
+            Configure(payload.Arm); a = payload.Arm.GetComponent<ArmController>();
+        }
+        else a = StandaloneArm(at);
+        var br = a.GetComponent<ArmBreakage>();
+        yield return Steps(1.5f);
+        // shoulder 57, elbow 80 deg (about the pose the gripper works on the ground in; the elbow's stop is at 85.9), forearm, wrist and wrist roll turned too
+        float[] pose = { 20, -57, 80, 15, 25, 40 };
+        for (int i = 0; i < ArmController.NUM_AXES; i++) P(a, i, pose[i]);
+        yield return Steps(5f);
+        for (int i = 0; i < ArmController.NUM_AXES; i++) V(a, i, 0);
+        yield return Steps(1f);
+        Log($"{what}: {Axes(a)}");
+        bool posed = Math.Abs(a.Reading(1) + 57) < 2 && Math.Abs(a.Reading(2) - 80) < 2 && !br.AnyBroken;
+        if (!posed) Check(false, $"bent, {what}: the arm didn't get into the pose: {Loads(br)}");
+        IEnumerator Run_(float s) { for (float t = 0; t < s; t += Time.fixedDeltaTime) { if (mounted) mc.CmdVelCallback(Twist(0.7)); yield return new WaitForFixedUpdate(); } }
+        if (turning) V(a, 2, -20);
+        yield return Run_(mounted ? 2f : 1f);
+
+        var bodies = (mounted ? rover : a.gameObject).GetComponentsInChildren<ArticulationBody>();
+        var broken = br.links.First(l => l.name == part); var gone = broken.body.GetComponentsInChildren<ArticulationBody>();
+        var q0 = bodies.ToDictionary(b => b, Q); var v0 = bodies.ToDictionary(b => b, Qd);
+        var p0 = bodies.ToDictionary(b => b, b => (b.transform.position, b.transform.rotation, b.worldCenterOfMass, b.velocity));
+        var anchors = bodies.ToDictionary(b => b, b => (b.parentAnchorPosition, b.parentAnchorRotation));
+        var lost0 = Enumerable.Range(0, 7).Select(i => a.Drive(i).lostSteps).ToArray(); var r0 = Enumerable.Range(0, 7).Select(a.Reading).ToArray();
+        br.ResetPeaks();
+        br.Break(broken);
+        // right after it, and one step later
+        float Jump(ArticulationBody b) => Mathf.Abs(Q(b) - q0[b]) * (b.jointType == ArticulationJointType.PrismaticJoint ? 1 : Mathf.Rad2Deg);
+        string Worst(Func<ArticulationBody, float> f, IEnumerable<ArticulationBody> of) { var w = of.OrderByDescending(f).First(); return $"{f(w):0.000} ({w.name})"; }
+        var rest = bodies.Where(b => !gone.Contains(b)).ToArray();
+        float Off(ArticulationBody b) => (b.worldCenterOfMass - p0[b].worldCenterOfMass).magnitude * 1000;
+        Log($"  right after: joint positions off by {Worst(Jump, rest)}, speeds by {Worst(b => Mathf.Abs(Qd(b) - v0[b]), rest)} rad/s, places by {Worst(Off, rest)} mm; the piece: places {Worst(Off, gone)} mm" +
+            (gone.Length > 1 ? $", joints {Worst(Jump, gone.Skip(1))}" : ""));
+        float AnchorOff(ArticulationBody b) => (b.parentAnchorPosition - anchors[b].parentAnchorPosition).magnitude * 1000 + Quaternion.Angle(b.parentAnchorRotation, anchors[b].parentAnchorRotation);
+        Log($"  anchors changed by (mm + deg) {Worst(AnchorOff, rest)}" + (gone.Length > 1 ? $", in the piece {Worst(AnchorOff, gone.Skip(1))}" : "") + $", its root's own {AnchorOff(gone[0]):0.0}");
+        yield return Run_(Time.fixedDeltaTime * 0.5f);
+        float dv = rest.Max(b => (b.velocity - p0[b].velocity).magnitude), moved = rest.Max(b => ((b.worldCenterOfMass - p0[b].worldCenterOfMass) - p0[b].velocity * Time.fixedDeltaTime).magnitude) * 1000;
+        float wheelDv = mounted ? rover.GetComponentsInChildren<DriveWheel>().Max(w => Mathf.Abs(Qd(w.GetComponent<ArticulationBody>()) - v0[w.GetComponent<ArticulationBody>()])) : 0;
+        float pieceOff = gone.Max(b => ((b.worldCenterOfMass - p0[b].worldCenterOfMass) - p0[b].velocity * Time.fixedDeltaTime).magnitude) * 1000;
+        // (a turning wheel goes on by its speed)
+        float chassisOff = mounted ? rest.Where(b => b.GetComponentInParent<ArmBreakage>() == null).Max(b => Mathf.Abs(Q(b) - q0[b] - v0[b] * Time.fixedDeltaTime) * Mathf.Rad2Deg) : 0;
+        Log($"  one step later: joints off by {Worst(Jump, rest)}, places by {moved:0.00} mm (beyond what they moved at), speeds by {dv:0.000} m/s" + (mounted ? $", wheels {wheelDv:0.00} rad/s, rover joints {chassisOff:0.00}" : "") + $", the piece {pieceOff:0.00} mm");
+        float drift = 0; bool[] mine = Enumerable.Range(0, 6).Select(i => !gone.Contains(a.Joint(i)) && !(turning && i == 2)).ToArray();
+        for (float t = 0; t < 2f; t += Time.fixedDeltaTime)
+        {
+            yield return Run_(Time.fixedDeltaTime * 0.5f);
+            for (int i = 0; i < 6; i++) if (mine[i]) drift = Mathf.Max(drift, Mathf.Abs((float)(a.Reading(i) - r0[i])));
+        }
+        long lost = Enumerable.Range(0, 6).Where(i => !gone.Contains(a.Joint(i))).Sum(i => a.Drive(i).lostSteps - lost0[i]);
+        var others = br.links.Where(l => l.broken && l.name != part).Select(l => $"{ArmBreakage.NiceName(l.name)} ({l.brokeBecause})").ToArray();
+        double turned = a.Reading(2) - r0[2];
+        Log($"  2 s later: {Axes(a)}; {Loads(br)}");
+        Check(others.Length == 0, $"bent, {what}: only that part came off" + (others.Length > 0 ? ", but so did " + string.Join(", ", others) : "") + $" (highest load after it {br.links.Where(l => !l.broken).Select(l => l.peak).DefaultIfEmpty(0).Max() * 100:0} %)");
+        Check(drift < 1f && lost == 0, $"bent, {what}: the joints stay where they were (within {drift:0.00} deg), {lost} steps lost");
+        Check(moved < 1f && dv < 0.1f && pieceOff < 1f, $"bent, {what}: no jump in the next step ({moved:0.00} mm, {dv:0.000} m/s; the piece {pieceOff:0.00} mm)");
+        if (turning) Check(Math.Abs(turned + 40) < 3, $"bent, {what}: the elbow kept turning ({turned:0.0} deg in 2 s at -20 deg/s)");
+        if (mounted) Check(chassisOff < 0.5f && wheelDv < 0.3f && body.up.y > 0.97f, $"bent, {what}: the rover's joints keep their positions ({chassisOff:0.00} deg off) and the wheels their speed ({wheelDv:0.00} rad/s off)");
+        if (mounted) { rover.SetActive(false); Destroy(rover); } else Kill(a);
+        yield return Steps(0.2f);
+    }
+
     GameObject SpawnRover(Vector3 at, out Transform body)
     {
         var staging = new GameObject("staging"); staging.SetActive(false);
@@ -939,6 +1130,7 @@ public class ArmTestRunner : MonoBehaviour
         rover.SetActive(true);
         Destroy(staging);
         body = RoverSwap.Body(rover);
+        ForceSolver(rover, body);
         return rover;
     }
 
@@ -975,7 +1167,7 @@ public class ArmTestRunner : MonoBehaviour
 
     IEnumerator Rover()
     {
-        Log("== rover: chassis_2024 with the arm mounted");
+        Log($"== rover: {roverPrefab.name} with the arm mounted");
         var staging = new GameObject("staging"); staging.SetActive(false);
         var rover = Instantiate(roverPrefab, staging.transform);
         rover.name = "test rover";
@@ -986,6 +1178,7 @@ public class ArmTestRunner : MonoBehaviour
         rover.SetActive(true);
         Destroy(staging);
         body = RoverSwap.Body(rover);
+        ForceSolver(rover, body);
         var payload = rover.GetComponent<RoverPayload>();
         var mc = rover.GetComponent<MotorController>();
         yield return Steps(2f);

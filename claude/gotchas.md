@@ -15,6 +15,13 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
   everywhere). Create the asset first (`SoilYardBuilder`).
 - `ArticulationBody.TeleportRoot` on a rover that has been driving can leave it tumbling (seen in the soil demo, cause
   not found). Destroy and re-instantiate instead (`DriveTestRunner.Spawn`, `SoilDemo.Teleport`).
+- **Taking a link out of an articulation, or putting one in** (`SetActive`, `SetParent`), makes Unity build the whole articulation anew, at once, with every joint
+  at 0: one step later all links jump to their zero pose (a bent arm stretched out and broke into five pieces; the rover's bogies and wheel angles went to 0 too). Wrap it in
+  `ArticulationMemory.Of(body)` ... `Restore()`, same frame. In the part that was switched off and on, `matchAnchors` also moves the joints' zero to the pose of that moment; `Restore` undoes that.
+  And after moving a rover by hand call `ArmBreakage.Moved()`: its loads come from position differences (5 cm in one step = 288 N m on the base). Test: `arm_test.sh`, `bent` (2026-12-14).
+- **Solver iterations:** putting a link into an articulation also sets its root back to the project's 6 / 1 (taking one out doesn't). Until 2026-12-14 every rover with a mounted arm ran at 6 / 1 instead of 30 / 20;
+  `ArticulationMemory` and `ArmController.Start` keep them now (+0.22 ms per physics step, chassis_2026 + arm). PhysX solves what it batches together with the highest count among it: a second arm at 30 / 20 in the scene
+  (ArmScene's own) hides the difference, so compare with `--arm-test-alone` / `--arm-test-solver 6,1` (`arm_test.sh`; `solvertime` = ms per step).
 - GPU readback row order: camera RenderTexture readback is top-row-first on OpenGL Core (Linux default) **and Vulkan**
   (`-force-vulkan`; both checked with real `/camera/image_raw` frames). `ImageConversion.EncodeArrayToJPG` wants bottom-row-first.
   See `SensorCamera.ReadbackIsTopDown`. It used to be `!graphicsUVStartsAtTop`, which made Vulkan (and so presumably D3D11 / Metal)

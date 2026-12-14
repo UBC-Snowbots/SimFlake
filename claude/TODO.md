@@ -14,13 +14,6 @@ The arm should dig into the sand a little. Nobody knows yet whether the lander w
 - **To build:** resistance to fingers pushed in and dragged through it, load on the joints (it would count for breakage); then
   picking things up off sand (the hose end, the hammer) and scooping a sample.
 
-## A bent arm falls apart when one part breaks off (found 2026-12-13, not fixed)
-
-Break a finger with the arm bent (shoulder 57 deg, elbow 86 deg) and the mount, base, shoulder, elbow and forearm break right after it (650 N m on the base); in the home pose only the finger goes.
-`ArmBreakage.Break` takes the link out of the articulation, Unity makes the articulation anew and every joint then reads 0, while the steppers (`StepperDrive.field`) still hold the old angles and yank the arm
-there. Likely fix: remember the joints' positions and speeds before the break and put them back (the rover's joints are in the same articulation: check those, and `ChassisBreakage`, too). Nothing in
-`arm_test.sh` breaks a bent arm on purpose: add that first.
-
 ## End effector vs. props (the rest)
 
 The arm does every servicing job on a stiff carriage (2026-12-12, `servicing.md` "With the arm itself") and picks up the rock pick hammer (`arm.md`). Still to do: the key in the

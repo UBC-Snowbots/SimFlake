@@ -382,12 +382,14 @@ public class ChassisBreakage : MonoBehaviour
         var parentCols = j.parentBody != null ? j.parentBody.GetComponentsInChildren<Collider>().Where(c => c.attachedArticulationBody == j.parentBody).ToArray() : new Collider[0];
         foreach (var dw in go.GetComponentsInChildren<DriveWheel>()) dw.Detach();
 
+        var was = ArticulationMemory.Of(b);
         go.SetActive(false);                      // leaves the rover's articulation
         go.transform.SetParent(null, true);
         if (gameObject.scene.IsValid() && go.scene != gameObject.scene) SceneManager.MoveGameObjectToScene(go, gameObject.scene);
         b.immovable = false;
         b.useGravity = true;
         go.SetActive(true);                       // its own articulation now, nothing drives it
+        was.Restore();                            // both were made anew, with every joint at 0 (also a mounted arm's)
         b.velocity = v;
         b.angularVelocity = w;
         // it overlaps the part it was fixed to (convex hulls are fatter than the parts): no pop out of it
@@ -406,6 +408,7 @@ public class ChassisBreakage : MonoBehaviour
     public void Repair()
     {
         var back = new List<GameObject>();
+        var was = ArticulationMemory.Of(root);      // a mounted arm stays as it is (the rover's own joints: StandUp)
         foreach (var j in joints.Where(x => x.broken).OrderByDescending(x => x.order))
         {
             if (j.body == null) continue;
@@ -454,7 +457,7 @@ public class ChassisBreakage : MonoBehaviour
             Debug.Log($"[ChassisBreakage] {name}: repaired ({back.Count} parts put back)");
         }
         RefreshSubtrees();
-        if (back.Count > 0) StandUp();
+        if (back.Count > 0) { was.Restore(); StandUp(); }
         ResetPeaks();
         foreach (var k in kin.Values) k.samples = 0;
         startTime = Time.time;
@@ -484,6 +487,7 @@ public class ChassisBreakage : MonoBehaviour
         root.TeleportRoot(new Vector3(p.x, ground + restHeight + 0.05f, p.z), Quaternion.Euler(0, Yaw(rt.forward), 0) * restTilt);
         root.velocity = Vector3.zero;
         root.angularVelocity = Vector3.zero;
+        foreach (var arm in GetComponentsInChildren<ArmBreakage>()) arm.Moved();
     }
 
     public void ResetPeaks() { foreach (var j in joints) j.peak = j.peakForce = j.peakMoment = 0; }

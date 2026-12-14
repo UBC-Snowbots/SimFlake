@@ -83,7 +83,9 @@ public class ChassisTestRunner : MonoBehaviour
         if (cb == null) { Debug.LogError("[ChassisTest] no rover with ChassisBreakage"); Application.Quit(1); yield break; }
         body = mc.GetComponentsInChildren<ArticulationBody>().First(b => b.isRoot).transform;
         yield return new WaitForSeconds(2.5f);   // settle + arming delay
-        Debug.Log($"[ChassisTest] rover {mc.name}: {cb.Weight:0} N, wheel r {cb.WheelRadius:0.000} m, parts: " +
+        string Solver() { var r = body.GetComponent<ArticulationBody>(); return $"{r.solverIterations}/{r.solverVelocityIterations}"; }
+        string solver0 = Solver();
+        Debug.Log($"[ChassisTest] rover {mc.name}: solver iterations {solver0}, {cb.Weight:0} N, wheel r {cb.WheelRadius:0.000} m, parts: " +
                   string.Join(", ", cb.joints.Select(j => $"{j.label} ({j.part}, {j.ForceLimit:0} N / {j.MomentLimit:0.0} N·m)")));
         // the mini rover tops out at 0.65 m/s
         var dw0 = mc.GetComponentInChildren<DriveWheel>();
@@ -170,6 +172,7 @@ public class ChassisTestRunner : MonoBehaviour
         }
         bool parents = home.All(kv => kv.Key.body.transform.parent == kv.Value.parent && !kv.Key.body.isRoot);
         Check(!cb.AnyBroken && parents && worst < 0.03f, $"repaired: all parts back on the rover (furthest {worst * 100:0.0} cm from where it was: {worstName})");
+        Check(Solver() == solver0, $"the rover still has its solver iterations: {solver0} at the start, {Solver()} after parts came off and were put back");
         var wheels = mc.GetComponentsInChildren<DriveWheel>();
         Check(wheels.All(w => w.enabled && !w.Detached && w.GetComponentsInChildren<Collider>().All(c => c.gameObject.layer == DriveWheel.WheelLayer)),
               $"{wheels.Length} wheels driven again (enabled, on the RoverWheel layer)");
