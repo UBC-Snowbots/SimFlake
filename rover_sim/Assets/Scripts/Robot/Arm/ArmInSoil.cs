@@ -23,7 +23,7 @@ public class ArmInSoil : MonoBehaviour
     /// <summary>How deep the hard layer lies under soil that pushes back, m.</summary>
     public const float Net = 0.30f;
     const int GroundLayer = 14;         // "ArmGround": collides with the arm's layer only
-    const float Near = 0.45f, Size = 1.6f, Thick = 0.6f, Step = 0.2f;
+    const float Near = 0.45f, Size = 1.6f, Thick = 0.6f, Step = 0.2f, KeepLift = 0.01f, KeepGap = 2e-4f;
 
     /// <summary>How far under the surface the hard layer is at the gripper, m; NaN while the gripper is nowhere near soil.</summary>
     public float Depth { get; private set; } = float.NaN;
@@ -41,6 +41,7 @@ public class ArmInSoil : MonoBehaviour
     Vector3 at;
     bool gives;         // the hard layer is the safety net under soil that pushes back
     bool low; float lowAt;      // it had to be put lower than it should be: the gripper was under it
+    bool keep; float keepAt;    // the soil stopped pushing back with the gripper in it (Esc > SOIL): the layer stays right under it until it is lifted out
     int marked = -1;
 
     void OnEnable()
@@ -168,27 +169,36 @@ public class ArmInSoil : MonoBehaviour
         foreach (var part in parts) part.active = near;
         if (!near)
         {
-            Depth = float.NaN;
+            Depth = float.NaN; keep = false;
             if (hard != null && hard.enabled) hard.enabled = false;
             return;
         }
         // the box stays put while the gripper moves about on it (one that came along would carry it without friction)
         bool soft = Gives();
-        if (hard != null && hard.enabled && soft == gives && !low && Vector3.ProjectOnPlane(p - at, Vector3.up).magnitude < Step) return;
+        // a plane through the hard layer's height at the gripper, sloped as the ground is 0.4 m either way
+        const float d = 0.4f;
+        float Sx() => (t.BaseHeight(p.x + d, p.z) - t.BaseHeight(p.x - d, p.z)) / (2 * d);
+        float Sz() => (t.BaseHeight(p.x, p.z + d) - t.BaseHeight(p.x, p.z - d)) / (2 * d);
+        bool kept = keep && (soft || Lowest(p, Sx(), Sz()) > keepAt + KeepLift);
+        if (kept) keep = false;
+        if (hard != null && hard.enabled && soft == gives && !low && !kept && Vector3.ProjectOnPlane(p - at, Vector3.up).magnitude < Step) return;
+        float sx = Sx(), sz = Sz();
+        // the soil let go of a gripper deep in it: it would drop onto the layer as deep as a fingertip sinks (the arm pushing it down, up to 6 cm). It stays where it is
+        if (gives && !soft && hard != null && hard.enabled) { keep = true; keepAt = Lowest(p, sx, sz) - KeepGap; }
         if (hard == null)
         {
             hard = new GameObject("hard layer under the soil (arm only)") { layer = GroundLayer }.AddComponent<BoxCollider>();
             hard.size = new Vector3(Size, Thick, Size);
         }
         at = p; gives = soft; hard.enabled = true;
-        // a plane through the hard layer's height at the gripper, sloped as the ground is 0.4 m either way
-        const float d = 0.4f;
         float y = Hard(t, p.x, p.z, soft, out float depth); Depth = depth;
         // not over the gripper's lowest point (from deep in the soil onto rock): PhysX would throw it out. It comes up with the gripper, never down
-        float under = Lowest();
+        float under = Lowest(p, sx, sz);
         if (y > under + 0.005f) { y = low ? Mathf.Max(lowAt, under - 0.001f) : under - 0.001f; low = true; lowAt = y; }
         else low = false;
-        float sx = (t.BaseHeight(p.x + d, p.z) - t.BaseHeight(p.x - d, p.z)) / (2 * d), sz = (t.BaseHeight(p.x, p.z + d) - t.BaseHeight(p.x, p.z - d)) / (2 * d);
+        // where it was when the soil let go, not under the tips as they are now: pressed into the layer by a fraction of a mm each step, that would let them down mm by mm.
+        // Never over them either (5 mm over threw them up 6 mm in gravel)
+        if (keep) { float was = y; y = Mathf.Min(keepAt, under - KeepGap); Depth = depth + was - y; }
         Vector3 up = new Vector3(-sx, 1, -sz).normalized;
         hard.transform.SetPositionAndRotation(new Vector3(p.x, y, p.z) - up * (Thick / 2), Quaternion.FromToRotation(Vector3.up, up));
     }
@@ -201,6 +211,8 @@ public class ArmInSoil : MonoBehaviour
         var w = SoilWorld.Instance; float r = SoilField.TileSize * w.Field.cell;
         foreach (var part in parts)
         {
+            // and holds it already (the soil just switched on with the gripper in it: until the soil's push is there, the layer stays)
+            if (!part.Ready) return false;
             Vector3 p = part.colliders[0] != null ? part.colliders[0].bounds.center : part.frame.position;
             if (!(w.FindBase(p.x, p.z) is SoilTerrain t)) return false;
             var s = t.SpecAt(p.x, p.z);
@@ -210,10 +222,16 @@ public class ArmInSoil : MonoBehaviour
         return w.FindBase(m.x - r, m.z) != null && w.FindBase(m.x + r, m.z) != null && w.FindBase(m.x, m.z - r) != null && w.FindBase(m.x, m.z + r) != null;
     }
 
-    float Lowest()
+    // The height at (at.x, at.z) of the lowest plane with these slopes that has the gripper on or over it.
+    float Lowest(Vector3 at, float sx, float sz)
     {
-        float y = float.MaxValue;
-        foreach (var p in parts) foreach (var c in p.colliders) if (c != null) y = Mathf.Min(y, c.ClosestPoint(c.bounds.center + Vector3.down * 10).y);
+        float y = float.MaxValue; Vector3 down = -new Vector3(-sx, 1, -sz).normalized * 10;
+        foreach (var p in parts) foreach (var c in p.colliders)
+        {
+            if (c == null) continue;
+            var q = c.ClosestPoint(c.bounds.center + down);
+            y = Mathf.Min(y, q.y - sx * (q.x - at.x) - sz * (q.z - at.z));
+        }
         return y;
     }
 

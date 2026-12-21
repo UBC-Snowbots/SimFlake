@@ -1217,6 +1217,15 @@ public partial class SimMenu : MonoBehaviour
         if (GUILayout.Button("CLEAR RUTS", sSegOff, GUILayout.Width(140), GUILayout.Height(28))) { soil.ClearRuts(); Toast("RUTS CLEARED"); }
         EndRow();
 
+        GUILayout.Space(6);
+        Row("ARM AND PROPS MOVE SOIL", 270);
+        bool moves = Seg(SoilTools.ArmAndProps ? 1 : 0, new[] { "OFF", "ON" }) == 1;
+        if (moves != SoilTools.ArmAndProps) { SoilTools.ArmAndProps = moves; Toast(moves ? "ARM AND PROPS MOVE SOIL" : "ARM AND PROPS ON A HARD LAYER"); }
+        EndRow();
+        Hint("On: the gripper digs prints and furrows and the soil pushes back on it; the hammer, cache, tube and key sink into the soil you see. " +
+             "Off (to compare): the gripper stands on a hidden layer as deep as a fingertip would sink, the props lie on the terrain's collider. " +
+             "Needs RUTS on. Safe with the gripper in the soil. Strength: ADVANCED > SOIL.");
+
         Section("SPEED VS DETAIL");
         Row("TYRE RAYS");
         int rr = Array.IndexOf(RayRowValues, SoilWorld.RayRowsAcross);

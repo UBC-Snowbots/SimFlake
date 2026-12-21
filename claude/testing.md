@@ -46,7 +46,8 @@ How the soil pushes back on the gripper (`Tools/SoilPushChecks.cs`: depth at 60 
 (`--arm-strength 1` = the real motors). Both take `--soil-csv <file>` (forces, limits and depth of every part, every physics step) and `--no-soil-push` (to compare).
 **Objects in the soil** (`Tools/SoilPropChecks.cs`), the same command with `--servicing-only soilrest` (hammer, tube, key and cache set down and dropped on every soil, close together, soil quality switched under them; ~1.5 min)
 or `soilpick` (the arm rig picks the hammer up off wash sand, bentonite and hardpack; with graphics, pictures of each step). The rover's own arm picks it up at the end of `--arm-soil`, the astronaut watching (`*_hammer_all*.jpg`).
-`--no-soil-props` = on the terrain's collider as before. These runs can end in two or three different ways, depending on which physics step they start in: run a new check five times or more at once, not once.
+`--no-soil-props` = on the terrain's collider as before. `--no-soil-grains` = no loose grains (the `[grains]` log line: thrown / taken / put back / ms). `--arm-soil-toggle` switches Esc > SOIL "ARM AND PROPS MOVE SOIL" off and on with the gripper pressed in
+(fails if the hand moves > 4 mm, or > 1 mm in one physics step). Multiplayer: `--arm-soil-net` (host) with `--net-test-soil <host dir>` (client), `multiplayer.md`. These runs can end in two or three different ways, depending on which physics step they start in: run a new check five times or more at once, not once.
 
 Perf bench breakdown: `--perf-bench-configs baseline,soil_high,soil_ultra` runs only those configs. In a development player
 (`BuildLinux -development`) the bench also logs Unity's profiler markers per config (PhysX simulate, FixedBehaviourUpdate, contact

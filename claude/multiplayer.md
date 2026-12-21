@@ -276,6 +276,15 @@ carries it 2.5 s and puts it down: each checked here), `--net-test-client-drive 
 `--net-test-mute` (sound runs, volume 0: sound needs a window). The client logs what it got (tiles, bodies, sounds,
 debris, prints, the stones it heard of and where they are).
 
+Arm in the soil (2026-12-20, `arm-soil-plan.md` phase 5): host `... --world UrcAutonomySite --rover chassis2026 --rover-config arm --net-host 9400 --arm-soil H --arm-soil-net`, client
+`--net-join 127.0.0.1:9400 --net-test C --net-test-seconds 10 --net-test-soil H` (same machine: the client reads `H/net_soil_host.txt`). The host waits for the client, pokes, drags 20 cm and picks the
+hammer up, writes its soil round the spot (every cell, the tiles it has and whether they changed) and the props' positions, skips the last part (quality changes, breaking, FIX ARM) and waits for the client to leave.
+The client checks it runs none of the soil's work (SoilTools steps 0, SoilProp steps 0, no soil force on the arm), makes the tiles it lacks, then compares: print, furrow (-37 to +23 mm), the hammer's dent and
+0.8 m round them, stones included: max 0.05 mm (the 0.1 mm step tiles travel in); props within 0.2 mm; wheel ruts left out (the parked rover keeps settling, up to 3 mm). Soil tiles up: 15-18 kB on joining,
+1.7-2.6 KB/s idle, 3.6-4.7 KB/s dragging, 1.4-1.9 KB/s over the whole arm run.
+Only tiles the host *changed* travel. A tile it only made (something asked for it; stones are pressed in when a tile is made) is made the same way on a client when something there needs it, and unchanged tiles
+aren't drawn anywhere (flat ground), so nothing visible differs. Known: the hammer `--arm-soil` makes at run time (`HammerItem.Make`) is invisible to clients (unknown ids).
+
 Phase 4 flags: `--net-test-chat "text"` (say it: a client 2 s after it is in the world, the host 4 s after the first player
 joined), client `--net-test-expect-chat "text"` (another player's line containing it must arrive; windowed: pictures
 `net_chat.png` (the chat line over the world) and `net_menu.png` (Esc > NETWORK); the host takes them too with

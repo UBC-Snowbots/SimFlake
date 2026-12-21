@@ -4,11 +4,16 @@ using static SimAudio;
 /// <summary>
 /// The arm's sound (part Arm): one <see cref="StepperSound"/> at each axis, from its <see cref="StepperDrive"/>.
 /// Sits on the ArmController; sources are (re)made when a link is replaced (FIX ARM).
+/// Plus the gripper in the soil (<see cref="SoilScrapeSound"/>), made the first time the soil gives way under it.
 /// </summary>
 public class ArmSound : MonoBehaviour
 {
     ArmController arm;
     readonly StepperSound[] axes = new StepperSound[ArmController.NUM_CMD];
+    ArmInSoil inSoil;
+    SoilScrapeSound scrape;
+    /// <summary>The gripper's soil sound (null until it first went into soil that gave way), e.g. for a test's log.</summary>
+    public SoilScrapeSound Scrape => scrape;
 
     public void Init(ArmController a) => arm = a;
 
@@ -29,6 +34,40 @@ public class ArmSound : MonoBehaviour
             }
             axes[i].Step(d, dt);
         }
+        Soil(dt);
+    }
+
+    /// <summary>What the soil took from the gripper's parts as it gave way (<see cref="SoilPush.ShearPower"/>, <see cref="SoilPush.PressPower"/>).</summary>
+    void Soil(float dt)
+    {
+        if (inSoil == null && !TryGetComponent(out inSoil)) return;
+        var parts = inSoil.Parts;
+        float shear = 0, press = 0, rate = 0, speed = 0, w = 0;
+        GroundSpec g = null; Vector3 at = Vector3.zero; Transform frame = null;
+        for (int i = 0; i < parts.Count; i++)       // (by index: foreach over the interface would allocate)
+        {
+            var p = parts[i]; var push = p.push;
+            if (p.name == "link_6" && p.frame != null) frame = p.frame;     // the hand: hangs there (a finger can break off)
+            if (push == null) continue;
+            float s = push.ShearPower, d = push.PressPower;
+            if (s + d <= 0) continue;
+            var r = p.held;
+            if (r.ground != null) g = r.ground;
+            float v = Mathf.Sqrt(r.velocity.x * r.velocity.x + r.velocity.z * r.velocity.z);
+            shear += s; press += d; speed += v * s;
+            // grains the part's front passes, a second: width x speed / grain size²
+            if (r.ground != null && r.ground.grainSize > 0) rate += Mathf.Max(r.width, 0.005f) * v / (r.ground.grainSize * r.ground.grainSize);
+            at += push.Point * (s + d); w += s + d;
+            if (frame == null) frame = p.frame;
+        }
+        if (scrape == null)
+        {
+            if (w <= 0 || frame == null) return;
+            scrape = SoundEmitter.Create<SoilScrapeSound>(frame, at / w, "Sound (gripper in soil)");
+            scrape.Init();
+        }
+        if (w > 0) scrape.transform.position = at / w;
+        scrape.Step(shear, press, shear > 0 ? speed / shear : 0, rate, g, dt);
     }
 
     /// <summary>Every link (also new ones after FIX ARM) reports its collisions to <see cref="Hit"/>.</summary>
@@ -157,6 +196,58 @@ public class StepperSound : SoundEmitter
     }
 
     public void Crash(float mass) => crash.HitEnergy(Mathf.Min(0.5f * mass * 2f * 2f, 20f) * CrashEfficiency);
+}
+
+/// <summary>
+/// The gripper going through soil (part Arm): power = the ground's acoustic efficiency x what the soil takes as it gives way
+/// (<see cref="SoilPush"/>: its force at the limit x how far its point is carried along; the elastic give below the limit is silent):
+///   - shear (fingers dragged sideways, the scrape): <see cref="GroundSpec.slipNoise"/>, as for a tyre slipping on the same ground: fine soil
+///     hisses (band noise, a little higher the faster it goes); on coarse ground (crust, gravel, talus) part of it is grains and stones hit by
+///     the finger, a hard contact: they ring at their own pitch (<see cref="WheelSound.GrainHz"/>), clicks that blur into noise over ~600 a second;
+///   - pressing in or pulling out (compaction): <see cref="GroundSpec.rollingNoise"/>, a dull low crunch.
+/// Silent when nothing gives way (held still, in the air). Smoothed over 20 ms: the soil gives way in single physics steps.
+/// </summary>
+public class SoilScrapeSound : SoundEmitter
+{
+    ProcSynth.Band hiss, crunch;
+    ProcSynth.Ring grains;
+    float shearLp, pressLp, rateLp, clickHz = -1;
+    GroundSpec ground;
+    /// <summary>Last step: soil power (W) taken by shear / pressing, and the sound power (W) made of them.</summary>
+    public float ShearW, PressW, LastWatts;
+
+    public void Init()
+    {
+        int a = (int)Part.Arm;
+        hiss = synth.AddBand(a, 1000, 0.6f); hiss.modDepth = 0.35f; hiss.modRate = 14;
+        crunch = synth.AddBand(a, 450, 0.7f); crunch.modDepth = 0.3f; crunch.modRate = 9;
+        grains = synth.AddRing(a, 3000, 0.004f, 1, 5500, 0.0025f, 0.6f, 1650, 0.006f, 0.4f);
+    }
+
+    /// <param name="shear">W taken by the soil sideways</param><param name="press">W pressing in / pulling out</param>
+    /// <param name="speed">m/s, how fast the parts go through it</param><param name="rate">grains passed a second</param>
+    public void Step(float shear, float press, float speed, float rate, GroundSpec g, float dt)
+    {
+        float k = Mathf.Clamp01(dt / 0.02f);
+        shearLp += (Finite(shear) - shearLp) * k; pressLp += (Finite(press) - pressLp) * k; rateLp += (Finite(rate) - rateLp) * k;
+        if (shearLp < 1e-3f) shearLp = 0;
+        if (pressLp < 1e-3f) pressLp = 0;
+        ShearW = shearLp; PressW = pressLp;
+        if (g != null) ground = g;      // (none this step: the one it was in)
+        g = ground;
+        if (shearLp + pressLp <= 0 || g == null) { hiss.rms = crunch.rms = 0; grains.rate = 0; grains.grainAmp = 0; LastWatts = 0; return; }
+        float d = g.grainSize, Ws = Finite(g.slipNoise * shearLp), Wp = Finite(g.rollingNoise * pressLp);
+        bool coarse = d >= 0.001f;
+        float f = WheelSound.GrainHz(coarse ? d : 0.003f);
+        if (Mathf.Abs(f - clickHz) > 0.05f * f) { WheelSound.SetGrainModes(grains, f); clickHz = f; }
+        // share heard as separate hits: none in sand, all of it for stones; above ~600 a second they blur into the hiss
+        float hits = coarse ? Mathf.Clamp01((d - 0.001f) / 0.011f) * (1 - WheelSound.Blur(rateLp)) : 0;
+        Grains(grains, rateLp, Ws * hits);
+        float fs = Mathf.Clamp(700f + 4000f * speed, 700f, 1400f);
+        Set(hiss, fs, Ws * (1 - hits)); hiss.lowpass = fs * 1.5f;
+        Set(crunch, 450f, Wp); crunch.lowpass = 700f;
+        LastWatts = Ws + Wp;
+    }
 }
 
 /// <summary>Sends an arm link's collisions to its <see cref="ArmSound"/>.</summary>

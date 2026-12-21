@@ -162,6 +162,9 @@ public sealed class ToolSoil
     public static int Sub(float cell) => cell < 0.0125f ? 2 : cell < 0.02f ? 3 : 4;
     /// <summary>The point spacing a tool needs on a grid of this cell size, m.</summary>
     public static float Spacing(float cell) => 0.7f * cell / Sub(cell);
+    /// <summary>What the soil carries under a tool, and how hard it holds one back that moves through it, times this (ADVANCED &gt; SOIL, for trying out
+    /// how much the estimates matter; 1 = the model). The gripper's push back (<see cref="SoilPush"/>) and the props' sinking and drag (<see cref="SoilProp"/>) follow.</summary>
+    public static float BearingScale = 1, DragScale = 1;
 
     /// <summary>Totals since the start, m³: soil moved, and what compaction took (tests: the grid's volume + this stays the same).</summary>
     public double Moved { get; private set; }
@@ -585,7 +588,7 @@ public sealed class ToolSoil
         g = soils[0];
 
         t.Soil.inSoil = true; t.Soil.ground = g; t.Soil.level = H; t.Soil.ahead = A; t.Soil.lowest = lowest; t.Soil.velocity = v;
-        t.Soil.bearing = bearing; t.Soil.drag = drag; t.Soil.pullOut = pull; t.Soil.area = area; t.Soil.width = t.width;
+        t.Soil.bearing = bearing * BearingScale; t.Soil.drag = drag * DragScale; t.Soil.pullOut = pull; t.Soil.area = area; t.Soil.width = t.width;
     }
 
     readonly List<GroundSpec> soils = new List<GroundSpec>(); int[] soilOf = new int[256];

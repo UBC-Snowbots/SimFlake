@@ -27,9 +27,11 @@ public class SoilTools : MonoBehaviour
         public Vector3 Force => push != null ? push.Force : Vector3.zero;
         public Vector3 Point => push != null ? push.Point : frame != null ? frame.position : Vector3.zero;
         internal float cell; internal bool was; internal SoilPush push; internal SoilTool.Result held;
+        /// <summary>What the soil holds of it (<see cref="held"/>) is from the last soil step, and with it the soil's push: not just after it came near the ground or the soil was switched on.</summary>
+        public bool Ready { get; internal set; }
         /// <summary>The joint to the soil made anew in the next step (the articulation its link is in was).</summary>
         public void Let() { push?.Destroy(); push = null; }
-        internal void Drop() { Let(); held = default; }
+        internal void Drop() { Let(); held = default; Ready = false; }
         public Part(string name, Transform frame, Collider[] colliders) { this.name = name; this.frame = frame; this.colliders = colliders; }
         /// <summary>A free body (<see cref="SoilProp"/>): the soil doesn't push back on it here. With <paramref name="box"/> its shape is that box (in its frame).</summary>
         public Part(string name, Rigidbody body, Collider[] colliders, (Vector3 lo, Vector3 hi)? box = null) : this(name, body.transform, colliders) { this.body = body; this.box = box; }
@@ -52,6 +54,11 @@ public class SoilTools : MonoBehaviour
     public static bool On = Array.IndexOf(Environment.GetCommandLineArgs(), "--no-soil-tools") < 0;
     /// <summary>The soil pushes back on the arm's links. Off: it only moves, and <see cref="ArmInSoil"/> stops the gripper.</summary>
     public static bool PushBack = On && Array.IndexOf(Environment.GetCommandLineArgs(), "--no-soil-push") < 0;
+    /// <summary>Esc &gt; SOIL "ARM AND PROPS MOVE SOIL": <see cref="On"/>, <see cref="PushBack"/> and <see cref="SoilProp.On"/> together, at run time
+    /// (off = <c>--no-soil-tools --no-soil-push --no-soil-props</c>, for A/B). Safe with the gripper in the soil: the parts let go here, <see cref="ArmInSoil"/>
+    /// keeps its hard layer under the gripper where it is until it is lifted out, and only lets it down again once the soil holds every part; the props go
+    /// onto the terrain's collider and back (<see cref="SoilProp"/>, as for soil quality Off). On after <c>--no-soil-props</c>: the props have no SoilProp, they stay on the terrain.</summary>
+    public static bool ArmAndProps { get => On || SoilProp.On; set => On = PushBack = SoilProp.On = value; }
     /// <summary>The soil moves and pushes back here and now (not with ruts or soil off, not on a multiplayer client).</summary>
     public static bool Resists => PushBack && Works(SoilWorld.Instance);
     /// <summary>The soil moves (and carries what lies in it).</summary>
@@ -87,7 +94,7 @@ public class SoilTools : MonoBehaviour
     void FixedUpdate()
     {
         var w = SoilWorld.Instance; float dt = Time.fixedDeltaTime;
-        if (!Works(w)) { foreach (var p in parts) p.Drop(); return; }
+        if (!Works(w)) { foreach (var p in parts) { p.Drop(); p.was = false; } return; }      // (switched on again, each starts afresh)
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); bool busy = false;
         foreach (var p in parts) if (p.push != null) { p.push.Read(dt); if (p.push.Jumped) p.held = default; busy = true; }
         int every = Mathf.Max(1, Mathf.RoundToInt(Interval / dt));
@@ -113,10 +120,10 @@ public class SoilTools : MonoBehaviour
         now.Clear(); bool made = false;
         foreach (var p in parts)
         {
-            if (!p.active || p.frame == null) { p.was = false; p.held = default; continue; }
+            if (!p.active || p.frame == null) { p.was = false; p.held = default; p.Ready = false; continue; }
             if (p.Tool == null || p.cell != w.Field.cell)
             {
-                if (made) { p.was = false; continue; }      // one per step, or the gripper coming near the ground costs a frame (20 ms for all four)
+                if (made) { p.was = false; p.Ready = false; continue; }      // one per step, or the gripper coming near the ground costs a frame (20 ms for all four)
                 made = true;
                 p.cell = w.Field.cell;      // the points must be closer together than the grid's sub-cells
                 long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -130,7 +137,9 @@ public class SoilTools : MonoBehaviour
         }
         if (now.Count == 0 && !Soil.Busy) return false;
         Soil.Step(w.Field, now, dt);
-        foreach (var p in parts) if (p.was) p.held = p.Tool.Soil;      // (a part whose shape is being made again keeps what it had)
+        var grains = SoilGrains.On ? SoilGrains.Get() : null;
+        foreach (var p in parts) if (p.was) { grains?.Saw(p, p.held, w.Field); p.held = p.Tool.Soil; p.Ready = true; }      // (a part whose shape is being made again keeps what it had)
+        grains?.End();
         Steps++;
         return true;
     }

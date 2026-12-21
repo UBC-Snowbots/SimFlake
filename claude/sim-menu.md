@@ -4,7 +4,7 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
 
 `Scripts/Tools/SimMenu.cs`: **Esc** in Play / a player opens a menu with eight tabs plus ADVANCED (CHARACTER is the character creator: see Actors; NETWORK, the last, hosts / joins a multiplayer session: `Tools/SimMenuNet.cs`, see `claude/multiplayer.md`; on a client SOIL, ROVER AND WORLD and ROS are the host's and say so; in a session other players' names float over their astronauts, **Enter** opens the chat line, NETWORK has the players (host: KICK), a chat box and SERVE DOWNLOADS). Tab switches to the astronaut (see Actors; a multiplayer client starts as its own astronaut and Tab toggles it with following the rover). CONTROLS lists every hotkey except the menu's own
 (Esc, Q/E) and greys out the ones the scene lacks; add new hotkeys to `SimMenu.Hotkeys()`. CAMERA has free/follow camera, Unity quality level, AA,
-shadows, terrain detail, frame cap and the rover cameras' ROS resolution/rate/JPEG. SOIL has quality, PHYSICS RATE (50-500 Hz for all physics, `Tools/PhysicsRate.cs`, see `claude/soil.md`), ruts and soil ms/step. ROVER AND WORLD swaps the rover (ROVER > MODEL), shows the arm, has an ENVIRONMENT section
+shadows, terrain detail, frame cap and the rover cameras' ROS resolution/rate/JPEG. SOIL has quality, PHYSICS RATE (50-500 Hz for all physics, `Tools/PhysicsRate.cs`, see `claude/soil.md`), ruts, ARM AND PROPS MOVE SOIL (on/off at run time for A/B: gripper, push back and props together, `SoilTools.ArmAndProps`; off = the gripper on the hidden hard layer, props on the terrain's collider; `arm-soil-plan.md` phase 5) and soil ms/step. ROVER AND WORLD swaps the rover (ROVER > MODEL), shows the arm, has an ENVIRONMENT section
 (the scene's `SkyEnvironment` time of day and weather, no hotkeys on purpose) and loads another scene of the build (a world with several tasks,
 `TaskSite`, has a row per task, e.g. `UrcAutonomySite · ASTROBIOLOGY`, `· SERVICING`; see `claude/astrobiology.md`). ROS (`Tools/SimMenuRos.cs`)
 has DRIVE INPUT (RoverFlake2 wheel speeds vs /cmd_vel direct, see Topics), the RoverFlake2 workspace path, START/STOP for preset nodes
@@ -30,7 +30,7 @@ AUDIO (`Tools/SimMenuAudio.cs`) has master volume, mute and a volume per part of
 - **ADVANCED** (button right of the tabs, `Tools/SimMenuAdvanced.cs`, a `partial` of SimMenu): MOTORS (`DriveMotorSpec` + derived top
   speed/torque, per-wheel thermal/rolling resistance), WHEELS & TYRES (`WheelSpec`, tread PhysicMaterial, wheel mass), ROVER BODY (every
   body's mass, `MotorController` turnSlipFactor/geometry/timeout, rocker differential, suspension friction/damping, solver iterations),
-  SOIL (`SoilWorld` knobs, every `GroundSpec` + its PhysicMaterial, "clear ruts + apply"), PHYSICS (time scale, physics step, gravity).
+  SOIL (`SoilWorld` knobs, every `GroundSpec` + its PhysicMaterial, "clear ruts + apply"; ARM AND PROPS IN THE SOIL: bearing and drag scale 0.25-4, `ToolSoil.BearingScale` / `DragScale`, not the wheels, put back on quit), PHYSICS (time scale, physics step, gravity).
   Nothing is saved: spec assets, PhysicMaterials and global physics settings are put back in `OnApplicationQuit` (so in the editor
   a test never changes the project), components reset with Play mode. Spec knobs come from the fields by reflection ([Header] =
   sub-heading, [Tooltip] shown on hover, [Range] = slider), so new spec fields appear without menu changes; fields only used at

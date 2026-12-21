@@ -59,7 +59,8 @@ Code `Scripts/Audio/`, no audio assets. Not in `-batchmode` (benches unaffected)
   [--audio-record-speeds 0.3,0.6] [--audio-mic-distance 3] [--audio-trace]` drives the scene's rover (settle, slow, stop, point turn, fast, brake,
   reverse) or the arm's axes (+ a gripper stall), renders every source offline in sim time (add `--rosbridge-url ws://192.0.2.1:9`: a
   non-loopback URL skips the rosbridge auto-launch; otherwise a node on your ROS domain, e.g. joy_arm_control, can take over the arm mid-recording): `mix.wav`, `stem_<part>.wav`, `segments.csv`
-  (physics + dB per part), `trace.csv` (wheel 0 per step), log lines `[AudioRecorder]`. `--audio-capture <dir>` does the same drive through
+  (physics + dB per part), `trace.csv` (wheel 0 per step), log lines `[AudioRecorder]`. `--audio-record-passive` (with `--audio-record <dir>`) drives nothing and records
+  whatever another run does (e.g. `--arm-soil`) until the player quits, plus `src_<Type>.wav` / `_pa.f32` per kind of source and `arm_trace.csv` (soil force, shear / press W, scrape and stepper sound W per step). `--audio-capture <dir>` does the same drive through
   Unity's real audio (windowed; checks spatialisation: within 3 dB of offline = Unity's centre pan law). `--audio-listen <dir>` records the
   listener during any run (e.g. `--actor-shots`). Windowed runs make sound: route them to a null sink
   (`pactl load-module module-null-sink sink_name=x`, run with `PULSE_SINK=x`, unload after).
@@ -310,6 +311,12 @@ For each axis: f_step = ω_motor / step angle (full steps/s), electrical frequen
 - **Link collisions** (round 2, new): `ArmHitRelay` on every arm ArticulationBody (re-added when FIX ARM swaps links). On
   OnCollisionEnter: J² / 2m x `HitEfficiency` 1e-3 (cap 0.05 J) on the nearest axis's `link` ring (380 / 1150 / 2700 Hz, 30 / 15 / 6 ms),
   at most once per 30 ms per axis. Untested by ear yet.
+- **Gripper in soil** (`SoilScrapeSound` in `ArmSound.cs`, made the first time the soil gives way, hangs on `link_6`, at the power-weighted force point; 2026-12-20). Power = what the soil absorbs as it gives way
+  (`SoilPush.ShearPower` / `PressPower`: the force at its limit x how far the soil's point is carried along; the elastic give below the limit is silent, so holding still is silent).
+  - Shear x the ground's `slipNoise` (the tyre slip rule): band noise 700-1400 Hz rising with speed, low-passed at 1.5x; on coarse ground (1-12 mm grains) a growing share is stone hits on `WheelSound.GrainHz` modes, blurring into noise above ~600 hits/s (rate = width x v / d²).
+  - Pressing in x `rollingNoise`: a dull 450 Hz band. Smoothed over 20 ms; under 1 mW of soil power the targets are exactly 0.
+  - At 3 m, chassis_2026 on the SoilYard: sand drag (50 N, 1.9 W) 40 dB, the steppers 41 at the same moment, 8 % above 2.5 kHz; gravel (27 N, 0.56 W) 46 dB, 39 % above 2.5 kHz (the stone hits; lower `GrainHz` for the
+    finger if the team finds it fizzy); pressing in 40-50 dB; held still or in the air silent. Six wheels point-turning on the same sand: 55 dB, i.e. ~15 dB more, as the powers say. Efficiencies uncalibrated, like the wheels'.
 - **Crash** when a link breaks: ½ m (2 m/s)² (cap 20 J) x `CrashEfficiency` 1e-2, ring 160 / 610 / 1700 / 3900 Hz.
 - Team: "end effector and A6 sound awesome" (they step at only 76-83 Hz in the recorder's jog), and "other motors too glorpy" (A1-A5 at
   150-555 Hz were pure sines with 8-12 % random level wobble plus beating gear sidebands). After round 2 the arm's centroid is 366-400 Hz

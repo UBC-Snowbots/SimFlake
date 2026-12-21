@@ -1,6 +1,6 @@
 # Plan: the arm moves sand and soil
 
-Written 2026-12-13. **Status: phases 0-4 done, next is phase 5 (finishing).** Tick the phases off here as they are done; when all are, fold what is still
+Written 2026-12-13. **Status: phases 0-5 done (2026-12-20) except phase 5's speed budget, which needs a decision (below).** Tick the phases off here as they are done; when all are, fold what is still
 useful into `arm.md` / `soil.md` and delete this file.
 
 **Goal:** when the gripper goes into the ground to pick something up, the sand moves: prints, furrows, heaps pushed ahead of the
@@ -225,13 +225,29 @@ tools/arm_test.sh        # arm alone, no soil: must stay as it is
 - **Known, left:** the tube rattles in the cache's foam and keeps the cache awake (older: also with `--no-soil-props`). The hose still lies on the terrain's collider. Dragged over soil the hammer takes 0.1 more friction than it should
   (the edge of its own dent in front of it). Rolling resistance is an estimate.
 
-### [ ] 5. Finishing
-- **Grains:** a small `ParticleSystem` (~300) when a tool or prop leaves the soil. Take their volume from the ring and put it back where they land, so volume still adds up. No colliders.
-- **Sound:** drag force x speed through the ground's `slipNoise`, in the arm's emitter (`sound-model.md`).
-- **Multiplayer:** tiles already travel. Check with `--net-test` that a client sees the furrow, and measure KB/s. Grains stay local: no protocol bump.
-- **Speed:** `--perf-bench` before and after. Budget 0.15 ms per step with the gripper in the soil, 0 otherwise.
-- **Menu:** Esc > SOIL "ARM AND PROPS MOVE SOIL" on/off (for A/B); drag and bearing scale on ADVANCED.
-- **Notes:** `arm.md`, `soil.md`, `props.md`, `testing.md`, `TODO.md`, the `CLAUDE.md` line.
+### [x] 5. Finishing (2026-12-20; speed budget not met, see Speed)
+- **Grains** (`Soil/SoilGrains.cs`, on the `SoilWorld` object, order 41, hooked at the end of `SoilTools.Move`): loose grains when a gripper part or an object comes out of the soil (10 % of a monolayer of its wetted
+  skin, at most 40, falling off over ~1 s), when a dragged part's heap spills over (0.5 % of the soil it moves, ESTIMATE), or when something hits the soil faster than 0.3 m/s (up to 30).
+  - Taken only from the loose layer round the part (h above `floor`; never undug ground or rock), one small patch per part that throws. Each flight is a parabola solved in closed form against `PeekHeight`
+    under it, then again where it lands (2-4 reads, no PhysX); each soil step's landings go back in one patch as loose spoil. No soil there / part destroyed: straight back where it came from.
+  - At most 300; one grain, or a 2 mm clump for sand; a lit octahedron mesh particle, colour = the terrain layer's texture (averaged once per ground on the GPU) darkened as dug-up soil. No particles without graphics, same volume transport.
+  - Host only (clients get the tiles, no protocol change); off with `--no-soil-tools`, `--no-soil-grains` or the menu switch. The `[grains]` log line at the end: thrown / taken / put back / in the air / ms.
+  - `--arm-soil` sand: ~4300 grains, 21.6 cm³ thrown and put back exactly (+0.00 cm³ of 4765 moved), 46-67 ms over the whole run; +0.014 to 0.039 ms per physics step while dragging (vs `--no-soil-grains`, loaded machine), idle 0.
+  - Looks: all grains in the air share the colour of the ground last thrown from; the URC site's own colour map isn't used, only the layer textures.
+- **Sound** (`SoilScrapeSound` in `Audio/ArmSound.cs`): `sound-model.md` 4.3. `SoilPush.ShearPower` / `PressPower` (W) = the force at its limit x how far the soil's point is carried along; the springing below the limit is silent.
+- **Multiplayer:** a client sees the print, furrow and the hammer's dent within 0.05 mm of the host (the 0.1 mm step tiles travel in), props within 0.2 mm, and runs none of the soil's work. Soil tiles: 15-18 kB on joining,
+  1.7-2.6 KB/s idle, 3.6-4.7 KB/s while dragging (`multiplayer.md`, `--arm-soil-net` / `--net-test-soil`).
+- **Menu:** Esc > SOIL "ARM AND PROPS MOVE SOIL" (`SoilTools.ArmAndProps` = tools, push and props together, at run time); ADVANCED > SOIL "ARM AND PROPS IN THE SOIL": bearing and drag scale 0.25-4 (`ToolSoil.BearingScale` / `DragScale`,
+  in `Hold`, so the gripper's push back and the props' sinking follow; wheels not). Switched with the gripper 41 mm into sand at 80 N the hand moves 0.1 mm going off, 0.8 coming back (gravel 0.2 / 1.3); `--arm-soil-toggle`.
+  For that, `ArmInSoil`: when the soil lets go of the gripper, the hard layer is put 0.2 mm under it and stays until the gripper is lifted 1 cm (ESTIMATE); before, the hand fell 6-16 mm in sand, or was thrown up 5.6 mm with 800 N in gravel.
+  It goes down to 0.30 m only once every part has a soil result (`Part.Ready`), and "lowest" is measured against the layer's sloped plane (also a small change on slopes outside the switch).
+- **Speed: over budget.** Gripper dragging in sand, chassis_2026: 0.22-0.33 ms per physics step (budget 0.15; phase 3 measured 0.18 on an idle machine, all 2026-12-20 numbers on a loaded one), hovering ~15-20 us per soil step.
+  ToolRig profile of one soil step with the two fingers (~300 us): **slump 160** (half), push 45 (Hold 20, hand-on 15, Ring 4, cut 2), dip 33, cover 27, fetch 19, store 9; no allocations. While dragging, slump always runs all
+  12 passes (~1600 cell pairs move soil per step), so the pass count is the lever, not the cost per pair; inlining `Flow` / `Spoil` and skipping unchanged rows gained nothing measurable (not kept).
+  **Options, user's call:** (a) a results-changing slump (fewer passes, a coarser settle threshold, or slump every 2nd soil step), checked against ToolRig and `arm_soil_proto.py`; (b) Burst / IL2CPP for `ToolSoil` (Burst is a new package);
+  (c) `SoilPush`: skip setting the drives when the caps haven't changed. `--perf-bench` not run.
+- **Found on the way:** the gravel hammer pick in `--arm-soil` fails often when the run is recorded (`--audio-record`), with or without the new sound; without recording it passes. A run-time hammer (`HammerItem.Make`, as `--arm-soil` makes) is invisible to multiplayer clients (unknown ids).
+  `--servicing-only soilrest` run on its own fails "Mdrs_Talus, tube: ... AWAKE after 6 s" every time, also on the build before phase 5 (with `soil,soildrag,soilgrip,soilrest,soilpick` together it passes): older, not looked into.
 
 ## Traps
 - **PhysX and heightfields changed at run time:** a pair that hasn't moved keeps its old contacts (so the heightfield is nudged 5 mm up and down, with its heights the other way); a hull makes no contact before it is *in* the heightfield,

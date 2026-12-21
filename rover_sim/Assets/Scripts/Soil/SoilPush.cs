@@ -50,6 +50,10 @@ public sealed class SoilPush
     public Vector3 Point { get; private set; }
     /// <summary>The link was put somewhere else (a rover stood up again): what is known about the soil round it is of no use.</summary>
     public bool Jumped { get; private set; }
+    /// <summary>W: what the soil took in the last physics step by giving way (the force at its limit x how far its point came along with the link),
+    /// not the springing in and out below the limit. Sideways (shear: the scrape) and down/up (pressing in) apart. For the sound (<see cref="ArmSound"/>).</summary>
+    public float ShearPower { get; private set; }
+    public float PressPower { get; private set; }
 
     public SoilPush(string name, ArticulationBody body)
     {
@@ -93,7 +97,7 @@ public sealed class SoilPush
     /// <summary>What the soil can do in the next physics step.</summary>
     public void Set(in SoilTool.Result s, float dt)
     {
-        Jumped = false;
+        Jumped = false; ShearPower = PressPower = 0;
         if (body == null) { Release(); return; }
         var t = body.transform;
         if (s.inSoil) soil = s;
@@ -118,9 +122,13 @@ public sealed class SoilPush
 
         // over what the soil holds, it gives way: the strain stops growing
         Vector3 f = Stiffness * strain;
+        float fy = f.y;
         f.y = Mathf.Clamp(f.y, -soil.pullOut, bearing);
         float h = drag + Mathf.Tan(soil.ground.frictionAngle * Mathf.Deg2Rad * 2 / 3) * Mathf.Max(0, f.y);
+        float fh = Mathf.Sqrt(f.x * f.x + f.z * f.z);
         var flat = Vector2.ClampMagnitude(new Vector2(f.x, f.z), h);
+        // given way: the limit x the distance the soil's point is moved along (it stays put below the limit)
+        if (dt > 0) { ShearPower = fh > h ? h * (fh - h) / Stiffness / dt : 0; PressPower = Mathf.Abs(f.y) * Mathf.Abs(fy - f.y) / Stiffness / dt; }
         strain = new Vector3(flat.x, f.y, flat.y) / Stiffness;
         // one limit per axis: the one for the side it will be on at the end of the step
         float y = strain.y - went.y > 0 ? bearing : soil.pullOut;
@@ -133,6 +141,7 @@ public sealed class SoilPush
 
     public void Release()
     {
+        ShearPower = PressPower = 0;
         if (!on) return;
         on = false; strain = Vector3.zero;
         if (joint != null) Drives(0, 0);
@@ -140,7 +149,7 @@ public sealed class SoilPush
 
     public void Destroy()
     {
-        on = false; Force = Vector3.zero;
+        on = false; Force = Vector3.zero; ShearPower = PressPower = 0;
         if (go == null) return;
         Drives(0, 0); go.SetActive(false);      // now: Destroy waits for the end of the frame, physics steps later
         Object.Destroy(go);

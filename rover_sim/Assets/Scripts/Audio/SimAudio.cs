@@ -28,7 +28,7 @@ public static class SimAudio
         "Rolling over the ground: gravel and crust crunch, sand hiss, tread lugs slapping rock. From the power lost rolling.",
         "Tyres sliding: skid-steer scrub, squeal on rock, soil shearing under spinning wheels. From the friction power.",
         "Wheels landing and hitting stones, the body hitting things, suspension at its stops, loose parts rattling over bumps.",
-        "Each arm stepper sings at its step rate, gearbox whine, knocks when it loses steps, a crash when a link breaks.",
+        "Each arm stepper sings at its step rate, gearbox whine, knocks when it loses steps, a crash when a link breaks; the gripper scraping and pressing through soil.",
         "The astronaut's boots: heel strike, crunch or hiss from the ground under them.",
         "Things in the world: keyboard switches clicking, bottoming out and springing back (from each key's physics); the rock pick hammer clanging, thudding and scraping.",
     };

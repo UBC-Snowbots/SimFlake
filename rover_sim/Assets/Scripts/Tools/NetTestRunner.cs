@@ -66,6 +66,7 @@ public class NetTestRunner : MonoBehaviour
         t.hostName = Arg("--net-test-host-name") ?? "Rowan";
         t.hostControl = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-control") >= 0;
         t.limpTest = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-limp") >= 0;
+        t.soilFrom = Arg("--net-test-soil");
     }
 
     // ragdoll (K): client --net-test-limp; the host logs how its puppets of limp players lie
@@ -580,6 +581,7 @@ public class NetTestRunner : MonoBehaviour
         }
         if (props) { var res = new bool[1]; yield return PropsTest(net, res); phase3 &= res[0]; }
         if (clientDrive) { var res = new bool[1]; yield return DriveTest(net, res); phase3 &= res[0]; }
+        if (soilFrom != null) { var res = new bool[1]; yield return SoilTest(net, res); phase3 &= res[0]; }
         var sf = FindObjectOfType<StoneField>();
         if (sf != null) foreach (var (cell, index) in net.StonesHeardOf) { var st = sf.NetStone(cell, index); Debug.Log($"[NetTest] client stone {cell}/{index} at {(st != null ? st.position.ToString("F3") : "(patch not built here)")}"); }
         Debug.Log($"[NetTest] world here: soil tiles applied {NetSoilClient.Applied} ({NetSoilClient.Bytes / 1024} kB, dropped {NetSoilClient.Dropped}), bodies {net.BodiesTracked} " +
@@ -603,6 +605,132 @@ public class NetTestRunner : MonoBehaviour
     }
 
     readonly Collider[] overlap = new Collider[64];
+
+    // ------------------------------------------------------------ arm in soil (client --net-test-soil dir, host --arm-soil dir --arm-soil-net)
+    string soilFrom;
+
+    static float NearestWheel(NetSession net, float x, float z)
+    {
+        float best = float.PositiveInfinity;
+        if (net.RoverPuppet.Root != null) foreach (var w in net.RoverPuppet.Root.GetComponentsInChildren<DriveWheel>()) best = Mathf.Min(best, Vector2.Distance(new Vector2(w.transform.position.x, w.transform.position.z), new Vector2(x, z)));
+        return best;
+    }
+
+    /// <summary>
+    /// The host's arm pushes, drags and picks in the soil (<see cref="ArmSoilRun"/>); when it is done it writes its soil round the spot and
+    /// where the props lie to <c>dir/net_soil_host.txt</c> (same machine). Here: the soil's own work (tools, push back, props sinking) must
+    /// not run, and once the file is there our soil (from the host's tiles) must match the host's, and the props must lie where the host's do.
+    /// </summary>
+    IEnumerator SoilTest(NetSession net, bool[] result)
+    {
+        string file = Path.Combine(soilFrom, "net_soil_host.txt");
+        long steps0 = SoilTools.Steps, awake0 = SoilProp.AwakeSteps; int frames = 0, onSoil = 0, pushed = 0;
+        float most = 0;
+        long b0 = NetSoilClient.Bytes; int a0 = NetSoilClient.Applied; float t0 = Time.realtimeSinceStartup, next = t0 + 10;
+        long bPrev = b0; float tPrev = t0, peakRate = 0;
+        Debug.Log($"[NetTest] soil: waiting for the host's arm run ({file})");
+        while (!File.Exists(file))
+        {
+            if (!NetSession.IsClient) { Debug.Log("[NetTest] soil: FAIL, the session ended before the host wrote its soil"); result[0] = false; yield break; }
+            if (Time.realtimeSinceStartup - t0 > 1200) { Debug.Log("[NetTest] soil: FAIL, no host soil file in 1200 s"); result[0] = false; yield break; }
+            yield return null; frames++;
+            foreach (var p in SoilProp.All) if (p != null && p.OnSoil) { onSoil++; break; }
+            foreach (var a in FindObjectsOfType<ArmInSoil>()) { float sf = a.SoilForce.magnitude; most = Mathf.Max(most, sf); if (sf > 0) { pushed++; break; } }
+            if (Time.realtimeSinceStartup > next)
+            {
+                float r = (NetSoilClient.Bytes - bPrev) / 1024f / (Time.realtimeSinceStartup - tPrev); peakRate = Mathf.Max(peakRate, r);
+                Debug.Log($"[NetTest] soil: {NetSoilClient.Applied - a0} tiles in, {r:0.00} KB/s soil over the last {Time.realtimeSinceStartup - tPrev:0} s");
+                bPrev = NetSoilClient.Bytes; tPrev = Time.realtimeSinceStartup; next = tPrev + 10;
+            }
+        }
+        yield return new WaitForSecondsRealtime(3);      // the host waited 3 s before writing; anything still on the way
+        float dur = Time.realtimeSinceStartup - t0;
+        Debug.Log($"[NetTest] soil: {NetSoilClient.Applied - a0} tiles in while the host's arm worked, {(NetSoilClient.Bytes - b0) / 1024f:0.0} kB in {dur:0} s " +
+                  $"({(NetSoilClient.Bytes - b0) / 1024f / dur:0.00} KB/s on average, at most {peakRate:0.00} KB/s over 10 s), dropped {NetSoilClient.Dropped}");
+        bool local = SoilTools.Steps == steps0 && SoilTools.Steps == 0 && SoilProp.AwakeSteps == awake0 && onSoil == 0 && pushed == 0;
+        Debug.Log($"[NetTest] soil: {(local ? "ok  " : "FAIL")} nothing of the soil's own runs here: tool steps {SoilTools.Steps}, prop steps awake {SoilProp.AwakeSteps}, " +
+                  $"frames with a prop on its own soil {onSoil}, with the soil pushing on an arm {pushed} (most {most:0.0} N) of {frames}");
+
+        // compare
+        var f = SoilWorld.Instance != null ? SoilWorld.Instance.Field : null;
+        if (f == null) { Debug.Log("[NetTest] soil: FAIL, no soil here"); result[0] = false; yield break; }
+        var lines = File.ReadAllLines(file);
+        // a tile the host never changed isn't sent: each machine makes it from its terrain when something needs it, with its own
+        // stones stamped in (the same stones: built the same everywhere). Make those this client hasn't needed yet, as drawing would.
+        var scratch = new SoilField.Patch(); int made = 0;
+        foreach (var line in lines)
+        {
+            var c = line.Split('\t');
+            if (c[0] != "t") continue;
+            int tx = int.Parse(c[1]), tz = int.Parse(c[2]);
+            if (f.Find(tx, tz) != null) continue;
+            f.Height((tx + 0.5f) * SoilField.TileSize * f.cell, (tz + 0.5f) * SoilField.TileSize * f.cell, scratch); made++;
+        }
+        var tiles = new System.Collections.Generic.Dictionary<(int, int), SoilField.Tile>();
+        foreach (var t in f.Tiles) tiles[(t.tx, t.tz)] = t;
+        var regions = new System.Collections.Generic.List<(string name, float x, float z, float r)>();
+        var cells = new System.Collections.Generic.List<(float x, float z, float host, float here)>();
+        var propLines = new System.Collections.Generic.List<string[]>();
+        int rocks = 0, rocksOff = 0, missing = 0;
+        float hostCell = 0; bool ok = local;
+        foreach (var line in lines)
+        {
+            var c = line.Split('\t');
+            if (c[0] == "cell") hostCell = float.Parse(c[1], IC);
+            else if (c[0] == "region") regions.Add((c[1], float.Parse(c[2], IC), float.Parse(c[3], IC), float.Parse(c[4], IC)));
+            else if (c[0] == "c")
+            {
+                int tx = int.Parse(c[1]), tz = int.Parse(c[2]), k = int.Parse(c[3]);
+                if (!tiles.TryGetValue((tx, tz), out var t)) { missing++; continue; }
+                float host = float.Parse(c[4], IC), here = t.d[k];
+                if (c.Length > 5 && c[5] == "1" || SoilField.IsRock(t.sy[k])) { rocks++; if (Mathf.Abs(here - host) > 0.001f) rocksOff++; }
+                cells.Add(((tx * SoilField.TileSize + k % SoilField.TileSize + 0.5f) * f.cell, (tz * SoilField.TileSize + k / SoilField.TileSize + 0.5f) * f.cell, host, here));
+            }
+            else if (c[0] == "p") propLines.Add(c);
+        }
+        // the ruts under the wheels: the parked rover still settles (and rocks while the arm works), so they change after the host wrote them
+        int rut = 0, rutOff = 0; float rutMax = 0;
+        cells.RemoveAll(c => { if (NearestWheel(net, c.x, c.z) > 0.2f) return false; rut++; float e = Mathf.Abs(c.here - c.host); rutMax = Mathf.Max(rutMax, e); if (e > 0.001f) rutOff++; return true; });
+        if (Mathf.Abs(hostCell - f.cell) > 1e-6f) { Debug.Log($"[NetTest] soil: FAIL, cells {f.cell * 1000:0.0} mm here, {hostCell * 1000:0.0} mm on the host"); result[0] = false; yield break; }
+        ok &= missing == 0;
+        Debug.Log($"[NetTest] soil: {(missing == 0 ? "ok  " : "FAIL")} {made} tile(s) the host made but never changed made here too (with their stones), {missing} cells without a tile here; {rocks} stone cells counted, {rocksOff} of them differ by > 1 mm");
+        foreach (var (name, x, z, r) in regions)
+        {
+            float maxD = 0, sum = 0, hostLow = 0, hereLow = 0, hostHigh = 0, hereHigh = 0; int n = 0, moved = 0, off = 0; (float x, float z, float host, float here) bad = default;
+            foreach (var c in cells)
+            {
+                if ((c.x - x) * (c.x - x) + (c.z - z) * (c.z - z) > r * r) continue;
+                float e = Mathf.Abs(c.here - c.host); if (e > maxD) { maxD = e; bad = c; } sum += e; n++; if (e > 0.001f) off++;
+                if (Mathf.Abs(c.host) > 0.001f) moved++;
+                hostLow = Mathf.Min(hostLow, c.host); hereLow = Mathf.Min(hereLow, c.here); hostHigh = Mathf.Max(hostHigh, c.host); hereHigh = Mathf.Max(hereHigh, c.here);
+            }
+            // tiles travel as 0.1 mm steps
+            bool good = n > 0 && maxD < 0.0006f;
+            if (name == "furrow") good &= hostLow < -0.002f;       // there is a furrow to see
+            ok &= good;
+            Debug.Log(string.Format(IC, "[NetTest] soil: {0} {1,-6} r {2:0.00} m, {3} cells ({4} moved > 1 mm on the host): host {5:0.0} .. +{6:0.0} mm, here {7:0.0} .. +{8:0.0} mm; difference max {9:0.00} mm, mean {10:0.000} mm, {11} cells off by > 1 mm{12}",
+                good ? "ok  " : "FAIL", name, r, n, moved, hostLow * 1000, hostHigh * 1000, hereLow * 1000, hereHigh * 1000, maxD * 1000, n > 0 ? sum / n * 1000 : 0, off,
+                maxD > 0.0006f ? string.Format(IC, " (worst at {0:0.000}, {1:0.000}: host {2:0.0} mm, here {3:0.0} mm; nearest wheel {4:0.00} m)", bad.x, bad.z, bad.host * 1000, bad.here * 1000, NearestWheel(net, bad.x, bad.z)) : ""));
+        }
+        Debug.Log($"[NetTest] soil: left out of that: {rut} cells within 20 cm of a wheel, {rutOff} of them differ by > 1 mm (at most {rutMax * 1000:0.0} mm)");
+        float worst = 0; int found = 0;
+        foreach (var c in propLines)
+        {
+            var tr = SimFlake.Net.NetPaths.Find(c[1]);
+            var host = new Vector3(float.Parse(c[2], IC), float.Parse(c[3], IC), float.Parse(c[4], IC));
+            if (tr == null) { Debug.Log($"[NetTest] soil: prop {c[1]} not found here"); continue; }
+            found++;
+            var rb = tr.GetComponent<Rigidbody>(); Vector3 here = rb != null ? rb.position : tr.position;
+            float e = (here - host).magnitude; worst = Mathf.Max(worst, e);
+            float ground = SoilWorld.Instance.SurfaceHeight(here);
+            Debug.Log(string.Format(IC, "[NetTest] soil: prop {0}: {1:0.0} mm from the host's (on the host's soil {2}), here its origin {3:0.0} mm over our surface",
+                c[1], e * 1000, c[5], (here.y - ground) * 1000));
+        }
+        bool propsOk = found == propLines.Count && worst < 0.01f;
+        ok &= propsOk;
+        Debug.Log($"[NetTest] soil: {(propsOk ? "ok  " : "FAIL")} {found}/{propLines.Count} props found, the furthest {worst * 1000:0.0} mm from where the host has it");
+        result[0] = ok;
+    }
 
     static Transform BoneOf(GameObject go, string name)
     {

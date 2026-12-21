@@ -17,6 +17,8 @@ using UnityEngine;
 ///     microphone spot and records the AudioListener's output (capture.wav). Checks the spatialisation trick works.
 /// Options: <c>--audio-mic-distance 3</c> (m, beside the rover), <c>--audio-record-at x,z --audio-record-heading deg</c>,
 /// <c>--audio-record-speeds slow,fast</c> (m/s), <c>--audio-scene &lt;name&gt;</c> (load that scene of the build first).
+/// <c>--audio-record-passive</c>: drives nothing, records whatever another run does (e.g. <c>--arm-soil</c>) until the player quits; adds
+/// <c>src_&lt;kind&gt;.wav</c> per kind of source (WheelSound, StepperSound, SoilScrapeSound, ...) and <c>arm_trace.csv</c> (the gripper in the soil, per step).
 /// </summary>
 [DefaultExecutionOrder(1000)]   // after the wheels and arm have updated the synth targets this step
 public class AudioRecorder : MonoBehaviour
@@ -66,6 +68,8 @@ public class AudioRecorder : MonoBehaviour
     }
     readonly List<Segment> segments = new List<Segment>();
     StringBuilder trace;   // --audio-trace: wheel 0 every step
+    Dictionary<string, List<float>> passive;   // --audio-record-passive: each kind of source on its own
+    StringBuilder armTrace; int traceN;
     readonly System.Diagnostics.Stopwatch renderWatch = new System.Diagnostics.Stopwatch();
     Segment seg;
 
@@ -86,6 +90,15 @@ public class AudioRecorder : MonoBehaviour
         else if (arm != null) body = arm.transform;
         if (body == null) { Debug.LogError("[AudioRecorder] nothing to record (no rover, no arm)"); Application.Quit(1); yield break; }
         if (mc != null && Arg("--audio-record-at") != null) Teleport();
+        if (offline && Environment.GetCommandLineArgs().Contains("--audio-record-passive"))
+        {
+            passive = new Dictionary<string, List<float>>();
+            armTrace = new StringBuilder("t,soil_force_N,shear_W,press_W,scrape_sound_W,stepper_sound_W\n");
+            Debug.Log($"[AudioRecorder] passive: recording until the player quits, mic {micDistance} m to the side");
+            BeginSegment("passive", 0, 0);
+            Application.quitting += () => { EndSegment(); Write(null); WritePassive(); Debug.Log("[AudioRecorder] done: " + dir); };
+            yield break;
+        }
 
         ListenerCapture capture = null;
         if (!offline)
@@ -219,6 +232,28 @@ public class AudioRecorder : MonoBehaviour
             float gl = g * Mathf.Cos((pan + 1) * Mathf.PI / 4), gr = g * Mathf.Sin((pan + 1) * Mathf.PI / 4);
             for (int i = 0; i < n; i++) { l[i] += mono[i] * gl * 1.4142f; r[i] += mono[i] * gr * 1.4142f; }
             for (int k = 0; k < st.Length; k++) { var s = stemBuf[k]; var o = st[k]; for (int i = 0; i < n; i++) o[i] += s[i] * g; }
+            if (passive != null)
+            {
+                string kind = e.GetType().Name;
+                if (!passive.TryGetValue(kind, out var src)) { src = new List<float>(); passive[kind] = src; }
+                while (src.Count < left.Count) src.Add(0);      // (a source that started late: silence before it)
+                if (src.Count == left.Count) for (int i = 0; i < n; i++) src.Add(mono[i] * g);
+                else for (int i = 0; i < n; i++) src[left.Count + i] += mono[i] * g;      // another of the same kind, this chunk
+            }
+        }
+        if (armTrace != null)
+        {
+            float shear = 0, press = 0, sw = 0, stepW = 0, force = 0;
+            foreach (var e in SoundEmitter.All)
+            {
+                if (e is SoilScrapeSound sc) { shear += sc.ShearW; press += sc.PressW; sw += sc.LastWatts; }
+                else if (e is StepperSound ss) stepW += ss.LastWatts;
+            }
+            if (arm == null && traceN++ % 50 == 0) arm = FindObjectOfType<ArmController>();     // (mounted after the recorder started)
+            var ais = arm != null ? arm.GetComponent<ArmInSoil>() : null;
+            if (ais != null) force = ais.SoilForce.magnitude;
+            armTrace.Append(Fmt(Time.fixedTime)).Append(',').Append(Fmt(force)).Append(',').Append(Fmt(shear)).Append(',').Append(Fmt(press)).Append(',')
+                    .Append(sw.ToString("0.###e0", CultureInfo.InvariantCulture)).Append(',').Append(stepW.ToString("0.###e0", CultureInfo.InvariantCulture)).Append('\n');
         }
         left.AddRange(l); right.AddRange(r);
         for (int k = 0; k < st.Length; k++) stems[k].AddRange(st[k]);
@@ -295,6 +330,23 @@ public class AudioRecorder : MonoBehaviour
         {
             capture.Save(Path.Combine(dir, "capture.wav"));
         }
+    }
+
+    void WritePassive()
+    {
+        if (passive == null) return;
+        float fs = 1f / SimAudio.FullScalePa;
+        foreach (var kv in passive)
+        {
+            while (kv.Value.Count < left.Count) kv.Value.Add(0);
+            WriteWav(Path.Combine(dir, "src_" + kv.Key + ".wav"), kv.Value, null, fs);
+            double sq = 0; foreach (var x in kv.Value) sq += x * x;
+            Debug.Log($"[AudioRecorder] source {kv.Key}: {ProcSynth.Spl((float)Math.Sqrt(sq / Math.Max(1, kv.Value.Count))):0.0} dB SPL at the mic over the run");
+        }
+        if (armTrace != null) File.WriteAllText(Path.Combine(dir, "arm_trace.csv"), armTrace.ToString());
+        // raw pressure per kind, for analysis (Pa at the mic)
+        foreach (var kv in passive)
+            using (var f = new BinaryWriter(File.Create(Path.Combine(dir, "src_" + kv.Key + "_pa.f32")))) foreach (var x in kv.Value) f.Write(x);
     }
 
     public static void WriteWav(string path, List<float> l, List<float> r, float gain, int sr = SR)

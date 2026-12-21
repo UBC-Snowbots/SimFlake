@@ -530,6 +530,16 @@ public partial class SimMenu
             GUILayout.EndHorizontal();
         }
 
+        if (sw != null)
+        {
+            Section("ARM AND PROPS IN THE SOIL");
+            Custom("soil:bearing", "Bearing scale", "What the soil carries under the gripper and under props lying in it, times this. 1 = the model (Bekker, literature soil numbers).",
+                   () => ToolSoil.BearingScale, v => ToolSoil.BearingScale = v, true, 0.25f, 4f, slider: true);
+            Custom("soil:drag", "Drag scale", "How hard the soil holds back the gripper and props moved through it (earth pressure ahead), times this. 1 = the model.",
+                   () => ToolSoil.DragScale, v => ToolSoil.DragScale = v, true, 0.25f, 4f, slider: true);
+            Hint($"{(SoilTools.ArmAndProps ? "" : "Off on the SOIL tab (ARM AND PROPS MOVE SOIL): these do nothing now.  ")}Wheels are not affected (their soil is the ground types below).");
+        }
+
         var grounds = Grounds(out var onSoil);
         if (grounds.Count == 0) return;
         Section("GROUND TYPES");

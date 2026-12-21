@@ -34,8 +34,10 @@ public class SoilProp : MonoBehaviour
     /// <summary>m in one physics step: somebody put it there.</summary>
     const float Jump = 0.05f;
 
-    /// <summary><c>--no-soil-props</c>: things lie on the terrain's collider as before (for comparisons).</summary>
-    public static bool On = Array.IndexOf(Environment.GetCommandLineArgs(), "--no-soil-props") < 0;
+    /// <summary><c>--no-soil-props</c>: things lie on the terrain's collider as before (for comparisons; no SoilProp at all).</summary>
+    static readonly bool Allowed = Array.IndexOf(Environment.GetCommandLineArgs(), "--no-soil-props") < 0;
+    /// <summary>Off at run time (<see cref="SoilTools.ArmAndProps"/>): as for soil quality Off, onto the terrain's collider, and back into the soil when on again.</summary>
+    public static bool On = Allowed;
     static readonly List<SoilProp> all = new List<SoilProp>();
     public static IReadOnlyList<SoilProp> All => all;
     static int propLayer = -2, groundLayer = -2;
@@ -62,7 +64,7 @@ public class SoilProp : MonoBehaviour
     /// visible ground at the start. <paramref name="box"/>: for the soil it is the box round it (thin-walled things: a solid shape is enough and much faster).</summary>
     public static SoilProp Add(Rigidbody body, Rigidbody[] along = null, bool box = false)
     {
-        if (!On || body == null || SoilWorld.Instance == null || PropLayer < 0) return null;
+        if (!Allowed || body == null || SoilWorld.Instance == null || PropLayer < 0) return null;
         if (!body.TryGetComponent(out SoilProp p)) p = body.gameObject.AddComponent<SoilProp>();
         p.along = along ?? Array.Empty<Rigidbody>(); p.box = box;
         return p;
@@ -214,7 +216,7 @@ public class SoilProp : MonoBehaviour
         var w = SoilWorld.Instance; float dt = Time.fixedDeltaTime;
         if (cols == null) Shape();
         bool free = cols.Length > 0 && cols[0] != null && cols[0].enabled && !body.isKinematic;
-        if (w == null || !w.Active || !free || SimFlake.Net.NetSession.IsClient) { if (OnSoil && free && w != null) OntoTerrain(w); Off(); Arrange(false); placed = false; Hook(null); return; }
+        if (w == null || !w.Active || !On || !free || SimFlake.Net.NetSession.IsClient) { if (OnSoil && free && w != null) OntoTerrain(w); Off(); Arrange(false); placed = false; Hook(null); return; }
         if (!arranged || bases != w.Bases.Count) Arrange(true);
         if (field != w.Field) { Hook(w.Field); if (ground != null) ground.SetActive(false); dirty = true; if (OnSoil || body.IsSleeping()) body.WakeUp(); }
 

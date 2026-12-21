@@ -14,6 +14,9 @@ using UnityEngine;
 /// first (the other lanes: x = -12 hardpack, 0 bentonite, 12 gravel, 24 slickrock). --arm-soil-film: that many pictures a second of it all.
 /// Where the soil pushes back (not with <c>--no-soil-push</c>), how hard, too: <see cref="SoilPushChecks"/>.
 /// Logs PASS / FAIL lines; exit code 1 if any failed.
+/// Multiplayer (<c>--net-host ... --arm-soil-net</c>): waits for a client, measures the soil tiles sent (idle, while dragging), skips the
+/// last part (soil quality changes, breaking, FIX ARM) and writes the soil round the spot and where the props lie to
+/// <c>dir/net_soil_host.txt</c>, then stays until the client has left; the client compares (<see cref="NetTestRunner"/>, <c>--net-test-soil dir</c>).
 /// </summary>
 public class ArmSoilRun : MonoBehaviour
 {
@@ -23,6 +26,8 @@ public class ArmSoilRun : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot() { if (Arg("--arm-soil") != null) TitleScreen.DeferIfTitle(() => new GameObject("Arm in soil run").AddComponent<ArmSoilRun>()); }
 
+    static readonly bool Net = Array.IndexOf(Environment.GetCommandLineArgs(), "--arm-soil-net") >= 0;
+    Vector3 hammerAt = new Vector3(float.NaN, 0, 0), furrowAt;
     string dir; Camera cam; int shots, frames, fails; float radius = 0.6f; MountedRig rig; Vector3 spot; Quaternion view; float filmNext, film;
     static void Info(string s) => Debug.Log("[ArmSoil]      " + s);
     void Check(bool ok, string s) { if (!ok) fails++; Debug.Log($"[ArmSoil] {(ok ? "ok  " : "FAIL")} {s}"); }
@@ -47,6 +52,7 @@ public class ArmSoilRun : MonoBehaviour
         }
         yield return ArmRig.Measure();
         for (int i = 0; i < 800; i++) yield return new WaitForFixedUpdate();      // the rover settles
+        if (Net) yield return NetJoined();
         var payload = mc.GetComponentInParent<RoverPayload>() ?? mc.GetComponentInChildren<RoverPayload>() ?? FindObjectOfType<RoverPayload>();
         var arm = payload != null && payload.Arm != null ? payload.Arm.GetComponent<ArmController>() : null;
         if (arm == null) { Debug.LogError("[ArmSoil] this rover has no arm (--rover chassis2026 --rover-config arm)"); Application.Quit(1); yield break; }
@@ -118,6 +124,7 @@ public class ArmSoilRun : MonoBehaviour
         float deep = spot.y - Lowest(parts), peak = rig.PeakForce;
         Info($"pushed {Mm(deep)} in, {peak:0} N; {string.Join(", ", parts.Where(p => p.Tool != null && p.Tool.Soil.inSoil).Select(p => $"{p.name} {Mm(p.Tool.Soil.Depth)} deep"))}");
         yield return Shot("in", Cam(0, 0.42f), spot + Vector3.up * 0.02f);
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "--arm-soil-toggle") >= 0) yield return Toggle(arm, gives);
         if (pushes) { yield return push.Out(0.08f); push.Unbroken("pushing it in"); } else yield return rig.MoveTo(Above(0, 0.08f), down, 0.08f);
         yield return Shot("print", Cam(0, 0.4f), spot);
         float dent = Dent(spot, 0.06f, out float rim);
@@ -145,7 +152,10 @@ public class ArmSoilRun : MonoBehaviour
             if (along > -0.03f && along < 0.05f && !float.IsInfinity(l)) { went += spot.y - l; wentN++; }
             if (every++ % 200 == 0) path.Append($" [{Vector3.Dot(rig.TargetPos - spot, drag) * 1000:0}/{Vector3.Dot(rig.PalmPos - spot, drag) * 1000:0}: aim {(spot.y - rig.TargetPos.y + tipOff) * 1000:0} tips {(spot.y - rig.PalmPos.y + tipOff) * 1000:0} hard {ais.Depth * 1000:0} mm, {rig.Force.ToString("0")} N, lost {string.Join(",", Enumerable.Range(0, 6).Select(i => arm.Drive(i).lostSteps))}]");
         };
+        long soil0 = SoilBytes; float real0 = Time.realtimeSinceStartup;
         if (pushes) yield return push.Along(drag, len); else yield return rig.MoveBy(drag * len, 0.05f);        // as deep as it got
+        if (Net) Info($"net: soil tiles sent while dragging: {(SoilBytes - soil0) / 1024.0 / Mathf.Max(0.01f, Time.realtimeSinceStartup - real0):0.00} KB/s ({(SoilBytes - soil0) / 1024.0:0.0} kB in {Time.realtimeSinceStartup - real0:0.0} s real, {Time.fixedTime - from:0.0} s sim)");
+        furrowAt = spot - fwd;
         rig.OnStep = film0; went /= Mathf.Max(1, wentN);
         Info("along the drag, wanted/real mm:" + path);
         float ms = (float)((SoilTools.Ticks - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency), steps = (Time.fixedTime - from) / Time.fixedDeltaTime;
@@ -183,6 +193,7 @@ public class ArmSoilRun : MonoBehaviour
         t0 = SoilTools.Ticks; n0 = SoilTools.Steps; float moved = (float)SoilTools.Get().Soil.Moved; yield return rig.Wait(1f);
         Info($"hovering 12 cm up: {(SoilTools.Ticks - t0) * 1e6 / System.Diagnostics.Stopwatch.Frequency / Math.Max(1, SoilTools.Steps - n0):0.0} us per soil step, {(SoilTools.Get().Soil.Moved - moved) * 1e6:0.0} cm3 still moving");
         if (SoilProp.On && SoilTools.Moves) yield return Hammer(arm, down);
+        if (Net) { yield return NetDump(); Finish(); yield break; }
         yield return Changes(arm, down, Above(0.13f, 0.06f));
         Finish();
     }
@@ -265,7 +276,7 @@ public class ArmSoilRun : MonoBehaviour
             who.Teleport(at, Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg);
             int i = who.Hotbar != null ? who.Hotbar.items.FindIndex(it => it is CommandDeviceItem) : -1; if (i >= 0) who.Hotbar.Select(i);
         }
-        var rot = RockPickHammer.Lying(yaw); g.y = SoilWorld.Instance.SurfaceHeight(g);
+        var rot = RockPickHammer.Lying(yaw); g.y = SoilWorld.Instance.SurfaceHeight(g); hammerAt = g;
         var h = HammerItem.Make("Hammer (for the rover's arm)", g - rot * Vector3.up * up + Vector3.up * (RockPickHammer.LyingHeight + 0.01f), rot);
         for (int i = 0; i < 10 && (i < 2 || !h.Body.IsSleeping()); i++) yield return rig.Wait(0.5f);
         var sp = h.GetComponent<SoilProp>();
@@ -297,6 +308,80 @@ public class ArmSoilRun : MonoBehaviour
         yield return rig.OpenBy(0.03f); yield return rig.MoveTo(g + Vector3.up * (0.12f + ArmRig.TipAhead), down, 0.15f); yield return rig.Wait(1.5f);
         Check(!h.Lifted && h.OnGround && h.Body.velocity.magnitude < 0.005f, $"laid down again: on the ground {h.OnGround}, {h.Body.velocity.magnitude * 1000:0.0} mm/s");
         Destroy(h.gameObject); yield return rig.Close();
+    }
+
+    // ---- multiplayer --------------------------------------------------------------------------------------------------------------
+    static long SoilBytes { get { var t = SimFlake.Net.NetSession.Instance?.Traffic; return t != null ? t.SentBytes[SimFlake.Net.NetProtocol.SoilTile] : 0; } }
+    float startReal;
+
+    /// <summary>Host: wait for a client, let its join burst go out, then measure what the soil sends while the arm is still.</summary>
+    IEnumerator NetJoined()
+    {
+        float t0 = Time.realtimeSinceStartup;
+        while (SimFlake.Net.NetSession.Instance == null || SimFlake.Net.NetSession.Instance.ClientCount == 0)
+        {
+            if (Time.realtimeSinceStartup - t0 > 600) { Check(false, "net: no client joined in 600 s"); Finish(); yield break; }
+            yield return null;
+        }
+        Info($"net: a client joined after {Time.realtimeSinceStartup - t0:0.0} s");
+        long j0 = SoilBytes; float r0 = Time.realtimeSinceStartup;
+        yield return new WaitForSecondsRealtime(5);
+        Info($"net: soil tiles in the 5 s after joining: {(SoilBytes - j0) / 1024.0:0.0} kB");
+        j0 = SoilBytes; r0 = Time.realtimeSinceStartup;
+        yield return new WaitForSecondsRealtime(5);
+        Info($"net: soil tiles sent idle (rover parked, arm still): {(SoilBytes - j0) / 1024.0 / (Time.realtimeSinceStartup - r0):0.00} KB/s");
+        startReal = Time.realtimeSinceStartup; startBytes = SoilBytes;
+    }
+    long startBytes;
+
+    /// <summary>Host: the soil round where the arm worked (every cell, 0.1 mm), the regions to compare and where the props lie, for the client.</summary>
+    IEnumerator NetDump()
+    {
+        Info($"net: soil tiles sent over the whole arm run: {(SoilBytes - startBytes) / 1024.0 / Mathf.Max(0.01f, Time.realtimeSinceStartup - startReal):0.00} KB/s ({(SoilBytes - startBytes) / 1024.0:0.0} kB in {Time.realtimeSinceStartup - startReal:0} s real)");
+        yield return rig.Wait(1f); yield return new WaitForSecondsRealtime(2);      // the last tiles go out
+        var f = SoilWorld.Instance.Field; var sb = new System.Text.StringBuilder(); var ic = CultureInfo.InvariantCulture;
+        sb.AppendLine(string.Format(ic, "cell\t{0:R}", f.cell));
+        sb.AppendLine(string.Format(ic, "region\tprint\t{0:R}\t{1:R}\t0.06", spot.x, spot.z));
+        sb.AppendLine(string.Format(ic, "region\tfurrow\t{0:R}\t{1:R}\t0.16", furrowAt.x, furrowAt.z));
+        if (!float.IsNaN(hammerAt.x)) sb.AppendLine(string.Format(ic, "region\thammer\t{0:R}\t{1:R}\t0.22", hammerAt.x, hammerAt.z));
+        sb.AppendLine(string.Format(ic, "region\tall\t{0:R}\t{1:R}\t0.8", spot.x, spot.z));
+        int cells = 0;
+        foreach (var t in f.Tiles) for (int k = 0; k < t.d.Length; k++)
+        {
+            float x = (t.tx * SoilField.TileSize + k % SoilField.TileSize + 0.5f) * f.cell - spot.x, z = (t.tz * SoilField.TileSize + k / SoilField.TileSize + 0.5f) * f.cell - spot.z;
+            if (x * x + z * z > 0.8f * 0.8f) continue;
+            sb.AppendLine(string.Format(ic, "c\t{0}\t{1}\t{2}\t{3:R}\t{4}", t.tx, t.tz, k, t.d[k], SoilField.IsRock(t.sy[k]) ? 1 : 0)); cells++;
+        }
+        foreach (var t in f.Tiles) sb.AppendLine(string.Format(ic, "t\t{0}\t{1}\t{2}", t.tx, t.tz, t.touched ? 1 : 0));      // tiles there are (changed or not)
+        int props = 0;
+        foreach (var p in SoilProp.All)
+            if (p != null && p.Body != null && p.gameObject.scene.IsValid()) { var b = p.Body.position; sb.AppendLine(string.Format(ic, "p\t{0}\t{1:R}\t{2:R}\t{3:R}\t{4}", SimFlake.Net.NetPaths.Of(p.Body.transform), b.x, b.y, b.z, p.OnSoil)); props++; }
+        string file = Path.Combine(dir, "net_soil_host.txt");
+        File.WriteAllText(file + ".tmp", sb.ToString()); if (File.Exists(file)) File.Delete(file); File.Move(file + ".tmp", file);
+        Info($"net: wrote {cells} cells and {props} props to {file}; waiting for the client to leave");
+        float t0 = Time.realtimeSinceStartup;
+        while (SimFlake.Net.NetSession.Instance != null && SimFlake.Net.NetSession.Instance.ClientCount > 0 && Time.realtimeSinceStartup - t0 < 300) yield return rig.Wait(0.5f);
+    }
+
+    // --arm-soil-toggle: Esc > SOIL "ARM AND PROPS MOVE SOIL" off and on again with the gripper pressed into the soil (SoilTools.ArmAndProps). The hand must
+    // not drop or jump: the hard layer comes up under the gripper where it is, and goes down again only once the soil holds every part.
+    IEnumerator Toggle(ArmController arm, bool gives)
+    {
+        var ais = arm.GetComponent<ArmInSoil>();
+        float Tips() { float y = float.MaxValue; foreach (var p in ais.Parts) foreach (var c in p.colliders) if (c != null) y = Mathf.Min(y, c.ClosestPoint(c.bounds.center + Vector3.down * 10).y); return y; }
+        foreach (bool on in new[] { false, true })
+        {
+            Vector3 p0 = rig.PalmPos, last = p0; float most = 0, step = 0, tips0 = Tips(), f0 = rig.Force.magnitude; var was = rig.OnStep;
+            rig.OnStep = () => { was?.Invoke(); Vector3 p = rig.PalmPos; most = Mathf.Max(most, (p - p0).magnitude); step = Mathf.Max(step, (p - last).magnitude); last = p; };
+            SoilTools.ArmAndProps = on;
+            yield return rig.Wait(1.5f);
+            rig.OnStep = was;
+            Vector3 d = rig.PalmPos - p0;
+            string line = $"arm and props move soil {(on ? "ON again" : "OFF")} with the gripper {Mm(spot.y - tips0)} in, pressed with {f0:0} N: in 1.5 s the hand moved {Mm(most)} at most " +
+                          $"({(d * 1000).ToString("F1")} mm at the end, {Mm(step)} in one physics step), the tips {Mm(Tips() - tips0)} up; hard layer {Mm(ais.Depth)} under the surface, the wrist feels {rig.Force.magnitude:0} N, the soil gives {ais.SoilForce.magnitude:0} N";
+            Check(!gives || most < 0.004f && step < 0.001f, line);
+            yield return Shot(on ? "toggle_on" : "toggle_off", Cam(0, 0.42f), spot + Vector3.up * 0.02f);
+        }
     }
 
     void Finish() { Debug.Log($"[ArmSoil] done: {(fails == 0 ? "PASS" : fails + " FAILED")} ({dir})"); Application.Quit(fails == 0 ? 0 : 1); }
