@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Burst;
 using UnityEngine;
 
 /// <summary>
@@ -141,7 +142,9 @@ public sealed class SoilTool
 ///      motion, or outward when it goes straight down. Nothing else adds or removes soil.
 ///   4. Slopes over the angle of repose slump (loose spoil at its own, flatter angle), into a tool's cell only as far as the tool leaves room.
 /// Stones in the grid (<see cref="SoilField.IsRock"/>) and ground that isn't deformable stay as they are.
-/// Slumping goes on after the tools have left, until nothing moves. Plain C#, main thread (it fetches tiles), no allocations per step.
+/// Slumping goes on after the tools have left, until nothing moves. Main thread (it fetches tiles), no allocations per step. The hot loops
+/// (slump, dip, cover) are compiled by Burst (<see cref="Kernels"/>): about twice as fast, the same bits as plain C# (Mono works float
+/// sums out in double and rounds them when stored: the kernels write those sums in double, keep it so when changing them).
 /// </summary>
 public sealed class ToolSoil
 {
@@ -175,7 +178,7 @@ public sealed class ToolSoil
     /// <summary>After the last step: soil still moving somewhere, or a tool in it. False = the next step has nothing to do unless a tool comes.</summary>
     public bool Busy => live.Count > 0;
 
-    struct Box
+    internal struct Box
     {
         public int i0, j0, i1, j1;
         public bool Empty => i1 < i0;
@@ -208,6 +211,7 @@ public sealed class ToolSoil
         if (f != field) { field = f; live.Clear(); foreach (var t in tools) t.was = false; }       // a new grid (quality changed, ruts cleared)
         Passes = Cells = 0;
         if (f == null) return;
+        if (!said) { said = true; Debug.Log($"[soil] tools: hot loops {(UseBurst && BurstCompiler.IsEnabled ? "Burst" : "plain C#")}"); }
         boxes.Clear(); group.Clear();
         for (int t = 0; t < tools.Count; t++)
         {
@@ -255,7 +259,7 @@ public sealed class ToolSoil
     }
 
     // The tool's points that may be under the surface, in the world, and the cells they span. nw = 0: not in the soil.
-    void Dip(SoilTool t)
+    unsafe void Dip(SoilTool t)
     {
         t.nw = 0;
         Matrix4x4 m = Matrix4x4.Rotate(t.rot);
@@ -279,22 +283,16 @@ public sealed class ToolSoil
             top += 0.02f;
         }
         if (down >= top) return;
-        float x0 = float.MaxValue, x1 = float.MinValue, z0 = float.MaxValue, z1 = float.MinValue;
-        float[] lx = t.lx, ly = t.ly, lz = t.lz, wx = t.wx, wy = t.wy, wz = t.wz;
-        float m00 = m.m00, m01 = m.m01, m02 = m.m02, m10 = m.m10, m11 = m.m11, m12 = m.m12, m20 = m.m20, m21 = m.m21, m22 = m.m22, px = p.x, py = p.y, pz = p.z;
-        int n = 0;
-        for (int i = 0; i < lx.Length; i++)
+        var pose = new Kernels.Pose { m00 = m.m00, m01 = m.m01, m02 = m.m02, m10 = m.m10, m11 = m.m11, m12 = m.m12, m20 = m.m20, m21 = m.m21, m22 = m.m22, px = p.x, py = p.y, pz = p.z, top = top };
+        var span = new Kernels.Span();
+        fixed (float* lx = t.lx, ly = t.ly, lz = t.lz, wx = t.wx, wy = t.wy, wz = t.wz)
         {
-            float a = lx[i], b = ly[i], c = lz[i], y = m10 * a + m11 * b + m12 * c + py;
-            if (y >= top) continue;
-            float x = m00 * a + m01 * b + m02 * c + px, z = m20 * a + m21 * b + m22 * c + pz;
-            wx[n] = x; wy[n] = y; wz[n] = z; n++;
-            if (x < x0) x0 = x; if (x > x1) x1 = x;
-            if (z < z0) z0 = z; if (z > z1) z1 = z;
+            if (UseBurst) Kernels.Dip(lx, ly, lz, t.lx.Length, ref pose, wx, wy, wz, ref span);
+            else Kernels.DipManaged(lx, ly, lz, t.lx.Length, ref pose, wx, wy, wz, ref span);
         }
-        t.nw = n;
-        if (n == 0) return;
-        t.i0 = field.CellIndex(x0); t.i1 = field.CellIndex(x1); t.j0 = field.CellIndex(z0); t.j1 = field.CellIndex(z1);
+        t.nw = span.n;
+        if (span.n == 0) return;
+        t.i0 = field.CellIndex(span.x0); t.i1 = field.CellIndex(span.x1); t.j0 = field.CellIndex(span.z0); t.j1 = field.CellIndex(span.z1);
     }
 
     // One patch of ground with the tools in it. Returns where soil is still moving.
@@ -338,22 +336,17 @@ public sealed class ToolSoil
     }
 
     // Rule 1: the cells of the patch this tool is in or over, with its share of each and its underside there.
-    void Cover(SoilTool t, int bit)
+    unsafe void Cover(SoilTool t, int bit)
     {
         t.n = 0;
         int sub = Sub(field.cell), w = t.i1 - t.i0 + 1, h = t.j1 - t.j0 + 1, sw = w * sub, sh = h * sub;
         if (this.low.Length < sw * sh) this.low = new float[sw * sh];
-        for (int k = 0; k < sw * sh; k++) this.low[k] = float.MaxValue;
         float inv = sub / field.cell, x0 = t.i0 * field.cell, z0 = t.j0 * field.cell;
-        float[] wx = t.wx, wy = t.wy, wz = t.wz, low = this.low;
-        for (int i = 0, m = t.nw; i < m; i++)
+        float[] low = this.low;
+        fixed (float* wx = t.wx, wy = t.wy, wz = t.wz, lp = low)
         {
-            int a = (int)((wx[i] - x0) * inv), b = (int)((wz[i] - z0) * inv);
-            if (a < 0) a = 0; else if (a >= sw) a = sw - 1;
-            if (b < 0) b = 0; else if (b >= sh) b = sh - 1;
-            int k = b * sw + a;
-            float y = wy[i];
-            if (y < low[k]) low[k] = y;
+            if (UseBurst) Kernels.Bin(wx, wy, wz, t.nw, x0, z0, inv, sw, sh, lp);
+            else Kernels.BinManaged(wx, wy, wz, t.nw, x0, z0, inv, sw, sh, lp);
         }
         float share = 1f / (sub * sub);
         int oi = t.i0 - patch.ix0, oj = t.j0 - patch.iz0;
@@ -614,76 +607,163 @@ public sealed class ToolSoil
     }
 
     // Rule 4, on the cells of the box and then wherever soil moved. Every pass works on the heights before it (no direction is favoured).
-    Box Slump(GroundSpec g, Box scan)
+    unsafe Box Slump(GroundSpec g, Box scan)
     {
         float ti = Mathf.Tan(g.reposeAngle * Mathf.Deg2Rad) * field.cell, ts = Mathf.Tan(g.spoilAngle * Mathf.Deg2Rad) * field.cell;
-        Box moving = Box.None;
-        for (int p = 0; p < MaxPasses; p++)
+        int need = Math.Max(nx, nz) + 2;
+        if (qNow.Length < need) qNow = new float[need + 32];
+        Box moving = Box.None; int passes = 0;
+        fixed (float* h = patch.h, fl = patch.fl, pb = patch.b, sy = patch.sy, mark = patch.mark, cl = ceil, q = qNow)
         {
-            Passes++;
-            var touched = Box.None; moving = Box.None;
-            float most = Mathf.Max(Pass(g, scan, ti, ts, true, ref touched, ref moving), Pass(g, scan, ti, ts, false, ref touched, ref moving));
-            if (most < Settled) break;
-            scan = touched;
+            var grid = new Kernels.Grid { h = h, fl = fl, b = pb, sy = sy, mark = mark, ceil = cl, q = q, nx = nx, nz = nz };
+            if (UseBurst) Kernels.Slump(ref grid, ref scan, ti, ts, ref moving, ref passes);
+            else Kernels.SlumpManaged(ref grid, ref scan, ti, ts, ref moving, ref passes);
         }
+        Passes += passes;
         return moving;
     }
 
-    // Flows between neighbours along x (or z) for all pairs with one end in the box. Returns the largest, m.
-    float Pass(GroundSpec g, Box scan, float ti, float ts, bool alongX, ref Box touched, ref Box moving)
+    /// <summary>False = the hot loops run as plain C# (Mono), as before Burst: <c>--no-burst</c>, or to compare. With Burst switched off
+    /// (<c>--burst-disable-compilation</c>, or a platform it can't build for) the same code runs as plain C# either way.</summary>
+    static bool said;
+    public static bool UseBurst = Array.IndexOf(Environment.GetCommandLineArgs(), "--no-burst") < 0;
+
+    /// <summary>The hot loops, on pinned arrays, compiled by Burst (<c>com.unity.burst</c>). Strict float mode: the same results as the
+    /// plain C# to the bit (ToolRig).</summary>
+    [BurstCompile]
+    internal static unsafe class Kernels
     {
-        float[] ph = patch.h, pf = patch.fl, qNow;
-        int i0 = Math.Max(0, scan.i0 - 1), j0 = Math.Max(0, scan.j0 - 1), i1 = Math.Min(nx - 1, scan.i1 + 1), j1 = Math.Min(nz - 1, scan.j1 + 1);
-        int step = alongX ? 1 : nx, rows = alongX ? j1 - j0 + 1 : i1 - i0 + 1, len = alongX ? i1 - i0 : j1 - j0;       // len pairs per row
-        if (this.qNow.Length < len + 2) this.qNow = new float[len + 34];
-        qNow = this.qNow;
-        float least = Mathf.Min(ti, ts), most = 0;
-        for (int r = 0; r < rows; r++)
+        public struct Grid
         {
-            int start = alongX ? (j0 + r) * nx + i0 : j0 * nx + i0 + r;
-            bool any = false;
-            float here = ph[start];
-            for (int a = 0, k = start; a < len; a++, k += step)
+            public float* h, fl, b, sy, mark, ceil, q;
+            public int nx, nz;
+        }
+
+        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
+        public static void Slump(ref Grid g, ref Box scan, float ti, float ts, ref Box moving, ref int passes) => SlumpCore(ref g, scan, ti, ts, ref moving, ref passes);
+
+        public static void SlumpManaged(ref Grid g, ref Box scan, float ti, float ts, ref Box moving, ref int passes) => SlumpCore(ref g, scan, ti, ts, ref moving, ref passes);
+
+        static void SlumpCore(ref Grid g, Box scan, float ti, float ts, ref Box moving, ref int passes)
+        {
+            moving = Box.None;
+            for (int p = 0; p < MaxPasses; p++)
             {
-                float there = ph[k + step], df = here - there;
-                here = there;
-                if (df <= least && df >= -least) { qNow[a] = 0; continue; }
-                float q = Flow(k, k + step, df, ti, ts);
-                qNow[a] = q; any |= q != 0;
-            }
-            if (!any) continue;
-            for (int a = 0, k = start; a < len; a++, k += step)
-            {
-                float q = qNow[a];
-                if (q == 0) continue;
-                int o = k + step;
-                ph[k] -= q; ph[o] += q;
-                int hi = q > 0 ? k : o, lo = q > 0 ? o : k;
-                if (pf[hi] > ph[hi]) pf[hi] = ph[hi];
-                if (patch.mark[hi] < 0.6f) patch.mark[hi] = 0.6f;
-                Spoil(lo);
-                float m = q > 0 ? q : -q;
-                if (m > most) most = m;
-                int i = k % nx, j = k / nx, i2 = o % nx, j2 = o / nx;
-                touched.Add(i, j); touched.Add(i2, j2);
-                if (m > Still) { moving.Add(i, j); moving.Add(i2, j2); }
+                passes++;
+                var touched = Box.None; moving = Box.None;
+                float a = Pass(ref g, scan, ti, ts, true, ref touched, ref moving), b = Pass(ref g, scan, ti, ts, false, ref touched, ref moving);
+                float most = a > b ? a : b;
+                if (most < Settled) break;
+                scan = touched;
             }
         }
-        return most;
-    }
 
-    // What slides from k to o (negative: from o to k), m.
-    float Flow(int k, int o, float df, float ti, float ts)
-    {
-        int hi = df > 0 ? k : o, lo = df > 0 ? o : k;
-        float[] mark = patch.mark, sy = patch.sy, pb = patch.b;
-        if ((mark[hi] <= 0.4f && mark[lo] <= 0.4f) || SoilField.IsRock(sy[hi]) || SoilField.IsRock(sy[lo])) return 0;
-        float diff = df > 0 ? df : -df, layer = patch.h[hi] - patch.fl[hi], keep = layer > 1e-4f ? ts : ti;
-        float natural = pb[hi] - pb[lo]; if (natural > keep) keep = natural;        // ground that always was this steep stays
-        if (diff <= keep) return 0;
-        float q = SlideShare * (diff - keep), room = ceil[lo] - patch.h[lo];
-        if (layer > 1e-4f && q > layer) q = layer;
-        if (q > room) q = room;
-        return q < 1e-6f ? 0 : df > 0 ? q : -q;
+        public struct Pose { public float m00, m01, m02, m10, m11, m12, m20, m21, m22, px, py, pz, top; }
+        public struct Span { public int n; public float x0, x1, z0, z1; }
+
+        // Dip: the tool's points (its frame) to the world, those under top kept, and their bounds. Sums in double, as Mono works them out.
+        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
+        public static void Dip(float* lx, float* ly, float* lz, int count, ref Pose p, float* wx, float* wy, float* wz, ref Span s) => DipCore(lx, ly, lz, count, ref p, wx, wy, wz, ref s);
+        public static void DipManaged(float* lx, float* ly, float* lz, int count, ref Pose p, float* wx, float* wy, float* wz, ref Span s) => DipCore(lx, ly, lz, count, ref p, wx, wy, wz, ref s);
+        static void DipCore(float* lx, float* ly, float* lz, int count, ref Pose p, float* wx, float* wy, float* wz, ref Span s)
+        {
+            float x0 = float.MaxValue, x1 = float.MinValue, z0 = float.MaxValue, z1 = float.MinValue, top = p.top;
+            double m00 = p.m00, m01 = p.m01, m02 = p.m02, m10 = p.m10, m11 = p.m11, m12 = p.m12, m20 = p.m20, m21 = p.m21, m22 = p.m22;
+            int n = 0;
+            for (int i = 0; i < count; i++)
+            {
+                float a = lx[i], b = ly[i], c = lz[i], y = (float)(m10 * a + m11 * b + m12 * c + p.py);
+                if (y >= top) continue;
+                float x = (float)(m00 * a + m01 * b + m02 * c + p.px), z = (float)(m20 * a + m21 * b + m22 * c + p.pz);
+                wx[n] = x; wy[n] = y; wz[n] = z; n++;
+                if (x < x0) x0 = x; if (x > x1) x1 = x;
+                if (z < z0) z0 = z; if (z > z1) z1 = z;
+            }
+            s.n = n; s.x0 = x0; s.x1 = x1; s.z0 = z0; s.z1 = z1;
+        }
+
+        // Cover: the lowest point in each sub-cell (sw x sh of them, float.MaxValue = none).
+        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
+        public static void Bin(float* wx, float* wy, float* wz, int count, float x0, float z0, float inv, int sw, int sh, float* low) => BinCore(wx, wy, wz, count, x0, z0, inv, sw, sh, low);
+        public static void BinManaged(float* wx, float* wy, float* wz, int count, float x0, float z0, float inv, int sw, int sh, float* low) => BinCore(wx, wy, wz, count, x0, z0, inv, sw, sh, low);
+        static void BinCore(float* wx, float* wy, float* wz, int count, float x0, float z0, float inv, int sw, int sh, float* low)
+        {
+            for (int k = 0; k < sw * sh; k++) low[k] = float.MaxValue;
+            for (int i = 0; i < count; i++)
+            {
+                int a = (int)(((double)wx[i] - x0) * inv), b = (int)(((double)wz[i] - z0) * inv);
+                if (a < 0) a = 0; else if (a >= sw) a = sw - 1;
+                if (b < 0) b = 0; else if (b >= sh) b = sh - 1;
+                int k = b * sw + a;
+                float y = wy[i];
+                if (y < low[k]) low[k] = y;
+            }
+        }
+
+        // Flows between neighbours along x (or z) for all pairs with one end in the box. Returns the largest, m.
+        static float Pass(ref Grid g, Box scan, float ti, float ts, bool alongX, ref Box touched, ref Box moving)
+        {
+            float* ph = g.h, pf = g.fl, qNow = g.q, mark = g.mark;
+            int nx = g.nx, nz = g.nz;
+            int i0 = Math.Max(0, scan.i0 - 1), j0 = Math.Max(0, scan.j0 - 1), i1 = Math.Min(nx - 1, scan.i1 + 1), j1 = Math.Min(nz - 1, scan.j1 + 1);
+            int step = alongX ? 1 : nx, rows = alongX ? j1 - j0 + 1 : i1 - i0 + 1, len = alongX ? i1 - i0 : j1 - j0;       // len pairs per row
+            float least = ti < ts ? ti : ts, most = 0;
+            for (int r = 0; r < rows; r++)
+            {
+                int start = alongX ? (j0 + r) * nx + i0 : j0 * nx + i0 + r;
+                bool any = false;
+                float here = ph[start];
+                for (int a = 0, k = start; a < len; a++, k += step)
+                {
+                    float there = ph[k + step], df = here - there;
+                    here = there;
+                    if (df <= least && df >= -least) { qNow[a] = 0; continue; }
+                    float q = Flow(ref g, k, k + step, df, ti, ts);
+                    qNow[a] = q; any |= q != 0;
+                }
+                if (!any) continue;
+                for (int a = 0, k = start; a < len; a++, k += step)
+                {
+                    float q = qNow[a];
+                    if (q == 0) continue;
+                    int o = k + step;
+                    ph[k] -= q; ph[o] += q;
+                    int hi = q > 0 ? k : o, lo = q > 0 ? o : k;
+                    if (pf[hi] > ph[hi]) pf[hi] = ph[hi];
+                    if (mark[hi] < 0.6f) mark[hi] = 0.6f;
+                    Spoil(ref g, lo);
+                    float m = q > 0 ? q : -q;
+                    if (m > most) most = m;
+                    int i = k % nx, j = k / nx, i2 = o % nx, j2 = o / nx;
+                    touched.Add(i, j); touched.Add(i2, j2);
+                    if (m > Still) { moving.Add(i, j); moving.Add(i2, j2); }
+                }
+            }
+            return most;
+        }
+
+        // What slides from k to o (negative: from o to k), m.
+        static float Flow(ref Grid g, int k, int o, float df, float ti, float ts)
+        {
+            int hi = df > 0 ? k : o, lo = df > 0 ? o : k;
+            float* mark = g.mark, sy = g.sy, pb = g.b;
+            if ((mark[hi] <= 0.4f && mark[lo] <= 0.4f) || sy[hi] >= SoilField.RockYield || sy[lo] >= SoilField.RockYield) return 0;
+            float diff = df > 0 ? df : -df, layer = g.h[hi] - g.fl[hi], keep = layer > 1e-4f ? ts : ti;
+            float natural = pb[hi] - pb[lo]; if (natural > keep) keep = natural;        // ground that always was this steep stays
+            if (diff <= keep) return 0;
+            float q = (float)(SlideShare * ((double)diff - keep)), room = g.ceil[lo] - g.h[lo];      // as Mono works it out (in double): the same bits
+            if (layer > 1e-4f && q > layer) q = layer;
+            if (q > room) q = room;
+            return q < 1e-6f ? 0 : df > 0 ? q : -q;
+        }
+
+        // A cell that got loose soil (as ToolSoil.Spoil).
+        static void Spoil(ref Grid g, int k)
+        {
+            float layer = g.h[k] - g.fl[k];
+            float mk = layer > 1e-3f ? 1f : 0.5f;
+            if (g.mark[k] < mk) g.mark[k] = mk;
+            if (layer > 1e-3f) g.sy[k] = 0;
+        }
     }
 }

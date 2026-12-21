@@ -246,6 +246,11 @@ tools/arm_test.sh        # arm alone, no soil: must stay as it is
   12 passes (~1600 cell pairs move soil per step), so the pass count is the lever, not the cost per pair; inlining `Flow` / `Spoil` and skipping unchanged rows gained nothing measurable (not kept).
   **Options, user's call:** (a) a results-changing slump (fewer passes, a coarser settle threshold, or slump every 2nd soil step), checked against ToolRig and `arm_soil_proto.py`; (b) Burst / IL2CPP for `ToolSoil` (Burst is a new package);
   (c) `SoilPush`: skip setting the drives when the caps haven't changed. `--perf-bench` not run.
+  **(b) done (user, 2026-12-21): Burst** (`com.unity.burst` 1.8.21 + `com.unity.mathematics` 1.2.6, Player setting "Allow unsafe code" on) compiles `ToolSoil`'s hot loops
+  (slump, dip, cover's binning: `ToolSoil.Kernels`, called directly on pinned arrays, `FloatMode.Strict`). **Results identical to the bit**: ToolRig unchanged in every column (sums that Mono works out in double are written in double
+  in the kernels, `gotchas.md`). ToolRig soil step dragging in wash sand 360-400 -> 180-225 us; `--arm-soil` sand dragging 0.23-0.34 -> 0.14-0.21 ms per physics step (side by side, loaded machine), so near the budget, not
+  reliably under it. ToolRig's own timing check passes again. `--no-burst` (or Unity's `--burst-disable-compilation`) runs the same code as plain C#; the log line `[soil] tools: hot loops Burst|plain C#` says which.
+  Builds for Linux (`lib_burst_generated.so`), Windows and macOS from Linux (players not run on those). Still Mono: Hold (~20 us), the push hand-on loop (15), Fetch/Store (28).
 - **Found on the way:** the gravel hammer pick in `--arm-soil` fails often when the run is recorded (`--audio-record`), with or without the new sound; without recording it passes. A run-time hammer (`HammerItem.Make`, as `--arm-soil` makes) is invisible to multiplayer clients (unknown ids).
   `--servicing-only soilrest` run on its own fails "Mdrs_Talus, tube: ... AWAKE after 6 s" every time, also on the build before phase 5 (with `soil,soildrag,soilgrip,soilrest,soilpick` together it passes): older, not looked into.
 
