@@ -63,6 +63,10 @@ public class ArmController : MonoBehaviour
     [Tooltip("Solver iterations of the articulation the arm is in, the rover's when mounted (at least; more set already is kept).")]
     public int solverIterations = 30;
     public int solverVelocityIterations = 20;
+    [Tooltip("deg per axis (axis frame, as the readings): where the arm starts when it is mounted on a rover, folded in over the chassis " +
+             "so that it doesn't hang out in front while driving (user, 2026-12-20: A2 leaning a bit back, A3 horizontal). " +
+             "A free-standing arm (rig, ArmScene) starts at 0. --arm-start-pose a,b,c,d,e,f to try others.")]
+    public float[] startPose = { 0, 75, -55, 0, 0, 0 };
 
     [Header("Topics")]
     [SerializeField] private string armCommandTopicName = "/arm/command";
@@ -145,12 +149,35 @@ public class ArmController : MonoBehaviour
             root.solverVelocityIterations = Mathf.Max(root.solverVelocityIterations, solverVelocityIterations);
         }
         BuildDrives();
+        if (root != null && root.GetComponentInParent<ArmController>() == null) StartPose();      // mounted on a rover
 
         subs.Add(Ros.Subscribe<rover_msgs.msg.ArmCommand>(armCommandTopicName, ArmCommandCallback));
         subs.Add(Ros.Subscribe<std_msgs.msg.Float64MultiArray>(motorTopicName, MotorCommandCallback));
         subs.Add(Ros.Subscribe<std_msgs.msg.Float64>(endEffectorCommandTopicName, endEffectorCallback));
         positionPub = Ros.Advertise<std_msgs.msg.Float64MultiArray>(armPositionFeedbackTopicName, 2);
         jointStatePub = Ros.Advertise<sensor_msgs.msg.JointState>(jointStatesTopicName, 2);
+    }
+
+    /// <summary>The joints to <see cref="startPose"/> at once (no motion), the steppers with them: the readings say where it is.</summary>
+    void StartPose()
+    {
+        var a = System.Environment.GetCommandLineArgs(); int k = System.Array.IndexOf(a, "--arm-start-pose");
+        var pose = k >= 0 && k + 1 < a.Length ? a[k + 1].Split(',').Select(x => float.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray() : startPose;
+        bool any = false;
+        for (int i = 0; i < NUM_AXES && i < pose.Length; i++)
+        {
+            var j = armJoints[i];
+            if (j == null || pose[i] == 0 || j.jointPosition.dofCount == 0) continue;
+            float q = pose[i] * Mathf.Deg2Rad * motor_dirs[i];
+            j.jointPosition = new ArticulationReducedSpace(q);
+            j.jointVelocity = new ArticulationReducedSpace(0f);
+            var d = j.xDrive; d.target = q * Mathf.Rad2Deg; j.xDrive = d;
+            posTarget[i] = pose[i];
+            any = true;
+        }
+        if (!any) return;
+        foreach (var dr in drives) dr?.Reset();
+        Debug.Log($"[ArmController] {name}: starts at {string.Join(", ", pose.Select(x => x.ToString("0")))} deg");
     }
 
     void BuildDrives()

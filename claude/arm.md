@@ -16,6 +16,10 @@ which wrist pose points the pads down).
 - **Test arms are staged inactive** (2026-12-06): an articulation is created where it is when it is enabled, and moving its transform
   afterwards doesn't move the bodies. Until then every "standalone" test arm stayed at the scene origin, inside ArmScene's own arm,
   next to its table and cubes (results before that date came from there). Place articulations before `SetActive(true)`.
+- **Start pose on a rover** (user, 2026-12-21: "more compact, A2 leaning a bit back, A3 horizontal"): `ArmController.startPose` = 0, 75, -55, 0, 0, 0 deg (axis frame, as the readings),
+  set at once in `Start` (joints, drive targets, steppers reset: no motion) when the arm is mounted on a rover; a free-standing arm (rig, ArmScene) starts at 0.
+  Upper arm ~12 deg back of vertical, forearm level, gripper ahead at ~40 cm. Before, the zero pose hung the gripper at the ground in front of the left front wheel.
+  `--arm-start-pose a,b,c,d,e,f` tries others. HoldPose 10/10 and these agree: the forearm is level when A2 + A3 = 20.
 - **Steppers** (one `StepperDrive` per axis, gripper = one motor driving both fingers). Spec per axis in `Robots/Arm/Motors/`
   (`StepperMotorSpec`: holding torque, step angle, pull-out curve, run/hold current, gear ratio/efficiency, output stiffness of
   gearbox + link, damping). **All values are estimates** (NEMA 17/23 + planetary sized to carry the URDF masses: base 50, shoulder
