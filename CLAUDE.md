@@ -23,7 +23,8 @@ Design philosophy:
   rover yet. Measure before and after a change (benches, rigs, logs) and record numbers in the notes.
 - **Performance and ease of use:** a new member only installs Unity Hub, clones SimFlake, runs `./setup.sh`, adds `rover_sim`
   in Unity Hub and installs the Unity version it asks for. Keep it running well above real time on a laptop.
-- **Few dependencies:** don't add packages or ROS nodes we don't need. No native plugins.
+- **Few dependencies:** don't add packages or ROS nodes we don't need. No native plugins. (Burst, added 2026-12-21 at the user's request, compiles
+  the soil tools' hot loops; same results without it: `--no-burst`.)
 - **Generated, not hand-edited:** worlds, prefabs and setups come from editor builders (`Scripts/Editor/`). Change the builder
   and rerun rather than editing generated objects.
 
@@ -130,7 +131,7 @@ their `.meta` (editor, or `AssetDatabase.MoveAsset`), then run `CheckMissingRefs
 - **Esc menu, cameras, rover swap, ADVANCED tuning page, local saves**: `claude/sim-menu.md`. Arrow keys drive, V = follow camera,
   Tab = astronaut, F6 = look through a sensor camera (or click one in CAMERA), F7 perf HUD, F8 wheel HUD, F9 soil quality.
 - **Drive physics:** motors, gearheads and speed controllers from datasheets drive the wheels; tyre model against colliders by rays;
-  dead motors; drive bench: `claude/drive-physics.md`.
+  dead motors; the frame meets the soil, not the terrain's collider (`RoverGround`); drive bench: `claude/drive-physics.md`.
 - **Soil:** deformable ground with Bekker/Janosi-Hanamoto terramechanics (ruts, sinkage, lug shear), rendered with tessellation:
   `claude/soil.md` (includes how it was built and mistakes not to repeat).
 - **Arm** (the old stepper arm; don't model the Maxon one yet): stepper motors with lost steps, backlash, flex, gripper squeeze, Newton-Euler breakage, mounting on the rover: `claude/arm.md`. The gripper moves the sand it

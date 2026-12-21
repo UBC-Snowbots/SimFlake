@@ -20,6 +20,10 @@ tools/drive_bench.sh                         # drivetrain test bench (no ROS), s
    [--play-shots-at x,z] [--play-shots-heading 135] [--play-shots-trace x.csv --play-shots-trace-dt 0.005]   # any scene in Play (needs graphics): the rover drives straight, the log
                                              # gets speed made good + ride roughness, <dir> gets pictures (Tools/PlayShots.cs):
                                              # 0a-0c = close-ups of the rover before it drives, then the drive and terrain views
+                                             # --play-shots-manoeuvres: drive as with the arrow keys instead (ahead, point turns, arcs, back, Shift, stop;
+                                             #   34 s), each piece logged with what the rover made of it ("STUCK" under 40 %); the trace then also has every
+                                             #   PhysX contact of the rover's links (Tools/ContactLog.cs: other collider, force, height of terrain and soil there)
+                                             # --play-shots-no-tree-colliders: the terrains' shrubs without colliders (A/B)
 ```
 Any player run takes `--world <Scene>` and, for a world with several tasks, `--task <id>` (URC site: `autonomy` (default),
 `astrobiology` or `servicing`; the scene is re-centred on that task's C2, so `--play-shots-at` is in its frame: `claude/astrobiology.md`;
@@ -66,3 +70,7 @@ host `--net-test-host-shots <dir>`, `tools/net_compare.py [--own own.csv]`, `--n
 `--net-test-expect-chat`, host `--net-test-kick-player name:s`, client `--net-test-expect-kick`, both `--net-test-traffic <s>` (bandwidth by message), `--net-sim-loss <pct>`, `--net-sim-outage <s>:<s>`, windowed `--net-menu-shot <dir>` (link diagnostics); phase 5: client `--net-test-gun`,
 `--net-test-expect-death`: `claude/multiplayer.md`. Real key presses (chat, menus) in a nested X server: `tools/xkeys.py`, Xephyr
 (`claude/multiplayer.md`, Testing). Updater: `--update-url`, `--update-now` (`claude/players.md`).
+
+Driving on the URC site (2026-12-21, `drive-physics.md` "The frame on soil"): `--play-shots-manoeuvres` at 18 spots up to 150 m round the C2 (`--play-shots-at x,z
+--play-shots-heading h`), with and without `--no-rover-ground`; count "STUCK" pieces and the trace's contacts by height over the terrain (under 15 cm = ground, over = a shrub).
+`--arm-start-pose a,b,c,d,e,f` (deg) starts a mounted arm elsewhere. `--no-burst` = the soil tools' loops as plain C#.

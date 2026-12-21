@@ -31,6 +31,8 @@ public class RobotPhysicsSetup : MonoBehaviour
         if (removeDefaultDamping)
             foreach (var b in GetComponentsInChildren<ArticulationBody>())
                 if (b.GetComponentInParent<ArmController>() == null) { b.linearDamping = 0; b.angularDamping = 0; }
+        // a rover's frame stands on the soil you see, not on the terrain's collider under it (before its first physics step)
+        if (GetComponentInChildren<MotorController>(true) != null) RoverGround.Add(gameObject);
     }
 
     void Start()

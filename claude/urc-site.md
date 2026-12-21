@@ -137,7 +137,7 @@ SimFlake.EditorTools.UrcSiteBuilder.BuildFromCommandLine [-screenshots <dir>]`, 
     stone met by rays leaves no imprint round it, and a freed one leaves its dent but the soil it pushes along is not moved.
     Rills and vehicle ruts are not modelled as channels
     (they'd need a direction field in the relief shader): clay slopes only get high roughness. Shrubs and boulders stand on
-    the plain terrain, so they can sit a few cm off the displaced surface. Shrubs (and grass clumps with colliders) are still PhysX.
+    the plain terrain, so they can sit a few cm off the displaced surface. Shrubs (and grass clumps with colliders) are still PhysX: they stop the rover's frame (not its wheels); what that does to driving: `drive-physics.md`, "The frame on soil".
 - **Shifted scene (since 2026-12-01):** the saved scene puts the C2 area at the Unity origin: Unity = site - (-600, 0, 590)
   (`UrcSiteBuilder.SiteShift`). "Site" coordinates (the builder's, these notes', `waypoints.csv` site_x / site_z) are metres from
   the centre of the square mile; `waypoints.csv` unity_x / unity_z and `--play-shots-at` are the scene's. **Why:** 850 m out,

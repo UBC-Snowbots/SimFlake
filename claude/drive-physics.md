@@ -53,6 +53,22 @@ Code in `Scripts/Robot/Drivetrain/`, data in `Assets/Robots/Drivetrain/`, setup 
   0.17 m/s² RMS, odom error < 0.5 %. `turnSlipFactor` 2.1 (2.05-2.15 match a point turn for 35-50 kg).
   mini_rover top 0.65 m/s, climbs 20 deg, stalls on 30 deg (0.35 friction cap). On asphalt with the arm chassis_2024
   binds in gentle arcs (high-grip skid steer, outer front wheel lifts): real skid steers do that too, but check against the rover.
+- **The frame on soil** (`Soil/RoverGround.cs`, 2026-12-21). The wheels stand on the soil model, the rest of the rover (chassis, rockers, bogies, mast) met the plain terrain
+  collider, which stays at the undisturbed ground. Where the wheels had dug in (a Shift point turn in sand: ruts 4-6 cm), a rocker came down on that invisible surface, got
+  wedged in the heightfield (contacts pushing it up and down at once, up to 285 kN) and the rover stuck. Now contact modification moves the frame's ground contacts down to
+  the soil: separation + (collider height - soil height) x the contact's upward share, from a 17 x 17 grid round the frame (12 cm, every 20 steps or a sample moved; ~0.7 ms an
+  update, ~0.1 ms per physics step). Sideways contacts (shrubs, banks) stay; downward ones from inside the heightfield are dropped; where the soil is higher, nothing changes.
+  The arm keeps ArmInSoil and the terrain, the wheels their tyre model. `--no-rover-ground` = as before.
+  - Measured (`--play-shots-manoeuvres`, 18 URC spots, chassis_2026 + arm): frame contacts with the ground under 15 cm 1080 -> 605 (what is left is shrub bases); the spot
+    that stuck on the ground (rocker wedged, 2595 contacts) drives every piece. 8846 contacts moved down in one 34 s run.
+  - Tried first and dropped: a hidden heightfield of the soil under the frame, like `SoilProp`'s. With an articulation, a static heightfield moved every few steps disturbed it
+    even with every contact dropped (`gotchas.md`): the rover sat 5 mm higher and `--arm-soil` failed.
+  - **What still stops the rover on the URC site: shrubs.** Every shrub wider than ~1 m has a rigid 0.3 m capsule (`UrcSiteBuilder`, "woody shrubs stop a rover"): 5 of 12
+    straight 20 s drives stuck on one (chassis and arm at 25-50 cm, 1-2 kN); without them (`--play-shots-no-tree-colliders`) all 12 drive. The wheels ignore them (they ignore
+    the whole terrain collider). Since 2026-12-14 the arm rover runs at 30/20 solver iterations (it was 6/1 by accident) and no longer squeezes past them; the arm now starts
+    folded (`arm.md`). Left as designed; a shrub that bends and gives way would be the realistic next step.
+  - Also found: every wheel's load on the URC site swings by +-25-50 N about 35 times a second (vertical RMS 1-2 m/s² at 0.8 m/s, the documented baseline), the same before
+    the soil work; not changed.
 - **Why it is built this way (measured, don't undo):**
   - Unity's `Velocity`/`Target` drive types compute their own gains and ignore damping (chassis_2024's imported wheels were
     `Velocity`: bang-bang ±max torque). Revolute drive damping is N·m per **rad/s** (target velocity is in deg/s).

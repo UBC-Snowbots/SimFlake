@@ -33,6 +33,20 @@ public class PlayShots : MonoBehaviour
         yield return null;
         var mc = FindObjectOfType<MotorController>();
         if (mc == null) { Debug.LogError("[PlayShots] no rover in the scene"); Application.Quit(1); yield break; }
+        // A/B: the shrubs' colliders (terrain trees) off
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "--play-shots-no-tree-colliders") >= 0)
+            foreach (var tc in FindObjectsOfType<TerrainCollider>())
+            {
+                var td = tc.terrainData; var protos = td.treePrototypes; int swapped = 0;
+                for (int i = 0; i < protos.Length; i++)
+                {
+                    if (protos[i].prefab == null || protos[i].prefab.GetComponent<Collider>() == null) continue;
+                    var small = protos.FirstOrDefault(p => p.prefab != null && p.prefab.name == protos[i].prefab.name + "_small");
+                    if (small != null) { protos[i] = new TreePrototype { prefab = small.prefab }; swapped++; }
+                }
+                td.treePrototypes = protos; td.RefreshPrototypes(); tc.enabled = false; tc.enabled = true;
+                Debug.Log($"[PlayShots] {tc.name}: {swapped} solid shrub kinds without their collider");
+            }
         var body = mc.GetComponentsInChildren<ArticulationBody>().First(b => b.isRoot).transform;
         // The moving body's own axes are the URDF's, not Unity's. The rover's root object was placed facing its
         // direction of travel and never moves, so the body's rotation relative to it at the start tells which way is forward.
@@ -97,10 +111,31 @@ public class PlayShots : MonoBehaviour
         var trace = Arg("--play-shots-trace") != null ? new System.Text.StringBuilder("t,x,y,z,pitch,wheel,grounded,load_N,normal_y,slip,speed_rad_s,torque_Nm,avail_Nm,saturated,ground,soil_load_N,soil_rock_N,side_N,force_y,hx,hy,hz,px,py,pz\n") : null;
         var traceWheels = mc.GetComponentsInChildren<DriveWheel>();
         var bodyCols = trace != null ? mc.transform.root.GetComponentsInChildren<Collider>().Where(c => c.enabled && !c.isTrigger && c.GetComponentInParent<DriveWheel>() == null).ToArray() : null;
+        // what PhysX pushed any rover link with (wheels and arm included), into the same trace
+        if (trace != null)
+            foreach (var ab in mc.transform.root.GetComponentsInChildren<ArticulationBody>())
+            { var cl = ab.gameObject.AddComponent<ContactLog>(); cl.rover = mc.transform.root; cl.sink = trace; }
         var touchBuf = new Collider[16];
         float nextTrace = 0;
+        // --play-shots-manoeuvres: drive as with the arrow keys (1 m/s, 1.2 rad/s; Shift x2) instead of straight on; each piece is
+        // logged with what the rover made of it (speed along its heading, yaw rate) and its wheels' slip
+        var plan = Array.IndexOf(Environment.GetCommandLineArgs(), "--play-shots-manoeuvres") >= 0 ? Manoeuvres : null;
+        if (plan != null) seconds = plan.Sum(m => m.s);
+        int seg = -1; float segT0 = 0, segH0 = 0, segYaw = 0, segSlip = 0; int segN = 0; Vector3 segP0 = Vector3.zero; int stuck = 0;
         for (float t = 0; t < seconds; t += Time.fixedDeltaTime)
         {
+            if (plan != null)
+            {
+                int k = 0; for (float acc = plan[0].s; k < plan.Length - 1 && t >= acc; acc += plan[++k].s) { }
+                if (k != seg)
+                {
+                    if (seg >= 0) stuck += LogManoeuvre(plan[seg], t - segT0, body.position - segP0, segYaw, segN > 0 ? segSlip / segN : 0, segP0);
+                    seg = k; segT0 = t; segP0 = body.position; segH0 = Heading(); segYaw = 0; segSlip = 0; segN = 0;
+                }
+                { float hh = Heading(); segYaw += Mathf.DeltaAngle(segH0, hh); segH0 = hh; }      // summed per step: a turn past 180 deg doesn't wrap
+                cmd.linear.x = plan[k].v; cmd.angular.z = plan[k].w;
+                foreach (var tw in traceWheels) { segSlip += Mathf.Abs(tw.Contact.slipRatio); segN++; }
+            }
             mc.CmdVelCallback(cmd);
             yield return wait;
             float dt = Time.fixedDeltaTime;
@@ -136,6 +171,11 @@ public class PlayShots : MonoBehaviour
                         t, body.position.x, body.position.y, body.position.z, pitch, tw.name, tw.Contact.grounded ? 1 : 0, tw.Contact.normalForce, tw.Contact.normal.y, tw.Contact.slipRatio,
                         tw.Speed, tw.OutputTorque, tw.TorqueAvailable, tw.Saturated ? 1 : 0, tw.Contact.ground != null ? tw.Contact.ground.name : "-", tw.Soil.grounded ? tw.Soil.load : 0, tw.Soil.rockLoad, tw.Soil.sideLoad, tw.Soil.grounded ? tw.Soil.force.y : 0, tw.HubWorld.x, tw.HubWorld.y, tw.HubWorld.z, tw.Contact.point.x, tw.Contact.point.y, tw.Contact.point.z));
             }
+        }
+        if (plan != null)
+        {
+            stuck += LogManoeuvre(plan[seg], seconds - segT0, body.position - segP0, segYaw + Mathf.DeltaAngle(segH0, Heading()), segN > 0 ? segSlip / segN : 0, segP0);
+            Debug.Log($"[PlayShots] manoeuvres: {stuck} of {plan.Length} pieces under 40 % of what was asked");
         }
         if (trace != null) File.WriteAllText(Arg("--play-shots-trace"), trace.ToString());
         if (trace != null)
@@ -202,6 +242,26 @@ public class PlayShots : MonoBehaviour
 
     /// <summary>Close-ups of the rover itself (front-left, right side, above the back), framed on its renderers' bounds, so they
     /// work for any rover size and wherever its body's origin is.</summary>
+    // what the arrow keys send (SimMenu.KeyboardDrive defaults: 1 m/s, 1.2 rad/s, Shift = x2); w > 0 = left (ROS)
+    static readonly (string name, float v, float w, float s)[] Manoeuvres =
+    {
+        ("ahead", 1f, 0, 4), ("turn left on the spot", 0, 1.2f, 3), ("ahead", 1f, 0, 3), ("turn right on the spot", 0, -1.2f, 3),
+        ("arc left", 1f, 0.6f, 4), ("back", -1f, 0, 3), ("arc right", 1f, -0.6f, 4), ("ahead, Shift", 2f, 0, 3),
+        ("turn left, Shift", 0, 2.4f, 2), ("stop", 0, 0, 2), ("ahead", 1f, 0, 3),
+    };
+
+    /// <summary>One piece of <see cref="Manoeuvres"/>: what the rover made of it. 1 if it got under 40 % of what was asked.</summary>
+    static int LogManoeuvre((string name, float v, float w, float s) m, float dt, Vector3 moved, float dHeading, float slip, Vector3 at)
+    {
+        float v = new Vector2(moved.x, moved.z).magnitude / Mathf.Max(dt, 1e-3f), w = -dHeading * Mathf.Deg2Rad / Mathf.Max(dt, 1e-3f);
+        float share = m.v != 0 ? v / Mathf.Abs(m.v) : m.w != 0 ? w / m.w : 1;
+        bool bad = (m.v != 0 || m.w != 0) && share < 0.4f;
+        Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+            "[PlayShots] {0} {1,-24} asked {2:F1} m/s {3:F1} rad/s: made {4:F2} m/s {5:F2} rad/s ({6:F0} %), wheels slip {7:F2}, from ({8:F1}, {9:F1})",
+            bad ? "STUCK" : "ok   ", m.name, m.v, m.w, v, w, share * 100, slip, at.x, at.z));
+        return bad ? 1 : 0;
+    }
+
     IEnumerator CloseUps(Transform rover, Transform body)
     {
         var rs = rover.GetComponentsInChildren<Renderer>().Where(r => r.enabled && r.GetComponent<TMPro.TextMeshPro>() == null).ToArray();

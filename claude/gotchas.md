@@ -99,3 +99,10 @@ Moved out of `CLAUDE.md` (2026-11-30). A "see X" refers to the note on X in `cla
   collider is switched off. More of this: `arm-soil-plan.md`, Traps.
 - **Changing the layer collision matrix wakes every body:** do it in `RuntimeInitializeOnLoadMethod(BeforeSceneLoad)`.
 - **Adding up `|v| dt` counts the solver's jitter as travel** (mm per second): count net movement (`Travel` in `SoilPush.cs`).
+- **Mono works float expressions out in double** and rounds only when it stores the result. A Burst (or any float-only) port of a sum like
+  `a * (b - c)` or `m10*x + m11*y + m12*z + p` differs in the last bit unless it is written in double and cast once (ToolRig volumes moved by
+  0.0002 cm³; `ToolSoil.Kernels`, 2026-12-21).
+- **A static heightfield that moves every few steps disturbs an articulation near it even with every contact dropped** (contact modification):
+  the rover sat 5 mm higher and the arm missed by 2 cm (2026-12-21, tried for `RoverGround`). Free rigidbodies on such a ground are fine (`SoilProp`).
+  For an articulation, shift the contacts it already has (`ModifiableContactPair.SetSeparation`) instead.
+- `ModifiableContactPair.GetNormal` points from the other collider towards `colliderInstanceID`'s (checked on 8848 frame-terrain contacts).
