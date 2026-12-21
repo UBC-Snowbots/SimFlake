@@ -145,30 +145,51 @@ public class EPaperDisplay : MonoBehaviour
                 Mesh(board.transform.parent, "Screw", KeyboardMeshes.Tube(new[] { c + Vector3.up * yBoard, c + Vector3.up * (yBoard + 1.6f * mm) }, 2.25f * mm, 10), screw);
             }
 
+        // Everything on the board's face, in glass coordinates (mm). The layers are 0.03-0.3 mm apart, less than a depth buffer resolves
+        // from a few metres (the film and the glass flickered through the pixels from 2 m on), so none lies over another: each is
+        // cut out where the ones above it are, and stands on the board.
+        Rect Centred(float x, float y, float w, float h) => new Rect(x - w * 0.5f, y - h * 0.5f, w, h);
+        float midX = s.glass.x * 0.5f, icY = s.icStrip * 0.5f;
+        Rect glass = new Rect(0, 0, s.glass.x, s.glass.y), film = s.film, active = s.activeArea;
+        Rect ic = Centred(midX, icY, 18f, 1.4f), rtv = Centred(midX, icY, Mathf.Min(40f, s.glass.x - 10f), s.icStrip - 1.2f);
+        Rect fpc = Centred(midX, 0.6f, s.fpcWidth, 1.2f);
+        void Layer(string n, Rect r, float aboveGlass, Material m, params Rect[] above)
+        {
+            var pieces = new List<Rect> { r };
+            foreach (var cut in above) pieces = Subtract(pieces, cut);
+            float h = s.glassThickness + aboveGlass;   // mm, from the board up
+            var parts = new CombineInstance[pieces.Count];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                var q = pieces[i];
+                parts[i].mesh = KeyboardMeshes.Box(new Vector3(q.width, h, q.height) * mm, new Rect(0, 0, 1, 1), new Vector2(0.5f / W, 0.5f / H));
+                parts[i].transform = Matrix4x4.Translate(G(q.center.x, q.center.y) + Vector3.up * (yBoard + h * 0.5f * mm));
+            }
+            var mesh = new Mesh { name = n };
+            mesh.CombineMeshes(parts);
+            foreach (var part in parts) Destroy(part.mesh);
+            // the steps' side walls are lit like the faces: with their own normals they glint through the seams as bright specks
+            var up = new Vector3[mesh.vertexCount];
+            for (int i = 0; i < up.Length; i++) up[i] = Vector3.up;
+            mesh.normals = up;
+            Mesh(transform, n, mesh, m);
+        }
         // glass (TFT backplane: the margin outside the film looks like grey glass over traces)
-        var glassC = G(s.glass.x * 0.5f, s.glass.y * 0.5f);
-        Part("Glass", glassC + Vector3.up * (yBoard + s.glassThickness * 0.5f * mm), new Vector3(s.glass.x, s.glassThickness, s.glass.y) * mm,
-             Mat(glassMaterial, new Color(0.32f, 0.33f, 0.34f), 0.2f, 0.85f));
+        Layer("Glass", glass, 0, Mat(glassMaterial, new Color(0.32f, 0.33f, 0.34f), 0.2f, 0.85f), film, rtv, fpc);
         // e-ink film outside the active area (the border: white state, not refreshed with the image)
-        var filmC = G(s.film.center.x, s.film.center.y);
         byte bw = lut[255].r;
-        Part("Film border", filmC + Vector3.up * (yGlass + 0.02f * mm), new Vector3(s.film.width, 0.04f, s.film.height) * mm,
-             Mat(screenMaterial, new Color32((byte)(bw * 0.97f), (byte)(bw * 0.97f), (byte)(bw * 0.96f), 255), 0, s.smoothness));
+        Layer("Film border", film, 0.04f, Mat(screenMaterial, new Color32((byte)(bw * 0.97f), (byte)(bw * 0.97f), (byte)(bw * 0.96f), 255), 0, s.smoothness), active);
         // the pixels
-        var aaC = G(s.activeArea.center.x, s.activeArea.center.y);
         var screen = Mat(screenMaterial, Color.white, 0, s.smoothness);
         screen.mainTexture = tex;
-        Part("Active area", aaC + Vector3.up * (yGlass + 0.05f * mm), new Vector3(s.activeArea.width, 0.04f, s.activeArea.height) * mm, screen,
-             new Rect(0, 0, 1, 1), new Vector2(0.5f / W, 0.5f / H));
-        // driver IC (chip on glass) under translucent RTV silicone, in the IC strip
-        var icC = G(s.glass.x * 0.5f, s.icStrip * 0.5f);
-        Part("Driver IC", icC + Vector3.up * (yGlass + 0.15f * mm), new Vector3(18f, 0.3f, 1.4f) * mm, Mat(boardMaterial, new Color(0.04f, 0.04f, 0.05f), 0, 0.6f));
-        Part("RTV silicone", icC + Vector3.up * (yGlass + 0.09f * mm), new Vector3(Mathf.Min(40f, s.glass.x - 10f), 0.17f, s.icStrip - 1.2f) * mm,
-             Mat(glassMaterial, new Color(0.78f, 0.78f, 0.74f), 0, 0.7f));
+        Layer("Active area", active, 0.07f, screen);
+        // driver IC (chip on glass) in translucent RTV silicone, in the IC strip
+        Layer("Driver IC", ic, 0.3f, Mat(boardMaterial, new Color(0.04f, 0.04f, 0.05f), 0, 0.6f));
+        Layer("RTV silicone", rtv, 0.175f, Mat(glassMaterial, new Color(0.78f, 0.78f, 0.74f), 0, 0.7f), ic);
         // flex cable: bonded on the IC strip, round the board's edge to the connector on the back
         var amber = Mat(boardMaterial, new Color(0.75f, 0.42f, 0.08f), 0, 0.65f);
         float edgeZ = Mathf.Min(G(0, 0).z, -s.board.y * 0.5f * mm);
-        Part("FPC (on glass)", G(s.glass.x * 0.5f, 0.6f) + Vector3.up * (yGlass + 0.06f * mm), new Vector3(s.fpcWidth, 0.12f, 1.2f) * mm, amber);
+        Layer("FPC (on glass)", fpc, 0.12f, amber, rtv);
         Part("FPC (bend)", new Vector3(G(s.glass.x * 0.5f, 0).x, (y0 + yGlass) * 0.5f, edgeZ - 0.6f * mm), new Vector3(s.fpcWidth * mm, yGlass - y0 + 0.4f * mm, 0.12f * mm), amber);
 
         // one box collider over the whole module, for touches (and so it is solid)
@@ -316,6 +337,22 @@ public class EPaperDisplay : MonoBehaviour
     }
 
     // ---------------------------------------------------------------------------------------------------------------
+    /// <summary>What is left of the rectangles outside <paramref name="cut"/>, as rectangles that don't overlap.</summary>
+    static List<Rect> Subtract(List<Rect> rects, Rect cut)
+    {
+        var left = new List<Rect>();
+        foreach (var r in rects)
+        {
+            float x0 = Mathf.Max(r.xMin, cut.xMin), x1 = Mathf.Min(r.xMax, cut.xMax), y0 = Mathf.Max(r.yMin, cut.yMin), y1 = Mathf.Min(r.yMax, cut.yMax);
+            if (x0 >= x1 || y0 >= y1) { left.Add(r); continue; }
+            if (y0 > r.yMin) left.Add(Rect.MinMaxRect(r.xMin, r.yMin, r.xMax, y0));
+            if (y1 < r.yMax) left.Add(Rect.MinMaxRect(r.xMin, y1, r.xMax, r.yMax));
+            if (x0 > r.xMin) left.Add(Rect.MinMaxRect(r.xMin, y0, x0, y1));
+            if (x1 < r.xMax) left.Add(Rect.MinMaxRect(x1, y0, r.xMax, y1));
+        }
+        return left;
+    }
+
     GameObject Part(string n, Vector3 centre, Vector3 size, Material m, Rect topUv = default, Vector2 sideUv = default)
     {
         var go = Mesh(transform, n, KeyboardMeshes.Box(size, topUv, sideUv), m);

@@ -168,6 +168,11 @@ client borrows the hammer with E (the host hands it over if it is free). Props m
 - **Refresh phases:** full = inverted old image, (black, white) x 2, new image; fast = inverted old, new; partial = only the changed pixels, to
   the new image less the ghost. Pixels approach each phase's target exponentially (98 % by its end), so a camera catches the flash.
   `RefreshDone` (mode, text, seconds), `ShownText`, `Refreshes`, `DarkPixels`, `MeanState()`.
+- **No layer lies over another** (since 2026-12-21): glass, film border, pixels, driver IC, silicone and flex differ by 0.03-0.3 mm in height, less than
+  the depth buffer resolves from a few metres (24-bit, near plane 0.05 m: ~0.03 mm at 5 m), so the glass and the film flickered through the pixels from
+  2 m on. `Layer` in `Build` cuts each one out where the ones above it are. The steps' side walls get the faces' normals: with their own they glinted
+  through the seams as bright specks. Check: `--servicing-photo-shots` (`burst_epaper_2m/4m/8m`, 30 frames each):
+  frames with wrong pixels on the screen 6 / 11 / 16 before, 0 / 0 / 0 after.
 - **Touches** ("Please don't touch the screen: It is delicate and rovers are not!", Q&A Equip Q2): one box collider over the module; any
   rigid body or articulation touching it counts (`Touches`, `LastToucher`, `Touched` event, a warning in the log). The impulse is often 0
   (CCD contacts report a step early). Nothing breaks.

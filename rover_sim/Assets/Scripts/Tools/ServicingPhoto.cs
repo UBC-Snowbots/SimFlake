@@ -239,6 +239,16 @@ public class ServicingPhoto : MonoBehaviour
         }
         yield return Burst("burst_rover", body.position + Vector3.up * 0.2f, lander.TransformVector(new Vector3(-1.2f, 0.9f, -1.4f)));
         yield return Burst("burst_epaper", L(0, LanderBuilder_KeyboardCentreY + 0.2f, 0), lander.TransformVector(new Vector3(-0.25f, 0.05f, -0.75f)));
+        // the same display from where people and the rover's cameras see it, zoomed in: depth precision falls with distance squared, so
+        // layers too close together z-fight here and not in the close burst
+        var display = FindObjectsOfType<EPaperDisplay>().FirstOrDefault(d => d.transform.IsChildOf(lander));
+        if (display != null)
+            foreach (float dist in new[] { 2f, 4f, 8f })
+            {
+                cam.fieldOfView = 2f * Mathf.Atan(0.075f / dist) * Mathf.Rad2Deg;
+                yield return Burst($"burst_epaper_{dist:0}m", display.transform.position, lander.TransformVector(new Vector3(-0.3f, 0.35f, -1f).normalized * dist));
+            }
+        cam.fieldOfView = 45;
         yield return Burst("burst_scene", L(0, 0.8f, -1f), lander.TransformVector(new Vector3(-1.5f, 1.0f, -4.5f)));
         Debug.Log("[ServicingPhoto] pictures in " + dir);
     }
