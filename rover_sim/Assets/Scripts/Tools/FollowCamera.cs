@@ -183,6 +183,9 @@ public class FollowCamera : MonoBehaviour
             // small loose things (a hammer, a case, a stone rolling by) don't move the camera
             var rb = h.collider.attachedRigidbody;
             if (rb != null && !rb.isKinematic && h.collider.bounds.size.sqrMagnitude < 0.25f) continue;
+            // nor do posts and tripod legs: they pass through the picture for a moment, a camera jumping forward over them is worse
+            var size = h.collider.bounds.size;
+            if (Mathf.Max(size.x, size.z) < 0.3f) continue;
             d = h.distance;
         }
         return Mathf.Max(d, Mathf.Min(minDistance, distance) * 0.5f);

@@ -501,6 +501,7 @@ public partial class SimMenu : MonoBehaviour
     // ---------------------------------------------------------------- cameras
 
     /// <summary>The camera drawing the Game view: the MainCamera, else the deepest enabled on-screen camera.</summary>
+    static readonly string[] DustNames = { "OFF", "LOW", "HIGH" };
     static Camera ViewCamera()
     {
         var main = Camera.main;
@@ -1126,6 +1127,10 @@ public partial class SimMenu : MonoBehaviour
             if (!Mathf.Approximately(sd, QualitySettings.shadowDistance)) { BeforeQualityChange(); QualitySettings.shadowDistance = sd; }
             EndRow();
         }
+
+        Row("WHEEL DUST");
+        WheelDust.Level = Seg(WheelDust.Level, DustNames);
+        EndRow();
 
         if (Terrain.activeTerrains.Length > 0)
         {

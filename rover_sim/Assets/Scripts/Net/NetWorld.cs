@@ -4,34 +4,50 @@ using UnityEngine.SceneManagement;
 
 namespace SimFlake.Net
 {
-    /// <summary>The last two poses of one thing with their host times, sampled at the client's render time (lerp / slerp
-    /// between them, the newest when the render time is past it). For things that move now and then (props, stones,
-    /// debris), where a full <see cref="SnapshotBuffer"/> per thing would be wasted.</summary>
+    /// <summary>The last poses of one thing with their host times, sampled at the client's render time (<see cref="PoseCurve"/> between them, the newest
+    /// when the render time is past it). For things that move now and then (props, stones, debris). It holds as many as the longest display delay
+    /// needs (0.35 s at 30 Hz): with only the last two, both were newer than the 0.1 s old render time and the thing jumped from snapshot to snapshot.</summary>
     public sealed class NetPoseTrack
     {
-        double t0 = -1, t1 = -1;
-        Vector3 p0, p1;
-        Quaternion r0 = Quaternion.identity, r1 = Quaternion.identity;
+        const int N = 12; const double Tick = 1.0 / NetProtocol.SnapshotHz;
+        struct Pose { public double t; public Vector3 p; public Quaternion r; }
+        Pose[] ring;                    // made with the first pose: most things never move
+        int last = -1, count;
         /// <summary>Time.unscaledTime of the last sample.</summary>
         public float Received { get; private set; }
+
+        ref Pose Back(int i) => ref ring[(last - i + N) % N];
+        void Push(double t, in Vector3 p, in Quaternion r)
+        {
+            last = (last + 1) % N; count = Mathf.Min(count + 1, N);
+            ring[last] = new Pose { t = t, p = p, r = r };
+        }
 
         public void Add(double t, Vector3 p, Quaternion r)
         {
             Received = Time.unscaledTime;
-            if (t < t1) return;                        // an older one arriving late
-            if (t1 < 0) { t0 = t; p0 = p; r0 = r; }    // first: no step from nowhere
-            else { t0 = t1; p0 = p1; r0 = r1; }
-            t1 = t; p1 = p; r1 = r;
+            ring ??= new Pose[N];
+            if (count > 0)
+            {
+                ref var b = ref Back(0);
+                if (t <= b.t) return;                                                   // an older one arriving late
+                // nothing is sent while it lies still: it lay there until just now, it didn't creep here all that time
+                if (t - b.t > 0.5) Push(t - Tick, b.p, b.r);
+            }
+            Push(t, p, r);
         }
 
         public bool Sample(double rt, out Vector3 p, out Quaternion r)
         {
-            p = p1; r = r1;
-            if (t1 < 0) return false;
-            if (rt >= t1 || t1 <= t0) return true;
-            if (rt <= t0) { p = p0; r = r0; return true; }
-            float u = (float)((rt - t0) / (t1 - t0));
-            p = Vector3.LerpUnclamped(p0, p1, u); r = Quaternion.Slerp(r0, r1, u);
+            p = Vector3.zero; r = Quaternion.identity;
+            if (count == 0) return false;
+            int i = 0;                                                                  // Back(i): the first one not after rt
+            while (i < count && Back(i).t > rt) i++;
+            if (i == 0 || i == count) { ref var e = ref Back(i == 0 ? 0 : count - 1); p = e.p; r = e.r; return true; }
+            ref var a = ref Back(i); ref var b = ref Back(i - 1);
+            ref var o = ref Back(i + 1 < count ? i + 1 : i); ref var n = ref Back(i > 1 ? i - 2 : i - 1);
+            var piece = new PoseCurve.Piece(o.t, a.t, b.t, n.t, rt);
+            p = piece.Pos(o.p, a.p, b.p, n.p); r = piece.Rot(o.r, a.r, b.r, n.r);
             return true;
         }
     }

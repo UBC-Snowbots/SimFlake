@@ -60,7 +60,9 @@ public partial class SimMenu
     bool FeedTile(Rect r, float imgH, CameraFeeds.Feed f, CameraFeeds cf)
     {
         bool selected = cf.Current == f || (f != null && cf.Current != null && cf.Current.cam == f.cam);
-        bool hover = r.Contains(Event.current.mousePosition);
+        var st = (BtnState)GUIUtility.GetStateObject(typeof(BtnState), GUIUtility.GetControlID(BtnHint, FocusType.Passive, r));
+        bool hover = r.Contains(Event.current.mousePosition) && Usable;
+        if (Event.current.type == EventType.Repaint) st.hover = Mathf.MoveTowards(st.hover, hover ? 1 : 0, uiDt / (hover ? 0.06f : 0.14f));
         var img = new Rect(r.x, r.y, r.width, imgH);
         Fill(img, new Color(0, 0, 0, 0.85f));
         if (f == null)
@@ -75,8 +77,8 @@ public partial class SimMenu
             else GUI.Label(img, "NO SIGNAL", sFeedDimCentre);
         }
         // frame: orange = on screen, cyan = under the mouse
-        var c = selected ? Orange : hover ? Cyan : CyanDim;
-        float t = selected ? 3 : 1;
+        var c = selected ? Orange : Color.Lerp(CyanDim, Cyan, st.hover);
+        float t = selected ? 3 : 1 + st.hover;
         Fill(new Rect(img.x, img.y, img.width, t), c); Fill(new Rect(img.x, img.yMax - t, img.width, t), c);
         Fill(new Rect(img.x, img.y, t, img.height), c); Fill(new Rect(img.xMax - t, img.y, t, img.height), c);
 

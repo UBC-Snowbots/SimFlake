@@ -383,6 +383,9 @@ public class SoilGrains : MonoBehaviour
 
     readonly Dictionary<GroundSpec, Color> colours = new Dictionary<GroundSpec, Color>();
 
+    /// <summary>What the ground dug up here looks like (also for the wheels' dust).</summary>
+    internal Color ColourOf(GroundSpec g, Vector3 at) => Colour(g, at);
+
     // The colour of the ground's terrain layer (its texture averaged on the GPU, once per ground), dug up: as dark as the soil shader draws
     // disturbed soil. Without graphics or without a layer: sandy brown.
     Color Colour(GroundSpec g, Vector3 at)

@@ -2,12 +2,12 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Effects for gunfire and damage, all made in code: particle systems (sparks, smoke, fire, muzzle flash, dust), pellet
+/// Effects for gunfire and damage, all made in code: particle systems (sparks, smoke, fire, dust: DamageParticles.cs; muzzle flash here), pellet
 /// marks (small dark quads stuck to what was hit) and the sounds (gunshot, metal tink, the pop of a part dying),
 /// synthesised once into AudioClips. Materials: Resources/Effects/ParticleAdditive + ParticleAlpha (legacy particle
 /// shaders; being in Resources keeps the shaders in player builds), the soft round texture is generated here.
 /// </summary>
-public static class DamageEffects
+public static partial class DamageEffects
 {
     static Material additive, alpha, smokeMat, markMat;
     static Texture2D soft, cloud, hole;
@@ -146,74 +146,6 @@ public static class DamageEffects
         return new ParticleSystem.MinMaxGradient(g);
     }
 
-    static void SparkLook(ParticleSystem ps, float speed)
-    {
-        var main = ps.main;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.15f, 0.55f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(speed * 0.4f, speed);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.006f, 0.014f);
-        main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.85f, 0.45f), new Color(1f, 0.55f, 0.15f));
-        main.gravityModifier = 1f;
-        var col = ps.colorOverLifetime; col.enabled = true; col.color = Grad(new Color(1, 0.9f, 0.6f, 1), new Color(1, 0.3f, 0.05f, 0.6f));
-        var r = ps.GetComponent<ParticleSystemRenderer>();
-        r.renderMode = ParticleSystemRenderMode.Stretch;
-        r.velocityScale = 0.04f; r.lengthScale = 1.5f;
-        var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Cone; shape.angle = 55; shape.radius = 0.005f;
-        var c = ps.collision; c.enabled = true; c.type = ParticleSystemCollisionType.World; c.bounce = 0.35f; c.dampen = 0.4f; c.lifetimeLoss = 0.3f;
-        c.quality = ParticleSystemCollisionQuality.Low;
-    }
-
-    /// <summary>A shower of sparks, mostly along <paramref name="dir"/> (pellet hit on metal).</summary>
-    public static void Sparks(Vector3 p, Vector3 dir, int count)
-    {
-        var ps = NewSystem("Sparks", p, Quaternion.LookRotation(dir.sqrMagnitude > 1e-6f ? dir : Vector3.up), null, Additive, false);
-        SparkLook(ps, 5f);
-        ps.Emit(count);
-        ps.Play();
-        Tink(p);
-    }
-
-    /// <summary>Dust thrown up where a pellet hits the ground.</summary>
-    public static void Dust(Vector3 p, Vector3 normal, Color c)
-    {
-        var ps = NewSystem("Dust", p, Quaternion.LookRotation(normal), null, SmokeMat, false);
-        var main = ps.main;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.6f, 1.4f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(0.3f, 1.6f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.05f, 0.14f);
-        c.a = 0.7f; main.startColor = c;
-        main.gravityModifier = 0.25f;
-        var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Cone; shape.angle = 30; shape.radius = 0.01f;
-        var sz = ps.sizeOverLifetime; sz.enabled = true; sz.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, 0.6f, 1, 2.2f));
-        var col = ps.colorOverLifetime; col.enabled = true; col.color = Grad(c, new Color(c.r, c.g, c.b, 0));
-        var vl = ps.limitVelocityOverLifetime; vl.enabled = true; vl.drag = 3f;
-        ps.Emit(Random.Range(5, 9));
-        ps.Play();
-    }
-
-    /// <summary>A part dying: a flash with a short light, a burst of sparks and a puff of smoke.</summary>
-    public static void Burst(Vector3 p, float size)
-    {
-        var flash = NewSystem("Burst flash", p, Quaternion.identity, null, Additive, false);
-        var fm = flash.main;
-        fm.startLifetime = 0.12f; fm.startSpeed = 0; fm.startSize = new ParticleSystem.MinMaxCurve(size * 1.5f, size * 2.5f);
-        fm.startColor = new Color(1f, 0.75f, 0.4f);
-        var col = flash.colorOverLifetime; col.enabled = true; col.color = Grad(new Color(1, 0.8f, 0.5f, 1), new Color(1, 0.3f, 0.1f, 0));
-        AddLight(flash, new Color(1f, 0.6f, 0.3f), 4f, 6f);
-        flash.Emit(3); flash.Play();
-
-        var sp = NewSystem("Burst sparks", p, Quaternion.LookRotation(Vector3.up), null, Additive, false);
-        SparkLook(sp, 6f);
-        var sh = sp.shape; sh.angle = 80;
-        sp.Emit(40); sp.Play();
-
-        var sm = NewSystem("Burst smoke", p, Quaternion.LookRotation(Vector3.up), null, SmokeMat, false);
-        SmokeLook(sm, size * 1.5f, true);
-        var m = sm.main; m.startSpeed = new ParticleSystem.MinMaxCurve(0.3f, 1.2f);
-        sm.Emit(12); sm.Play();
-        Pop(p);
-    }
-
     static void AddLight(ParticleSystem ps, Color c, float range, float intensity)
     {
         var lg = new GameObject("light").AddComponent<Light>();
@@ -239,47 +171,6 @@ public static class DamageEffects
         var rot = ps.rotationOverLifetime; rot.enabled = true; rot.z = new ParticleSystem.MinMaxCurve(-0.6f, 0.6f);
         var noise = ps.noise; noise.enabled = true; noise.strength = 0.25f; noise.frequency = 0.6f; noise.quality = ParticleSystemNoiseQuality.Low;
         var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Sphere; shape.radius = Mathf.Max(0.01f, size * 0.15f);
-    }
-
-    /// <summary>Smoke rising from a damaged / destroyed part until it is repaired (destroy the returned object).</summary>
-    public static GameObject Smoke(Transform parent, Vector3 local, float size, bool dark = false)
-    {
-        var ps = NewSystem("Smoke", parent.TransformPoint(local), Quaternion.LookRotation(Vector3.up), parent, SmokeMat, true);
-        SmokeLook(ps, size, dark);
-        var em = ps.emission; em.rateOverTime = dark ? 22f : 8f;   // overlapping puffs read as one plume
-        ps.Play();
-        return ps.gameObject;
-    }
-
-    /// <summary>Electrical sparks spitting out now and then (a shorted board) until repaired.</summary>
-    public static GameObject SparkFountain(Transform parent, Vector3 local, float intensity)
-    {
-        var ps = NewSystem("Shorting", parent.TransformPoint(local), Quaternion.LookRotation(Vector3.up), parent, Additive, true);
-        SparkLook(ps, 3.5f);
-        var em = ps.emission;
-        em.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)(4 * intensity), (short)(14 * intensity), 1000, 0.35f) { probability = 0.45f } });
-        ps.Play();
-        return ps.gameObject;
-    }
-
-    /// <summary>Small flames with a flickering light (the electronics bay burning).</summary>
-    public static GameObject Fire(Transform parent, Vector3 local, float size)
-    {
-        var ps = NewSystem("Fire", parent.TransformPoint(local), Quaternion.LookRotation(Vector3.up), parent, Additive, true);
-        var main = ps.main;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.7f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(0.2f, 0.6f);
-        main.startSize = new ParticleSystem.MinMaxCurve(size * 0.4f, size);
-        main.startRotation = new ParticleSystem.MinMaxCurve(0, Mathf.PI * 2);
-        main.gravityModifier = -0.15f;
-        var col = ps.colorOverLifetime; col.enabled = true; col.color = Grad(new Color(1f, 0.75f, 0.3f, 0.9f), new Color(0.8f, 0.15f, 0.02f, 0f), 0.1f);
-        var sz = ps.sizeOverLifetime; sz.enabled = true; sz.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, 1, 1, 0.2f));
-        var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Sphere; shape.radius = size * 0.4f;
-        var em = ps.emission; em.rateOverTime = 30f;
-        AddLight(ps, new Color(1f, 0.55f, 0.2f), 3f, 1.2f);
-        var l = ps.lights; l.ratio = 0.1f; l.maxLights = 1;
-        ps.Play();
-        return ps.gameObject;
     }
 
     /// <summary>Muzzle flash, blast smoke and a short light at the muzzle (<paramref name="size"/>: 1 = a 12 gauge, less for a pistol).</summary>

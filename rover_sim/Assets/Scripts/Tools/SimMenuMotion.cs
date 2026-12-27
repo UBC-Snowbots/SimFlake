@@ -312,18 +312,19 @@ public partial class SimMenu
     {
         loading = true; loadingBar = 0; loadingAge = 0;
         loadingName = Pretty(SceneName(buildIndex));
-        for (; veil < 1; veil = Mathf.MoveTowards(veil, 1, Ease.Dt / 0.2f)) yield return null;
-        yield return null;                                                   // the full cover has been drawn
+        yield return null;
         var before = Application.backgroundLoadingPriority;
         Application.backgroundLoadingPriority = ThreadPriority.High;
         var op = SceneManager.LoadSceneAsync(buildIndex);
         op.allowSceneActivation = false;
-        while (op.progress < 0.899f)
+        // it reads the world while the cover comes down
+        while (op.progress < 0.899f || veil < 1)
         {
+            veil = Mathf.MoveTowards(veil, 1, Ease.Dt / 0.2f);
             loadingAge += Ease.Dt; loadingBar = Mathf.Max(loadingBar, Mathf.MoveTowards(loadingBar, op.progress / 0.9f * 0.85f, Ease.Dt * 1.5f));
             yield return null;
         }
-        loadingBar = 0.92f; yield return null;
+        loadingBar = 0.92f; yield return null;                               // the full cover has been drawn: what stands still now is behind it
         // the old world's subscriptions and camera sockets go with it
         SimFlake.Ros.RosConnection.ResetForSceneChange();
         followAfterLoad = follow;

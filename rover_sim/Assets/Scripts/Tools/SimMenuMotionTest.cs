@@ -1,8 +1,10 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// <c>--motion-test &lt;dir&gt; [--motion-only a,b]</c>: how the view and the menus move, frame by frame at a fixed 1/60 s. Cases that need no window
@@ -97,6 +99,10 @@ public partial class SimMenu
         if (Application.isBatchMode) StartCoroutine(TraceLoop());
         if (Want("title")) yield return MotionTitle(dir);
         if (Want("menu")) yield return MotionMenu(dir);
+        if (Want("load")) yield return MotionLoad();
+        if (Want("dust")) yield return MotionDust(dir);
+        if (Want("net")) MotionNet();
+        if (Want("fx")) yield return MotionFx(dir);
         if (Want("follow"))
         {
             SetFollow(true);
@@ -232,5 +238,147 @@ public partial class SimMenu
         }
         traceOn = false;
         all.Save(Path.Combine(dir, "title.csv"));
+    }
+
+    // ------------------------------------------------------------------ multiplayer: what a client shows of a known motion
+
+    // A hand's motion (0.3 m at 1 Hz, turning 60 deg) at 30 Hz with 5 ms of jitter in when it is taken, shown 0.1 s later at 60 Hz: how far off, how jerky.
+    void MotionNet()
+    {
+        Vector3 P(double t) => new Vector3(0.3f * Mathf.Sin(2 * Mathf.PI * (float)t), 0.1f * Mathf.Sin(4.4f * Mathf.PI * (float)t), (float)t);
+        Quaternion R(double t) => Quaternion.Euler(0, 60 * Mathf.Sin(2 * Mathf.PI * (float)t), 0);
+        const double tick = 1.0 / 30, dt = 1.0 / 60;
+        void Run(string name, Action<double> add, Func<double, (Vector3, Quaternion)> show)
+        {
+            var rng = new System.Random(5);
+            double next = 0; float err = 0, errR = 0, jerk = 0, turn = 0; var p = new List<Vector3>(); var r = new List<Quaternion>();
+            for (double now = 0; now < 6; now += dt)
+            {
+                while (next <= now) { add(next + 0.005 * rng.NextDouble()); next += tick; }
+                if (now < 0.5) continue;
+                double rt = now - 0.1; var (a, b) = show(rt);
+                err = Mathf.Max(err, (a - P(rt)).magnitude); errR = Mathf.Max(errR, Quaternion.Angle(b, R(rt)));
+                p.Add(a); r.Add(b);
+            }
+            for (int i = 2; i < p.Count; i++)
+            {
+                jerk = Mathf.Max(jerk, ((p[i] - 2 * p[i - 1] + p[i - 2]) / (float)(dt * dt)).magnitude);
+                turn = Mathf.Max(turn, Mathf.Abs(Quaternion.Angle(r[i], r[i - 1]) - Quaternion.Angle(r[i - 1], r[i - 2])) / (float)(dt * dt));
+            }
+            Debug.Log($"[motion] net {name}: off by max {err * 1000:0.0} mm {errR:0.00} deg, accel max {jerk:0.0} m/s2 {turn:0} deg/s2");
+        }
+        bool was = SimFlake.Net.PoseCurve.Linear;
+        Run("the motion itself", t => { }, rt => (P(rt), R(rt)));
+        foreach (bool lin in new[] { true, false })
+        {
+            SimFlake.Net.PoseCurve.Linear = lin;
+            var buf = new SimFlake.Net.SnapshotBuffer(); var op = new Vector3[1]; var or = new Quaternion[1];
+            Run(lin ? "straight pieces" : "curve", t => { var s = buf.Rent(1); s.t = t; s.pos[0] = P(t); s.rot[0] = R(t); buf.Add(s); }, rt => { buf.Sample(rt, op, or); return (op[0], or[0]); });
+            var tr = new SimFlake.Net.NetPoseTrack();
+            Run(lin ? "track, straight" : "track, curve", t => tr.Add(t, P(t), R(t)), rt => { tr.Sample(rt, out var a, out var b); return (a, b); });
+            // cost: an astronaut's worth of bones
+            const int bones = 60; var b2 = new SimFlake.Net.SnapshotBuffer(); var p2 = new Vector3[bones]; var r2 = new Quaternion[bones];
+            for (int i = 0; i < 12; i++) { var s = b2.Rent(bones); s.t = i * tick; for (int k = 0; k < bones; k++) { s.pos[k] = P(i * tick + k); s.rot[k] = R(i * tick + k); } b2.Add(s); }
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < 2000; i++) b2.Sample(0.1 + 0.0001 * i, p2, r2);
+            Debug.Log($"[motion] net {(lin ? "straight" : "curve")}: {sw.Elapsed.TotalMilliseconds / 2000 * 1000:0.0} us for 60 bones");
+        }
+        // as it was until 2026-12: a track kept the last two poses, both newer than what is to be shown
+        var last = new List<double>();
+        Run("track, last two only (old)", t => last.Add(t), rt => { double t = last[Mathf.Max(0, last.Count - 2)]; return (P(t), R(t)); });
+        SimFlake.Net.PoseCurve.Linear = was;
+    }
+
+    // ------------------------------------------------------------------ to another world and back: how long, and how long the picture stands still
+
+    IEnumerator MotionLoad()
+    {
+        float cap = Time.captureDeltaTime; Time.captureDeltaTime = 0;
+        int here = SceneManager.GetActiveScene().buildIndex;
+        for (int k = 0; k < 4; k++)
+        {
+            bool cover = k >= 2; var sw = System.Diagnostics.Stopwatch.StartNew(); double last = 0, longest = 0; int frames = 0;
+            if (cover) { StartCoroutine(LoadBehindVeil(here, true)); yield return null; }
+            else { SimFlake.Ros.RosConnection.ResetForSceneChange(); SceneManager.LoadScene(here); }
+            for (int after = 0; after < 5;)
+            {
+                yield return null; frames++;
+                double now = sw.Elapsed.TotalMilliseconds; longest = Math.Max(longest, now - last); last = now;
+                if (!loading) after++;
+            }
+            Debug.Log($"[motion] load {(cover ? "behind the cover" : "at once (as before)")}, {(k % 2 == 0 ? "first" : "again")}: {last / 1000:0.00} s to the new world, picture stands still for {longest / 1000:0.00} s at most, {frames} frames");
+            for (int i = 0; i < 120; i++) yield return null;
+        }
+        Time.captureDeltaTime = cap;
+    }
+
+    // ------------------------------------------------------------------ the wheels' dust: ahead, a point turn, stop; what it costs
+
+    IEnumerator MotionDust(string dir)
+    {
+        SetFollow(true);
+        for (int i = 0; i < 90; i++) yield return null;
+        foreach (int level in new[] { 1, 2 })
+        {
+            WheelDust.Level = level; WheelDust.Ticks = 0; WheelDust.Frames = WheelDust.Puffs = 0;
+            for (int i = 0; i < 420; i++)
+            {
+                MotionDrive(i < 180 ? new Vector2(1.2f, 0) : i < 330 ? new Vector2(0, 1.4f) : Vector2.zero);
+                yield return new WaitForEndOfFrame();
+                if (i % 35 == 34) ScreenCapture.CaptureScreenshot(Path.Combine(dir, $"dust{level}_{i:000}.png"));
+                yield return null;
+            }
+            Debug.Log($"[motion] dust level {level}: {WheelDust.Puffs} puffs in 7 s, {WheelDust.Ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / Mathf.Max(1, WheelDust.Frames):0.0000} ms a frame");
+        }
+        WheelDust.Level = 1;
+    }
+
+    // ------------------------------------------------------------------ sparks, smoke, dust
+
+    IEnumerator MotionFx(string dir)
+    {
+        SetFollow(true); yield return null; yield return null; SetFollow(false);
+        var cam = ViewCamera();
+        foreach (var b in cam.GetComponents<MonoBehaviour>()) if (b is FollowCamera || b is FreeFlyCamera || b is CameraOrbit) b.enabled = false;
+        Vector3 at = rovers[roverIndex].transform.position + new Vector3(12, 0, 0);
+        if (Physics.Raycast(at + Vector3.up * 50, Vector3.down, out var hit, 200)) at = hit.point;
+        var holder = new GameObject("fx").transform; holder.position = at + Vector3.up * 0.5f;
+        cam.transform.position = at + new Vector3(0, 0.75f, -2.6f); cam.transform.LookAt(at + Vector3.up * 0.55f);
+        float fov = cam.fieldOfView; cam.fieldOfView = 45;
+        var fly = new List<GameObject>();
+        var soil = new Color(0.62f, 0.52f, 0.4f);
+        var cases = new List<(string, Action, int, int)>
+        {
+            ("sparks", () => DamageEffects.Sparks(holder.position, new Vector3(1, 0.6f, 0), 14), 36, 3),
+            ("dust", () => { for (int i = 0; i < 9; i++) DamageEffects.Dust(at + new Vector3(Mathf.Sin(i * 2.4f), 0, Mathf.Cos(i * 2.4f)) * 0.03f * i, hit.normal, soil); }, 96, 8),
+            ("burst", () => DamageEffects.Burst(holder.position, 0.3f), 144, 12),
+            ("shorting", () => fly.Add(DamageEffects.SparkFountain(holder, Vector3.zero, 2f)), 60, 5),
+            ("smoke_light", () => fly.Add(DamageEffects.Smoke(holder, Vector3.zero, 0.2f)), 264, 24),
+            ("smoke_dark", () => fly.Add(DamageEffects.Smoke(holder, Vector3.zero, 0.45f, true)), 264, 24),
+            ("fire", () => fly.Add(DamageEffects.Fire(holder, Vector3.zero, 0.25f)), 120, 10),
+        };
+        foreach (var (n, go, frames, each) in cases)
+        {
+            for (int i = 0; i < 20; i++) yield return null;
+            // warm, then the cost of the call itself
+            long g0 = GC.GetTotalMemory(false); var sw = System.Diagnostics.Stopwatch.StartNew();
+            go();
+            double ms = sw.Elapsed.TotalMilliseconds; long g1 = GC.GetTotalMemory(false);
+            int count = 0, systems = 0;
+            for (int i = 0; i < frames; i++)
+            {
+                yield return new WaitForEndOfFrame();
+                if (i % each == 0) ScreenCapture.CaptureScreenshot(Path.Combine(dir, $"fx_{n}_{i:000}.png"));
+                if (i == 1) foreach (var ps in FindObjectsOfType<ParticleSystem>()) { if (ps.particleCount > 0) systems++; count += ps.particleCount; }
+                yield return null;
+            }
+            Debug.Log($"[motion] fx {n}: made in {ms:0.000} ms, {Mathf.Max(0, g1 - g0) / 1024f:0.0} KB; {count} particles in {systems} systems");
+            foreach (var g in fly) Destroy(g); fly.Clear();
+            for (int i = 0; i < 60; i++) yield return null;
+        }
+        // nine pellets on metal, ten times over
+        double all = 0; for (int k = 0; k < 10; k++) { var sw = System.Diagnostics.Stopwatch.StartNew(); for (int i = 0; i < 9; i++) DamageEffects.Sparks(holder.position, Vector3.up, 14); all += sw.Elapsed.TotalMilliseconds; yield return null; yield return null; }
+        Debug.Log($"[motion] fx nine pellets on metal: {all / 10:0.000} ms");
+        cam.fieldOfView = fov; Destroy(holder.gameObject);
     }
 }
