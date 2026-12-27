@@ -36,10 +36,9 @@ public class MechSound : MonoBehaviour
             if (body.IsSleeping()) { if (rubbing || v != 0) { v = 0; x = at(); if (rubbing) { rubbing = false; Voices.Rub(0, 500); } also?.Invoke(this, x, x, 0); } return; }
             float now = at(); if (!known) { known = true; x = now; return; }
             float was = x, vNow = (now - was) * unit / dt;
-            // ran into a stop: what it had, less what it bounced back with. (Slower than 1 cm/s or 17 deg/s: laid down, not knocked; an open switch cover
-            // trembles on its stop ten times a second)
+            // ran into a stop: what it had, less what it bounced back with. (Slower than 5 mm/s or 3 deg/s: laid down, not knocked)
             bool end = v > 0 ? now > hi - tol : now < lo + tol;
-            if (end && Mathf.Abs(v) > (Linear ? 0.01f : 0.3f) && Mathf.Abs(vNow) < 0.5f * Mathf.Abs(v))
+            if (end && Mathf.Abs(v) > (Linear ? 0.005f : 0.05f) && Mathf.Abs(vNow) < 0.5f * Mathf.Abs(v))
                 Voices.Knock(Mathf.Min(0.5f * Inertia() * (v * v - vNow * vNow), 2), tc);
             x = now; v = vNow;
             also?.Invoke(this, was, now, vNow);
@@ -83,8 +82,10 @@ public class MechSound : MonoBehaviour
         also = (m, was, now, v) => { if (Crossed(was, now, 0) && Mathf.Abs(v) > 0.5f) m.Voices.Snap(t.flipTorque * 2 * t.throwDeg * Mathf.Deg2Rad, 6e-5f, 0.0045f, 0.2f); },
     };
 
+    // (tolerance: the spring that holds it open lets go at 1 deg before the stop, so an open cover sags and is flicked back ten times a second, half a degree short
+    // of the stop: with 3 deg each flick was a knock)
     static Moving Cover(ToggleSwitch t) => new Moving(t.transform)
-    { body = t.Cover, at = () => t.CoverDeg, unit = Mathf.Deg2Rad, lo = 0, hi = t.coverOpen, tol = 3, kind = MechVoices.Kind.Cover, tc = 2.5e-4f, local = new Vector3(0, 0.02f, -0.01f) };
+    { body = t.Cover, at = () => t.CoverDeg, unit = Mathf.Deg2Rad, lo = 0, hi = t.coverOpen, tol = 0.3f, kind = MechVoices.Kind.Cover, tc = 2.5e-4f, local = new Vector3(0, 0.02f, -0.01f) };
 
     static Moving Rotary(RotaryControl r)
     {
