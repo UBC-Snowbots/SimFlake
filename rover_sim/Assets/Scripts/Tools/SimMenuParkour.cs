@@ -18,6 +18,7 @@ public partial class SimMenu
         var a = Actor.Current as AstronautController;
         if (a == null) { Debug.LogError("[ParkourShots] no astronaut"); Application.Quit(1); yield break; }
         a.scripted = true;
+        Time.captureDeltaTime = 1f / 60f;        // the same on a busy machine
         a.Hotbar.Select(a.Hotbar.items.Count);   // empty hands
         shotsHideHud = true;
         var fails = new List<string>();
@@ -205,6 +206,7 @@ public partial class SimMenu
         Check(Mathf.Abs(run2 - run0) < 0.4f, $"sprint back to normal ({run2:0.00} m/s)");
 
         Debug.Log(fails.Count == 0 ? "[ParkourShots] all passed" : "[ParkourShots] FAILED: " + string.Join("; ", fails));
+        Time.captureDeltaTime = 0;
         Application.Quit(fails.Count == 0 ? 0 : 1);
     }
 

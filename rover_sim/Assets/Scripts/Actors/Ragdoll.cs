@@ -48,6 +48,7 @@ public static class Ragdoll
             if (end == null && byName.TryGetValue(s.to.Replace("Middle2", "Wrist"), out var wrist)) end = wrist;
             Vector3 a = shape.position, b = end != null ? end.position : a + shape.up * 0.25f;
             if (s.bone.StartsWith("LowerLeg") && byName.TryGetValue(s.to + "_end", out var toe)) b = Vector3.Lerp(b, toe.position, 0.3f);
+            if (s.bone.StartsWith("LowerLeg")) b += (a - b).normalized * 0.05f;      // its round end on the sole, not in the ground (that kicked the leg up)
             float scale = Mathf.Max(1e-4f, Mathf.Abs(bone.lossyScale.x));
             Collider c;
             if (s.sphere)
@@ -83,6 +84,22 @@ public static class Ragdoll
                 var j = bone.gameObject.AddComponent<CharacterJoint>();
                 j.connectedBody = parent;
                 bool limb = s.bone.Contains("Lower");
+                if (limb && byName.TryGetValue(s.parent, out var upper) && end != null)
+                {
+                    // knees and elbows are hinges: from straight to well bent, not the other way (the limits count from the pose now)
+                    Vector3 u = (shape.position - upper.position).normalized, l = (end.position - shape.position).normalized, n = Vector3.Cross(u, l);
+                    float bent = Vector3.Angle(u, l);
+                    Vector3 straight = Vector3.ProjectOnPlane(skeleton.right * (s.bone.StartsWith("LowerLeg") ? 1f : -1f), l).normalized;
+                    n = bent > 12f ? n.normalized : bent > 4f ? Vector3.Slerp(straight, n.normalized, (bent - 4f) / 8f) : straight;
+                    if (bent < 12f && Vector3.Dot(n, straight) < 0) n = straight;
+                    j.axis = bone.InverseTransformDirection(n); j.swingAxis = bone.InverseTransformDirection(l);
+                    j.lowTwistLimit = new SoftJointLimit { limit = -Mathf.Max(5f, 138f - bent) };
+                    j.highTwistLimit = new SoftJointLimit { limit = Mathf.Max(0f, bent - 1f) };
+                    j.swing1Limit = j.swing2Limit = new SoftJointLimit { limit = 7f };
+                    j.enableProjection = true; j.projectionDistance = 0.04f; j.projectionAngle = 10f;
+                    j.enablePreprocessing = false;
+                    continue;
+                }
                 j.lowTwistLimit = new SoftJointLimit { limit = limb ? -60f : -35f };
                 j.highTwistLimit = new SoftJointLimit { limit = limb ? 60f : 35f };
                 j.swing1Limit = new SoftJointLimit { limit = s.bone.StartsWith("UpperArm") ? 80f : 45f };
@@ -93,6 +110,12 @@ public static class Ragdoll
         }
         // the parts of one body don't collide with each other (their joints hold them)
         for (int i = 0; i < cols.Count; i++) for (int k = i + 1; k < cols.Count; k++) Physics.IgnoreCollision(cols[i], cols[k]);
+        // each part carries on at the speed the animation had it at (a swinging leg swings on)
+        var self = skeleton.GetComponentInParent<AstronautController>();
+        if (self != null) self.PassOnMotion(bodies, velocity);
+        // this rig's feet hang from the root, not from the shins (they are IK targets): hold them on the shins' ends
+        if (!skeleton.TryGetComponent(out RagdollFeet rf)) rf = skeleton.gameObject.AddComponent<RagdollFeet>();
+        rf.Hold(byName);
         // the shots that killed push the part they hit
         if (pushes != null) foreach (var (p, imp) in pushes) Push(bodies, p, imp);
         return bodies;
@@ -132,6 +155,7 @@ public static class Ragdoll
     /// At once, so nothing simulates them after the animation has them back.</summary>
     public static void Remove(List<Rigidbody> bodies)
     {
+        foreach (var rb in bodies) if (rb != null) { var rf = rb.GetComponentInParent<RagdollFeet>(); if (rf != null) rf.LetGo(); break; }
         foreach (var rb in bodies) if (rb != null) foreach (var j in rb.GetComponents<CharacterJoint>()) Object.DestroyImmediate(j);
         foreach (var rb in bodies)
         {

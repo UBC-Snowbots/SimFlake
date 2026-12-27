@@ -15,10 +15,9 @@ using UnityEngine.Rendering;
 ///   Parkour mode (AstronautParkour.cs): jump, look down, tap Ctrl three times in the air.
 ///   K go limp (a ragdoll), K again get up (AstronautLimp.cs).
 ///
-/// Animation: the model's own clips (Idle, Walk, Run, Run_Back/Left/Right) blended by the walking velocity through a
-/// PlayableGraph, all locomotion clips on one shared phase so the feet don't slide. The model has no jump or crouch
-/// clips: those are done after the animation by IK (hips lowered, two-bone leg IK onto the feet; feet also follow the
-/// ground on slopes). A raised item (sign) pulls both arms up with arm IK.
+/// Animation: worked out every frame after the Animator (AstronautGait.cs: feet planted in the world, stride, stops, turns,
+/// crouch, jumps, breathing); the model's clips give the posture (Idle under everything through a PlayableGraph, Walk and
+/// Run averaged for how spine and arms are held). A raised item (sign) pulls both arms up with arm IK.
 /// Suit camera (rule 1.e.iv): a <see cref="RGBCameraCapture"/> on its own topic, on the helmet (turns with the look),
 /// chest or shoulder.
 /// </summary>
@@ -97,7 +96,7 @@ public partial class AstronautController : Actor
     [NonSerialized] public float scriptYawRate, scriptPitch;
 
     CharacterController cc;
-    float yaw, pitch, airTime, hipDropSmooth;
+    float yaw, pitch, airTime;
     bool crouchHeld, wasGrounded;
     Vector3 planarVel;
     float fallSpeed;
@@ -115,7 +114,7 @@ public partial class AstronautController : Actor
     Arm armL, armR;
     Renderer[] bodyRenderers;
 
-    class Leg { public Transform upper, lower, end, foot, toe; public float offset, pkGround; public Vector3 animFoot; }
+    class Leg { public Transform upper, lower, end, foot, toe; }
     class Arm
     {
         public Transform upper, lower, wrist, finger, thumb;
@@ -271,6 +270,8 @@ public partial class AstronautController : Actor
         output.SetSourcePlayable(mixer);
         animator.applyRootMotion = false;
         graph.Play();
+        MeasureRig();
+        gaitOn = false;     // feet under the body from here on (AstronautGait.cs)
     }
 
     // ---------------------------------------------------------------- health and death
@@ -431,6 +432,7 @@ public partial class AstronautController : Actor
         // horizontal velocity
         float speed = Crouch > 0.5f ? crouchSpeed : runKey ? RunSpeed : WalkSpeed;
         Vector3 wish = transform.TransformDirection(new Vector3(move.x, 0, move.y)) * speed;
+        wishNow = wish;
         float accel = Grounded ? Acceleration : Acceleration * AirControl;
         planarVel = Vector3.MoveTowards(planarVel, wish, accel * Time.deltaTime);
 
@@ -441,7 +443,7 @@ public partial class AstronautController : Actor
             if (!wasGrounded && airTime > 0.15f) { LandImpact = Mathf.Max(LandImpact, -fallSpeed); Landed?.Invoke(-fallSpeed); }
             airTime = 0;
             fallSpeed = -2f;   // keeps the controller pressed onto slopes
-            if (jump && Crouch < 0.5f) fallSpeed = Mathf.Sqrt(2 * 9.81f * JumpHeight);
+            if (jump && Crouch < 0.5f) { fallSpeed = Mathf.Sqrt(2 * 9.81f * JumpHeight); jumpedNow = true; }
         }
         else
         {
@@ -477,87 +479,24 @@ public partial class AstronautController : Actor
 
     // ---------------------------------------------------------------- animation
 
+    // What the rest of the sim reads of the gait (the pose itself: AstronautGait.cs, LateUpdate). The Animator only plays Idle.
     void Animate()
     {
-        if (!mixer.IsValid()) return;
-        Vector3 local = transform.InverseTransformDirection(Grounded ? Velocity : planarVel);
-        local.y = 0;
-        float s = local.magnitude;
+        float s = Flat(Grounded ? Velocity : planarVel).magnitude;
         MoveBlend = Mathf.MoveTowards(MoveBlend, Mathf.Clamp01(s / 0.25f), Time.deltaTime * 5f);
-        Vector3 d = s > 1e-3f ? local / s : Vector3.forward;
-
-        float fwd = Mathf.Max(0, d.z), back = Mathf.Max(0, -d.z), left = Mathf.Max(0, -d.x), right = Mathf.Max(0, d.x);
-        float sum = fwd + back + left + right; if (sum < 1e-4f) { fwd = 1; sum = 1; }
-        fwd /= sum; back /= sum; left /= sum; right /= sum;
-        float runT = Mathf.InverseLerp(WalkSpeed, RunSpeed, s);
-        RunBlend = runT;
-        // in the air: hold the pose (legs are tucked by IK)
-        float m = Grounded ? MoveBlend : MoveBlend * 0.3f;
-        float[] w = { 1 - m, m * fwd * (1 - runT), m * fwd * runT, m * back, m * left, m * right };
-        for (int i = 0; i < w.Length; i++) mixer.SetInputWeight(i, w[i]);
-
-        // one phase for all locomotion clips: cycles per second from the speed each clip was made for
-        float rate = 0;
-        float st = Parkour ? parkourStride : 1f;   // parkour: longer strides, else the legs would spin at 7 m/s
-        float[] clipSpeed = { 1, walkClipSpeed, runClipSpeed * st, backClipSpeed * st, sideClipSpeed * st, sideClipSpeed * st };
-        float wl = 0;
-        for (int i = 1; i < w.Length; i++)
-        {
-            if (clipList[i] == null) continue;
-            float sp = Mathf.Max(s, 0.6f * clipSpeed[i] * (i == 1 ? 0.6f : 0.4f));   // slow walking still steps
-            rate += w[i] * sp / Mathf.Max(clipSpeed[i], 0.1f) / clipList[i].length; wl += w[i];
-        }
-        if (wl > 1e-4f && Grounded) Phase = Mathf.Repeat(Phase + rate / wl * Time.deltaTime, 1f);
-        for (int i = 1; i < clips.Count; i++) if (clipList[i] != null) clips[i].SetTime(Phase * clipList[i].length);
+        RunBlend = Mathf.InverseLerp(WalkSpeed, RunSpeed, s);
+        Phase = gaitPhase;
     }
 
-    // After the Animator: crouch, feet on the ground, jumping legs, arms for items, head follows the look.
+    // After the Animator: the body (gait, crouch, jump, look), then the arms for items, then the cameras.
     void LateUpdate()
     {
         if (Dead) return;
         if (armL != null && armL.wrist != null) armL.wrist.localScale = armL.wristScale * HandScale;
         if (armR != null && armR.wrist != null) armR.wrist.localScale = armR.wristScale * HandScale;
         if (LimpLateUpdate()) return;
-        if (bodyBone != null && legL.upper != null)
-        {
-            Vector3 up = transform.up;
-            float rootY = transform.position.y;
-            float drop = Crouch * crouchHipDrop;
-            float tuck = mantle.active ? 0 : Grounded ? 0 : Mathf.Clamp01(airTime * 4f) * 0.22f;
-            float minOffset = 0;
-            foreach (var leg in new[] { legL, legR })
-            {
-                leg.animFoot = leg.foot.position;
-                float target = 0;
-                if (Grounded) target = GroundOffset(leg.foot.position, rootY);
-                leg.offset = Mathf.Lerp(leg.offset, target, 1 - Mathf.Exp(-Time.deltaTime * 18f));
-                minOffset = Mathf.Min(minOffset, leg.offset);
-            }
-            drop += -minOffset + LandImpact * 0.04f;
-            hipDropSmooth = Mathf.Lerp(hipDropSmooth, drop, 1 - Mathf.Exp(-Time.deltaTime * 15f));
-            bodyBone.position -= up * hipDropSmooth;
-            ParkourPelvis();   // sprint bounce / lean / twist, mantle lean (AstronautParkour.cs)
-            foreach (var leg in new[] { legL, legR })
-            {
-                Vector3 f = leg.animFoot + up * (leg.offset + tuck) + transform.forward * tuck * 0.3f;
-                Vector3 pole = leg.lower.position + transform.forward * 0.5f + up * 0.1f;
-                ParkourFoot(leg, leg == legR ? 1f : -1f, ref f, ref pole);
-                leg.foot.position = f;
-                TwoBoneIK(leg.upper, leg.lower, leg.end, f, pole);
-            }
-        }
-
-        ParkourLean();
-
-        // head and neck share the pitch (others see where the astronaut looks)
-        if (neck != null && head != null)
-        {
-            var q = Quaternion.AngleAxis(pitch * 0.35f, transform.right);
-            neck.rotation = q * neck.rotation;
-            head.rotation = q * head.rotation;
-        }
+        GaitPose();         // the whole body (AstronautGait.cs)
         FollowHead();
-        ExaggerateArms();
 
         // the item's hands: the body's own arms (everyone, the rover included, sees what the player sees)
         var item = Hotbar != null ? Hotbar.Current : null;
@@ -586,24 +525,34 @@ public partial class AstronautController : Actor
             UnityEngine.Debug.Log($"[Astronaut] right arm (body frame): shoulder {B(armR.upper):F3} elbow {B(armR.lower):F3} wrist {B(armR.wrist):F3} " +
                                   $"(upper {Vector3.Distance(armR.upper.position, armR.lower.position):F3} m, fore {Vector3.Distance(armR.lower.position, armR.wrist.position):F3} m), eye {B(Look):F3}");
         }
+        TrackMotion();
         if (IsControlled) PlaceViewCamera();
         RenderSuitCameraPreview();
     }
 
-    // The eye point (Look) rides on the head bone, smoothed a little, so first person sits in the body: crouching,
-    // landing and the walk move the view the way they move the head.
+    // The eye point (Look) rides on the head bone, so first person sits in the body: crouching, steps and landings move the
+    // view as they move the head. Most of what a stride does to the head is taken out, as eyes and neck do in people (bob
+    // under 2 cm, no rotation: comfortable to look through), and most of a landing's or a push-off's dip.
     Vector3 eyeSmooth; bool eyeInit;
     void FollowHead()
     {
         Vector3 want;
         if (head != null)
         {
-            Vector3 lookFwd = transform.rotation * Quaternion.Euler(pitch, 0, 0) * Vector3.forward;
-            want = transform.InverseTransformPoint(head.position + transform.up * 0.1f + lookFwd * 0.09f);
+            Vector3 lookFwd = Quaternion.Euler(pitch, 0, 0) * Vector3.forward;
+            Vector3 h = transform.InverseTransformPoint(head.position);
+            if (rig != null)
+            {
+                if (!rig.headFixed) { rig.headFix = rig.eyeRest - h; rig.headFix.x = 0; rig.headFixed = true; }    // the eye's rest height is the idle clip's
+                h += rig.headFix;
+                h -= gaitBob * (1f - Mathf.Lerp(0.40f, 0.20f, runG));
+                h.x *= 1f - 0.45f * moveW - 0.3f * sprintW;
+                h.y -= comp.x * 0.62f - Mathf.Min(drop.x, 0.06f) * 0.55f;
+            }
+            want = h + Vector3.up * 0.1f + lookFwd * 0.09f;
         }
         else want = new Vector3(0, Mathf.Lerp(eyeHeight, crouchEyeHeight, Crouch), 0.1f);
-        want.y -= EyeBob;   // first person steadies most of the sprint bounce (the head does, in people)
-        eyeSmooth = eyeInit ? Vector3.Lerp(eyeSmooth, want, 1 - Mathf.Exp(-Time.deltaTime * 14f)) : want;
+        eyeSmooth = eyeInit ? Vector3.Lerp(eyeSmooth, want, 1 - Mathf.Exp(-Time.deltaTime * 18f)) : want;
         eyeInit = true;
         Look.localPosition = eyeSmooth;
     }
@@ -613,7 +562,7 @@ public partial class AstronautController : Actor
         if (arm.upper == null || arm.wrist == null) return;
         if (t.active) arm.last = t;
         arm.weight = Mathf.MoveTowards(arm.weight, t.active ? 1f - dip : 0f, Time.deltaTime * ArmBlendRate);
-        float w = arm.weight;
+        float w = arm.weight * arm.weight * (3f - 2f * arm.weight);     // eased: no jerk in the elbow at either end
         if (w < 1e-3f) return;
         var h = t.active ? t : arm.last;
         if (h.ik)
@@ -621,6 +570,7 @@ public partial class AstronautController : Actor
             float wi = w * (1f - Mathf.Clamp01(h.animBlend));
             Vector3 target = Vector3.Lerp(arm.wrist.position, h.position, wi);
             Vector3 pole = h.hasPole ? h.pole : arm.lower.position - transform.up * 0.3f + transform.right * side * 0.25f - transform.forward * 0.1f;
+            pole = Vector3.Lerp(arm.lower.position, pole, wi * 2f);       // the elbow goes over with the hand, not at once
             if (wi > 1e-3f) TwoBoneIK(arm.upper, arm.lower, arm.wrist, target, pole);
             AimHand(arm, h.fingers, h.thumb, wi);
         }
@@ -667,21 +617,6 @@ public partial class AstronautController : Actor
             if (arm.thumbs[k] != null) arm.thumbs[k].rotation = Quaternion.AngleAxis(20f * grip, taxis) * arm.thumbs[k].rotation;
     }
 
-    readonly RaycastHit[] hits = new RaycastHit[8];
-    float GroundOffset(Vector3 foot, float rootY)
-    {
-        Vector3 o = new Vector3(foot.x, rootY + 0.5f, foot.z);
-        int n = Physics.RaycastNonAlloc(o, Vector3.down, hits, 1.0f, ~0, QueryTriggerInteraction.Ignore);
-        float best = float.NaN;
-        for (int i = 0; i < n; i++)
-        {
-            if (hits[i].collider == cc || hits[i].collider.attachedRigidbody != null && !hits[i].collider.attachedRigidbody.isKinematic) continue;
-            float y = hits[i].point.y - rootY;
-            if (float.IsNaN(best) || y > best) best = y;
-        }
-        return float.IsNaN(best) ? 0 : Mathf.Clamp(best, -0.35f, 0.3f);
-    }
-
     /// <summary>Two-bone IK: bend a-b-c so c reaches <paramref name="target"/>, middle joint towards <paramref name="pole"/>.</summary>
     public static void TwoBoneIK(Transform a, Transform b, Transform c, Vector3 target, Vector3 pole)
     {
@@ -724,20 +659,66 @@ public partial class AstronautController : Actor
             // in the body's head (Look follows the head bone): the walk, crouch and landings move the view
             // (an item may tip it down to watch its hands: the shotguns' reloads)
             float dip = Pose == null && Hotbar != null && Hotbar.Current != null ? Hotbar.Current.ViewDip : 0f;
-            cam.transform.SetPositionAndRotation(Look.position, dip != 0 ? Look.rotation * Quaternion.Euler(dip, 0, 0) : Look.rotation);
+            CameraTo(cam, 0, Look.position, dip != 0 ? Look.rotation * Quaternion.Euler(dip, 0, 0) : Look.rotation);
         }
         else
         {
+            // over the shoulder, round a pivot that trails the body a little: starts, stops, bobs and steps don't shake it
+            float dt = Time.deltaTime;
             Vector3 pivot = transform.position + Vector3.up * (Look.localPosition.y + 0.1f);
+            if (camMode != 1 || (pivot - camPivot).sqrMagnitude > 4f) { camPivot = pivot; camPivotV = Velocity; camDist = -1; }
+            else if (dt > 0)
+            {
+                Vector3 h = Vector3.SmoothDamp(new Vector3(camPivot.x, 0, camPivot.z), Flat(pivot), ref camPivotH, 0.075f, 100f, dt);
+                camPivot = new Vector3(h.x, Mathf.SmoothDamp(camPivot.y, pivot.y, ref camPivotV.y, 0.11f, 100f, dt), h.z);
+            }
             Quaternion r = Quaternion.Euler(pitch, yaw + thirdPersonOrbit, 0);
-            Vector3 want = pivot + r * new Vector3(thirdPersonOrbit == 0 ? 0.45f : 0, 0.15f, -thirdPersonDistance);
-            Vector3 dir = want - pivot;
-            float dist = dir.magnitude;
-            if (Physics.SphereCast(pivot, 0.15f, dir / dist, out var hit, dist, ~0, QueryTriggerInteraction.Ignore) && hit.collider != cc)
-                want = pivot + dir / dist * Mathf.Max(0.3f, hit.distance - 0.05f);
-            cam.transform.SetPositionAndRotation(want, r);
+            Vector3 dir = r * new Vector3(thirdPersonOrbit == 0 ? 0.45f : 0, 0.15f, -thirdPersonDistance);
+            CameraTo(cam, 1, camPivot + dir.normalized * ClearDistance(camPivot, dir), r);
         }
         ApplyZoom(cam, ViewZoom);
+    }
+
+    Vector3 camPivot, camPivotV, camPivotH;
+    float camDist = -1;
+    readonly RaycastHit[] camHits = new RaycastHit[16];
+    // How far back the camera can go along 'dir': in quickly when something is in the way, out again slowly.
+    float ClearDistance(Vector3 pivot, Vector3 dir)
+    {
+        float full = dir.magnitude, near = full;
+        int n = Physics.SphereCastNonAlloc(pivot, 0.15f, dir / full, camHits, full, ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+        {
+            var h = camHits[i];
+            if (h.collider == cc || h.distance <= 0 || h.collider.transform.IsChildOf(transform)) continue;
+            near = Mathf.Min(near, Mathf.Max(0.3f, h.distance - 0.05f));
+        }
+        if (camDist < 0) camDist = near;
+        else camDist = Mathf.Lerp(camDist, near, 1f - Mathf.Exp(-Time.deltaTime * (near < camDist ? 28f : 4f)));
+        return camDist;
+    }
+
+    // Every way of placing the view (0 the eyes, 1 over the shoulder, 2 a limp body's eyes, 3 round a limp body) goes through
+    // here: when it changes, the camera moves over from where it was in a third of a second instead of cutting.
+    const float CamMove = 0.32f;
+    int camMode = -1, camFrame = -10; float camT = 1f;
+    Vector3 camOffP, camLastP; Quaternion camOffR = Quaternion.identity, camLastR = Quaternion.identity;
+    void CameraTo(Camera cam, int mode, Vector3 pos, Quaternion rot)
+    {
+        Vector3 root = transform.position;
+        bool fresh = Time.frameCount - camFrame > 2 || (pos - root - camLastP).sqrMagnitude > 36f;      // just taken control, or brought elsewhere
+        camFrame = Time.frameCount;
+        if (fresh) camT = 1f;
+        else if (mode != camMode) { camOffP = camLastP - (pos - root); camOffR = Quaternion.Inverse(rot) * camLastR; camT = 0f; }
+        camMode = mode;
+        if (camT < 1f)
+        {
+            camT = Mathf.Min(1f, camT + Time.deltaTime / CamMove);
+            float k = 1f - Smooth(camT);
+            pos += camOffP * k; rot = rot * Quaternion.Slerp(Quaternion.identity, camOffR, k);
+        }
+        camLastP = pos - root; camLastR = rot;
+        cam.transform.SetPositionAndRotation(pos, rot);
     }
 
     void RenderSuitCameraPreview()
@@ -754,7 +735,8 @@ public partial class AstronautController : Actor
     // head, the helmet and its hose, the camera taped to the helmet), keeping their shadows.
     void PerCamera(Camera cam)
     {
-        bool fpView = IsControlled && view == ViewMode.FirstPerson && cam == View && !CameraFlight.Outside;
+        // (also while it moves between the eyes and the shoulder: until it is clear of the head)
+        bool fpView = IsControlled && cam == View && !CameraFlight.Outside && (view == ViewMode.FirstPerson && camT >= 1f || camT < 1f && (cam.transform.position - Look.position).sqrMagnitude < 0.45f * 0.45f);
         for (int i = 0; i < bodyRenderers.Length; i++)
         {
             var r = bodyRenderers[i];
@@ -776,7 +758,8 @@ public partial class AstronautController : Actor
         cc.enabled = false;
         mantle.active = false;
         transform.SetPositionAndRotation(p, Quaternion.Euler(0, newYaw, 0));
-        yaw = newYaw; planarVel = Vector3.zero; fallSpeed = 0;
+        yaw = newYaw; planarVel = wishNow = Velocity = Vector3.zero; fallSpeed = 0; airTime = 0;
+        gaitOn = false; camFrame = -10;
         cc.enabled = true;
     }
 

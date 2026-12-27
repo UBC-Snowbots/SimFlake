@@ -1,7 +1,7 @@
 using UnityEngine;
 
 /// <summary>
-/// The view flies to its new place instead of cutting there when it changes hands: rover to astronaut (Tab), first to third person,
+/// The view flies to its new place instead of cutting there when it changes hands: rover to astronaut (Tab),
 /// next rover, rover swap, back to the follow camera. <see cref="SimMenu"/> calls <see cref="Begin"/> just before the switch.
 ///
 /// How: the new camera script drives the view from the first frame (so looking and walking respond at once); what is left of
@@ -32,7 +32,7 @@ public class CameraFlight : MonoBehaviour
     /// <summary>0..1 how much of the old picture still covers the view (a dissolve), for tests.</summary>
     public float Dissolve => old != null ? 1 - Ease.InOut(fade) : 0;
 
-    Camera view; AstronautController lastActor; AstronautController.ViewMode lastView;
+    Camera view;
     Camera cam;                         // the view camera of the flight (null: nothing going on)
     bool pending;                       // Begin was called, the new pose isn't known yet
     float t, T, arch;
@@ -90,10 +90,6 @@ public class CameraFlight : MonoBehaviour
     {
         float dt = Ease.Dt;
         view = SimMenu.ViewCam;
-        // V while playing an astronaut: first / third person is the astronaut's own switch, seen here
-        var a = Actor.Current as AstronautController;
-        if (a != null && a == lastActor && a.view != lastView && !pending) Begin();
-        lastActor = a; if (a != null) lastView = a.view;
         if (old != null) { fade += dt / dissolveTime; if (fade >= 1) DropOld(); }
         if (pending) { pending = false; StartFlight(shownCam); return; }
         if (cam == null) return;

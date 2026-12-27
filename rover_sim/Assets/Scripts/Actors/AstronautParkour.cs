@@ -6,13 +6,9 @@ using UnityEngine;
 /// Turned on (and off again) by a gesture: jump, look down (pitch past <see cref="parkourLookDown"/>) and tap Ctrl
 /// three times before landing. While it is on:
 ///   - faster walking, much faster sprinting, higher jumps, more air control;
-///   - jogging: the clip's arm swing is exaggerated (<see cref="ExaggerateArms"/>);
-///   - sprinting (above ~half the sprint speed, forwards): a procedural cartoon sprint replaces the clip's legs and
-///     arms. Own stride cycle (left strike = phase 0): stance feet planted on the ground (stride from leg reach,
-///     no sliding), heel kick up behind, high knee drive, a flight phase with the hips bouncing up; pelvis and chest
-///     lean into it and twist against each other; fists pump from behind the hip to chin height (elbows open
-///     behind, tight in front, crossing towards the middle). The clip's phase is followed while it has the legs, so
-///     the hand-over doesn't skip a step. First person steadies most of the bounce;
+///   - sprinting (above ~half the sprint speed, forwards): the run grows into a cartoon sprint: the same gait
+///     (AstronautGait.cs) with a longer flight, heel kick up behind, high knee drive; pelvis and chest lean into it and
+///     twist against each other; fists pump from behind the hip to chin height (<see cref="SprintArm"/>);
 ///   - mantling: in the air, moving forward into a wall whose top is within <see cref="mantleReach"/> of the feet
 ///     (and there is room to stand on it), the astronaut climbs on top: CharacterController off, the body follows
 ///     keyframes (reach, pull up hugging the wall, chest over the edge with straight arms, lead knee up onto the top,
@@ -28,10 +24,6 @@ public partial class AstronautController
     public float parkourAcceleration = 14f;
     [Tooltip("Share of the ground acceleration available in the air")]
     public float parkourAirControl = 0.35f;
-    [Tooltip("Run clips play with strides this much longer (cadence = speed / (clip speed x stride))")]
-    public float parkourStride = 1.3f;
-    [Tooltip("How far the run's arm swing is scaled up at full sprint (1 = twice the clip's swing)")]
-    public float parkourArmSwing = 2.0f;
     [Tooltip("Look this far down (deg) for the Ctrl taps to count")]
     public float parkourLookDown = 50f;
     [Tooltip("Highest ledge above the feet that can be mantled (m)")]
@@ -211,8 +203,8 @@ public partial class AstronautController
             leadWall = P(-0.07f, Mathf.Clamp(h1 + 0.4f, h0 + 0.15f, -0.15f), 0.11f),
             leadTop = P(0.22f, ankleH, 0.11f),
             trailTop = P(0.08f, ankleH, -0.11f),
-            standR = target + right * 0.1f + up * ankleH,
-            standL = target - right * 0.1f + up * ankleH,
+            standR = target + right * 0.11f - into * 0.05f + up * ankleH,
+            standL = target - right * 0.11f + into * 0.05f + up * ankleH,
         };
         Debug.Log($"[{name}] mantle {height:0.00} m: start {h0:0.00} below the edge, {-d0:0.00} in front; pull to {h1:0.00} leaning {lean1:0} deg; {m.duration:0.00} s");
         return m;
@@ -330,13 +322,13 @@ public partial class AstronautController
     [Tooltip("Seconds per stride (both legs) at full sprint speed")]
     public float sprintPeriod = 0.5f;
 
-    float sprintW, sprintPhase, sprintXmax = 0.3f, sprintSpeed = 1f, ankleH = 0.09f, bounceNow, prevDL, prevSlope;
-    /// <summary>0 = the clip's run .. 1 = the procedural sprint (tests).</summary>
+    float sprintW;
+    const float ankleH = 0.03f;
+    /// <summary>0 = the ordinary run .. 1 = the sprint (tests).</summary>
     public float SprintBlend => sprintW;
     /// <summary>Stride cycle, 0 = left foot strikes (tests).</summary>
-    public float SprintPhase => sprintPhase;
-    float EyeBob => IsControlled && view == ViewMode.FirstPerson ? bounceNow * 0.75f : 0f;
-    float ArmBlendRate => mantle.active || sprintW > 0.3f ? 14f : 6f;
+    public float SprintPhase => Mathf.Repeat(gaitPhase - swingShare, 1f);
+    float ArmBlendRate => mantle.active ? 8f : 6f;
 
     static float Len(Transform a, Transform b) => a != null && b != null ? Vector3.Distance(a.position, b.position) : 0f;
     float LegLength => Len(legL.upper, legL.lower) + Len(legL.lower, legL.end);
@@ -345,189 +337,32 @@ public partial class AstronautController
     /// <summary>Foot (ankle) of the body model, world (tests).</summary>
     public Vector3 FootPosition(bool right) { var l = right ? legR : legL; return l.foot != null ? l.foot.position : transform.position; }
 
-    float SprintPeriodAt(float v) => sprintPeriod * Mathf.Lerp(1.3f, 1f, Mathf.InverseLerp(RunSpeed * 0.5f, RunSpeed, v));
-    // share of the stride a foot is on the ground: what keeps it planted (the root moves v x stance time while it
-    // sweeps from +xmax to -xmax)
-    float SprintStance(float period) => Mathf.Clamp(2f * sprintXmax / Mathf.Max(sprintSpeed * period, 0.1f), 0.15f, 0.45f);
-
-    // After the hip drop, before the feet: sprint state, then hips bounce / lean / twist; mantle lean.
-    void ParkourPelvis()
-    {
-        float dt = Time.deltaTime;
-        Vector3 U = transform.up, F = transform.forward, R = transform.right;
-        float rootY = transform.position.y;
-        bounceNow = 0;
-
-        // the ankle's height over the ground while standing (the clip's lower foot)
-        if (Grounded && !mantle.active && sprintW < 0.05f)
-            ankleH = Mathf.Lerp(ankleH, Mathf.Clamp(Mathf.Min(legL.animFoot.y, legR.animFoot.y) - rootY, 0.03f, 0.2f), 1 - Mathf.Exp(-dt * 3f));
-
-        // how much of the procedural sprint: forwards, fast, on the ground
-        Vector3 v = Grounded ? Velocity : planarVel;
-        float fwd = Vector3.Dot(v, F), sideways = Mathf.Abs(Vector3.Dot(v, R));
-        bool can = Parkour && !mantle.active && Crouch < 0.5f && airTime < 0.12f && sideways < fwd * 0.5f;
-        float want = can ? Smooth(Mathf.InverseLerp(RunSpeed * 0.5f, RunSpeed * 0.8f, fwd)) : 0f;
-        sprintW = Mathf.MoveTowards(sprintW, want, dt * 5f);
-        sprintSpeed = Mathf.Lerp(sprintSpeed, Mathf.Max(fwd, 0.5f), 1 - Mathf.Exp(-dt * 6f));
-
-        float period = SprintPeriodAt(sprintSpeed);
-        sprintPhase = Mathf.Repeat(sprintPhase + dt / period, 1f);
-        if (sprintW < 0.05f)
-        {
-            // follow the clip while it has the legs: its left foot furthest forward = left strike = phase 0
-            float dL = Vector3.Dot(legL.animFoot - legR.animFoot, F), slope = dL - prevDL;
-            if (prevSlope > 0 && slope <= 0 && dL > 0.1f && RunBlend > 0.5f) sprintPhase = 0;
-            prevDL = dL; prevSlope = slope;
-        }
-
-        if (sprintW > 1e-3f)
-        {
-            // stride: as long as the leg reaches from the hip (no sliding feet)
-            float hipH = HipCenter.y - rootY;
-            float reach = Mathf.Sqrt(Mathf.Max(0f, LegLength * LegLength * 0.94f - (hipH - ankleH) * (hipH - ankleH)));
-            sprintXmax = Mathf.Lerp(sprintXmax, Mathf.Clamp(reach, 0.15f, 0.5f), 1 - Mathf.Exp(-dt * 2f));
-            float beta = SprintStance(period);
-            // lowest at mid-stance of each foot, highest in the flight between
-            bounceNow = -sprintBounce * Mathf.Cos(4f * Mathf.PI * (sprintPhase - beta * 0.5f)) * sprintW;
-            float c = Mathf.Cos(2f * Mathf.PI * sprintPhase);
-            Vector3 hip = HipCenter + U * bounceNow;
-            bodyBone.position += U * bounceNow;
-            bodyBone.RotateAround(hip, R, sprintLean * 0.4f * sprintW);
-            bodyBone.RotateAround(hip, U, 7f * c * sprintW);   // left hip forward as the left foot strikes
-        }
-        if (mantle.active) bodyBone.RotateAround(HipCenter, mantle.right, MantleLean * 0.6f);
-    }
-
-    // The foot target of one leg (side -1 left, +1 right), replacing (sprint: blending) the clip's.
-    void ParkourFoot(Leg leg, float side, ref Vector3 f, ref Vector3 pole)
-    {
-        if (mantle.active)
-        {
-            f = MantleFoot(side, f);
-            pole = leg.lower.position + mantle.fwd * 0.6f + Vector3.up * 0.3f;
-            return;
-        }
-        if (sprintW < 1e-3f) return;
-        Vector3 U = transform.up, F = transform.forward, R = transform.right;
-        float period = SprintPeriodAt(sprintSpeed), beta = SprintStance(period), xm = sprintXmax;
-        float ph = Mathf.Repeat(sprintPhase + (side > 0 ? 0.5f : 0f), 1f);
-        float x, y;
-        if (ph < beta) { x = xm - 2f * xm * ph / beta; y = 0f; }   // stance: planted while the body passes over
-        else
-        {
-            // swing: toe-off behind, heel kicks up, knee drives high, the foot reaches forward and pulls back into the strike
-            Vector3 b = Bezier(new Vector3(-xm, 0), new Vector3(-xm - 0.12f, sprintKick), new Vector3(xm + 0.25f, sprintKnee), new Vector3(xm, 0),
-                               (ph - beta) / (1f - beta));
-            x = b.x; y = b.y;
-        }
-        Vector3 p = transform.position + F * x + R * side * 0.085f + U * (y + ankleH);
-        leg.pkGround = Mathf.Lerp(leg.pkGround, GroundOffset(p, transform.position.y), 1 - Mathf.Exp(-Time.deltaTime * 25f));
-        p += U * leg.pkGround;
-        f = Vector3.Lerp(f, p, sprintW);
-        pole = Vector3.Lerp(pole, leg.lower.position + F * 0.6f + U * 0.25f, sprintW);
-    }
-
-    // ---------------------------------------------------------------- upper body: lean, twist, arms, hands
-
-    float armBoost;   // 0 .. 1, how much the clip's run is exaggerated (jogging)
-
-    void ParkourLean()
-    {
-        float target = Parkour && !mantle.active ? MoveBlend * Mathf.Lerp(0.35f, 1f, RunBlend) * (Grounded ? 1f : 0.6f) : 0f;
-        armBoost = Mathf.MoveTowards(armBoost, target, Time.deltaTime * 4f);
-        if (chest == null) return;
-        Vector3 R = transform.right, U = transform.up;
-        float jog = 12f * armBoost * RunBlend * (1f - sprintW);
-        float lean = jog + sprintLean * 0.6f * sprintW + MantleLean * 0.4f;
-        float c = Mathf.Cos(2f * Mathf.PI * sprintPhase) * sprintW;
-        float twist = -15f * c;   // shoulders against the hips: right shoulder forward with the right fist (-8 deg after the hips' +7)
-        if (lean < 0.01f && Mathf.Abs(twist) < 0.01f) return;
-        chest.rotation = Quaternion.AngleAxis(lean, R) * Quaternion.AngleAxis(twist, U) * chest.rotation;
-        if (neck != null)
-        {
-            // eyes stay level and ahead (the mantle looks down at the edge a little)
-            float all = lean + sprintLean * 0.4f * sprintW + MantleLean * 0.6f;
-            neck.rotation = Quaternion.AngleAxis(-all * (mantle.active ? 0.5f : 0.8f), R) * Quaternion.AngleAxis(8f * c, U) * neck.rotation;
-        }
-    }
-
-    // Jogging: scale the clip's arm swing about "hanging straight down" and close the elbows.
-    void ExaggerateArms()
-    {
-        float k = armBoost * (1f - sprintW);
-        if (k < 0.01f) return;
-        ExaggerateArm(armL, k);
-        ExaggerateArm(armR, k);
-    }
-
-    void ExaggerateArm(Arm arm, float k)
+    // Sprint arm: the fist pumps from behind the hip (elbow open) to chin height (elbow tight, crossing towards the middle),
+    // against the legs: right fist forward as the left foot strikes. Turned bone by bone from the shoulder, in the chest's frame.
+    void SprintArm(Arm arm, float side, float w, Quaternion chestW)
     {
         if (arm.upper == null || arm.lower == null || arm.wrist == null) return;
-        Vector3 R = transform.right, F = transform.forward, U = transform.up;
-        Vector3 d = arm.lower.position - arm.upper.position;
-        if (d.sqrMagnitude < 1e-6f) return;
-        d.Normalize();
-        float lat = Vector3.Dot(d, R);
-        Vector3 sag = d - R * lat;
-        float sm = sag.magnitude;
-        if (sm < 1e-3f) return;
-        float th = Mathf.Atan2(Vector3.Dot(sag, F), -Vector3.Dot(sag, U)) * Mathf.Rad2Deg;   // 0 = down, + = forward
-        float th2 = th * (1 + parkourArmSwing * k) + 10f * k;
-        th2 = Mathf.Clamp(th2, Mathf.Min(th, -70f), Mathf.Max(th, 105f));
-        Vector3 d2 = R * lat + (F * Mathf.Sin(th2 * Mathf.Deg2Rad) - U * Mathf.Cos(th2 * Mathf.Deg2Rad)) * sm;
-        arm.upper.rotation = Quaternion.FromToRotation(d, d2) * arm.upper.rotation;
-
-        // elbow towards ~100 deg
-        d = (arm.lower.position - arm.upper.position).normalized;
-        Vector3 e = arm.wrist.position - arm.lower.position;
-        float phi = Vector3.Angle(d, e);
-        float phi2 = Mathf.Lerp(phi, Mathf.Max(phi, 100f), k);
-        Vector3 axis = Vector3.Cross(d, e);
-        if (axis.sqrMagnitude < 1e-6f) axis = Vector3.Cross(d, F);   // straight arm: the forearm comes forward
-        if (axis.sqrMagnitude < 1e-6f) return;
-        arm.lower.rotation = Quaternion.AngleAxis(phi2 - phi, axis.normalized) * arm.lower.rotation;
-    }
-
-    // Sprint arm: fist pumps from behind the hip (elbow open) to chin height (elbow tight, crossing towards the middle),
-    // against the legs: right fist forward as the left foot strikes. Built by forward kinematics from the shoulder, so
-    // the IK always reaches it.
-    ActorItem.HandTarget SprintArm(Arm arm, float side)
-    {
-        if (arm.upper == null || arm.lower == null || arm.wrist == null) return default;
-        Vector3 R = transform.right;
-        var tilt = Quaternion.AngleAxis(sprintLean * sprintW, R);
-        Vector3 Ul = tilt * transform.up, Fl = tilt * transform.forward;
-        float c = Mathf.Cos(2f * Mathf.PI * (sprintPhase - 0.02f)) * side;
-        c = Mathf.Sign(c) * Mathf.Pow(Mathf.Abs(c), 0.7f);   // punchier than a sine
-        float k = (c + 1f) * 0.5f;                           // 0 behind .. 1 in front
-        // upper arm -75 (behind) .. 85 deg (in front). Seen from inside the head the front fist stops at chest height,
+        Vector3 R = chestW * Vector3.right, U = chestW * Vector3.up, F = chestW * Vector3.forward;
+        float ph = SprintPhase + phaseOff;
+        float Pump(float turns) { float x = Mathf.Cos(2f * Mathf.PI * turns) * side; return x * (1.35f - 0.35f * x * x); }   // punchier than a sine, no kink
+        float c = Pump(ph - 0.02f), k = (Pump(ph - 0.07f) + 1f) * 0.5f;       // the forearm comes a little after the upper arm
+        // upper arm -70 (behind) .. 80 deg (in front). Seen from inside the head the front fist stops at chest height,
         // peeking in at the bottom instead of punching through the middle of the view
         float fp = IsControlled && view == ViewMode.FirstPerson ? 1f : 0f;
-        float a = 5f + (c > 0 ? Mathf.Lerp(80f, 55f, fp) : 80f) * c, phi = Mathf.Lerp(105f, Mathf.Lerp(62f, 80f, fp), k);
-        Vector3 Dir(float deg) => Fl * Mathf.Sin(deg * Mathf.Deg2Rad) - Ul * Mathf.Cos(deg * Mathf.Deg2Rad);
-        Vector3 S = arm.upper.position;
-        float l1 = Len(arm.upper, arm.lower), l2 = Len(arm.lower, arm.wrist);
-        Vector3 u = (Dir(a) + R * side * 0.12f).normalized;
-        Vector3 E = S + u * l1;
-        Vector3 f = (Dir(a + phi) + R * side * Mathf.Lerp(0.05f, -0.25f, k)).normalized;
-        Vector3 W = E + f * l2;
-        return new ActorItem.HandTarget
-        {
-            active = true, ik = true, grip = 1f,
-            position = W, fingers = f, thumb = Vector3.Cross(f, R).normalized,
-            hasPole = true, pole = E + (E - (S + W) * 0.5f).normalized * 0.4f + R * side * 0.1f,
-        };
+        float a = 4f + (c > 0 ? Mathf.Lerp(74f, 50f, fp) : 72f) * c, phi = Mathf.Lerp(100f, Mathf.Lerp(66f, 82f, fp), Mathf.Clamp01(k));
+        Vector3 Dir(float deg) => F * Mathf.Sin(deg * Mathf.Deg2Rad) - U * Mathf.Cos(deg * Mathf.Deg2Rad);
+        AimBone(arm.upper, arm.lower, (Dir(a) + R * side * 0.14f).normalized, w);
+        AimBone(arm.lower, arm.wrist, (Dir(a + phi) + R * side * Mathf.Lerp(0.05f, -0.28f, Mathf.Clamp01(k))).normalized, w);
     }
 
-    // Mantling: hands on the edge. Sprinting: the fists pump (an item placed from the hand rides along in it) unless aiming
-    // or the item keeps its hands (ActorItem.HandsStayRunning); jogging in parkour mode: hands free for the exaggerated swing.
+    // Mantling: hands on the edge. Sprinting or jogging in parkour mode: the hands run (an item placed from the hand rides along
+    // in it) unless aiming or the item keeps its hands (ActorItem.HandsStayRunning).
     void ParkourHands(ActorItem item, ref ActorItem.HandTarget rt, ref ActorItem.HandTarget lt)
     {
         if (mantle.active) { MantleHands(ref rt, ref lt); return; }
         if (!Parkour || Pose != null || item != null && item.Zoom > 1.001f) return;
         // a hand on a gun (or the hammer) stays on it: the item is placed by itself, it would hang in the air
         bool keepR = item != null && item.HandsStayRunning && rt.active, keepL = item != null && item.HandsStayRunning && lt.active;
-        if (sprintW > 0.3f) { if (!keepR) rt = SprintArm(armR, 1f); if (!keepL) lt = SprintArm(armL, -1f); }
-        else if (armBoost > 0.5f && RunBlend > 0.4f) { if (!keepR) rt.active = false; if (!keepL) lt.active = false; }
+        if (moveW * RunBlend > 0.4f || sprintW > 0.3f) { if (!keepR) rt.active = false; if (!keepL) lt.active = false; }
     }
 }

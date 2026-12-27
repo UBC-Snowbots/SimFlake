@@ -2,7 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// Boot prints in the deformable soil (<see cref="SoilWorld"/>; nothing happens on ground without soil or with ruts off).
-/// Each time a foot comes down it presses a boot-shaped patch into the same height grid the wheels use, so the prints
+/// Each time a foot comes down (<see cref="AstronautController.FootDown"/>) it presses a boot-shaped patch into the same height grid the wheels use, so the prints
 /// are drawn by the soil shader and a wheel that crosses them feels them.
 ///
 /// Depth from the soil's own Bekker numbers: pressure p = body weight x load factor / boot area, sinkage
@@ -23,18 +23,14 @@ public class Footprints : MonoBehaviour
     public float treadPitch = 0.035f;
     public bool logPrints;
 
+    [Tooltip("Peak foot load running, x body weight (gait literature: 2-2.5 at 3 m/s)")]
+    public float runLoadFactor = 2.0f;
+
     AstronautController body;
-    Transform footL, footR, toeL, toeR;
-    readonly bool[] down = new bool[2];
-    readonly Vector3[] lastPrint = new Vector3[2];
-    readonly Vector3[] lastPos = new Vector3[2];
-    float landBoostUntil;
     readonly SoilField.Patch patch = new SoilField.Patch();
 
-    float landSpeed;
-
-    /// <summary>A foot came down: sole centre, load (N), print depth (m, 0 = no print), heel speed (m/s: 0.4 walking, the
-    /// landing speed after a jump). For the sound model.</summary>
+    /// <summary>A foot came down: sole centre, load (N), print depth (m, 0 = no print), heel speed (m/s: 0.3 walking,
+    /// 0.85 running, the landing speed after a jump). At the frame the drawn sole touches the ground. For the sound model.</summary>
     public static event System.Action<Footprints, Vector3, float, float, float> Planted;
     /// <summary>A print this machine's astronaut made: sole centre, toe direction, pressure (Pa), load (N), heel speed (m/s).
     /// Multiplayer sends it to the others (<see cref="RemotePlant"/> there).</summary>
@@ -53,69 +49,24 @@ public class Footprints : MonoBehaviour
     void Start()
     {
         body = GetComponent<AstronautController>();
-        FindFeet();
-        if (TryGetComponent(out CharacterLook look)) look.Changed += FindFeet;   // a new skeleton (body type)
-        if (body != null) body.Landed += v => { if (v > 1f) { landBoostUntil = Time.time + 0.15f; landSpeed = v; } };
+        if (body != null) body.FootDown += OnFootDown;
     }
 
-    void FindFeet()
-    {
-        var root = TryGetComponent(out CharacterLook look) && look.skeleton != null ? look.skeleton : transform;
-        foreach (var t in root.GetComponentsInChildren<Transform>(true))
-        {
-            if (t.name == "Foot.L") footL = t; else if (t.name == "Foot.R") footR = t;
-            else if (t.name == "Foot.L_end") toeL = t; else if (t.name == "Foot.R_end") toeR = t;
-        }
-    }
+    void OnDestroy() { if (body != null) body.FootDown -= OnFootDown; }
 
-    void OnDestroy()
+    // The gait put a foot down (AstronautGait.cs): at 'ankle' on the ground, pointing 'yaw', coming down at 'speed'.
+    void OnFootDown(int i, Vector3 ankle, float yaw, float speed, bool landing)
     {
-        if (TryGetComponent(out CharacterLook look)) look.Changed -= FindFeet;
-    }
-
-    void LateUpdate()
-    {
-        if (footL == null || footR == null || body == null) return;
-        Check(0, footL, toeL);
-        Check(1, footR, toeR);
-    }
-
-    void Check(int i, Transform foot, Transform toe)
-    {
-        Vector3 p = foot.position;
-        float speed = Time.deltaTime > 0 ? Vector3.Distance(p, lastPos[i]) / Time.deltaTime : 0;
-        lastPos[i] = p;
-        float above = p.y - GroundY(p);
-        bool planted = body.Grounded && above < 0.06f && speed < 1.2f;
-        if (planted && !down[i] && (p - lastPrint[i]).sqrMagnitude > 0.05f * 0.05f)
-        {
-            Vector3 fwd = toe != null ? toe.position - p : body.transform.forward;
-            fwd.y = 0;
-            if (fwd.sqrMagnitude < 1e-6f) fwd = body.transform.forward;
-            fwd.Normalize();
-            float load = Time.time < landBoostUntil ? landLoadFactor : walkLoadFactor;
-            // the sole's centre is a bit ahead of the ankle bone
-            Vector3 c = p + fwd * (bootLength * 0.5f - 0.1f);
-            float pressure = body.mass * 9.81f * load / (bootLength * bootWidth * 0.85f);
-            float depth = Stamp(c, fwd, pressure);
-            float heel = Time.time < landBoostUntil ? landSpeed : 0.4f;
-            Planted?.Invoke(this, c, body.mass * 9.81f * load, Mathf.Max(depth, 0), heel);
-            Stamped?.Invoke(this, c, fwd, pressure, body.mass * 9.81f * load, heel);
-            if (depth >= 0) { PrintCount++; LastDepth = depth; if (logPrints) Debug.Log($"[Footprints] {(i == 0 ? "L" : "R")} {depth * 1000:0.0} mm at {c:F2} ({pressure / 1000:0} kPa)"); }
-            lastPrint[i] = p;
-        }
-        down[i] = planted || (down[i] && above < 0.1f);
-    }
-
-    static float GroundY(Vector3 p)
-    {
-        var w = SoilWorld.Instance;
-        if (w != null && w.Active)
-        {
-            float h = w.SurfaceHeight(p);
-            if (!float.IsNaN(h)) return h;
-        }
-        return Physics.Raycast(p + Vector3.up * 0.5f, Vector3.down, out var hit, 1.5f, ~0, QueryTriggerInteraction.Ignore) ? hit.point.y : p.y - 1;
+        if (!isActiveAndEnabled) return;
+        Vector3 fwd = Quaternion.Euler(0, yaw, 0) * Vector3.forward;
+        float load = landing ? landLoadFactor : body.MoveBlend < 0.3f ? 1f : Mathf.Lerp(walkLoadFactor, runLoadFactor, body.GaitRun);
+        // the sole's centre is a bit ahead of the ankle bone
+        Vector3 c = ankle + fwd * (bootLength * 0.5f - 0.07f);
+        float pressure = body.mass * 9.81f * load / (bootLength * bootWidth * 0.85f);
+        float depth = Stamp(c, fwd, pressure);
+        Planted?.Invoke(this, c, body.mass * 9.81f * load, Mathf.Max(depth, 0), speed);
+        Stamped?.Invoke(this, c, fwd, pressure, body.mass * 9.81f * load, speed);
+        if (depth >= 0) { PrintCount++; LastDepth = depth; if (logPrints) Debug.Log($"[Footprints] {(i == 0 ? "L" : "R")} {depth * 1000:0.0} mm at {c:F2} ({pressure / 1000:0} kPa)"); }
     }
 
     /// <summary>Press a boot print centred at <paramref name="c"/>, toe towards <paramref name="fwd"/>. Returns the

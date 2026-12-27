@@ -14,7 +14,7 @@ using UnityEngine;
 /// into a squat and stands; face down it pushes up, comes onto hands and knees, kneels on one knee with the other foot forward
 /// and stands. The model has no such clips: like the mantle, the poses are keyframes of the pelvis (height, tilt), the spine,
 /// the head and IK targets for the feet (with knee directions) and hands (palms down), on top of the idle clip, splined
-/// (Catmull-Rom), and the first 0.45 s blends from the ragdoll's own pose. The root is put under the hips first (facing the
+/// (Catmull-Rom), and the first 0.6 s blends from the ragdoll's own pose. The root is put under the hips first (facing the
 /// feet when on the back, the head when face down), so the person stands up where they lay.
 ///
 /// Multiplayer: physics is the host's. A client's K asks the host (<see cref="SimFlake.Net.NetProtocol.Limp"/>), the host makes
@@ -41,7 +41,7 @@ public partial class AstronautController
     /// <summary>The middle of the hips (world): where a limp body is.</summary>
     public Vector3 HipsPosition => legL != null && legL.upper != null ? HipCenter : transform.position + Vector3.up;
 
-    const float SnapBlend = 0.45f;        // s: from the ragdoll's pose into the animation
+    const float SnapBlend = 0.6f;        // s: from the ragdoll's pose into the animation
     const float SettledSpeed = 0.5f;      // m/s: slow enough to get up
     const float GetUpWaitMax = 2.5f;      // s: a body that keeps sliding gets up anyway
 
@@ -166,6 +166,63 @@ public partial class AstronautController
         return true;
     }
 
+    // How each part of the body moves in the world, from the last two drawn poses: what a ragdoll starts with.
+    struct Motion { public Transform b; public Vector3 p, v, w; public Quaternion r; }
+    static readonly string[] MotionBones = { "Hips", "Chest", "Head", "UpperArm.L", "UpperArm.R", "LowerArm.L", "LowerArm.R", "UpperLeg.L", "UpperLeg.R", "LowerLeg.L", "LowerLeg.R" };
+    Motion[] motion; Transform motionSkel; int motionFrame;
+
+    void TrackMotion()
+    {
+        var skel = animator != null ? animator.transform : null;
+        if (skel == null) return;
+        if (motion == null || motionSkel != skel)
+        {
+            motionSkel = skel; motion = new Motion[MotionBones.Length]; motionFrame = -10;
+            foreach (var t in skel.GetComponentsInChildren<Transform>(true))
+            {
+                int i = System.Array.IndexOf(MotionBones, t.name);
+                if (i >= 0 && motion[i].b == null) motion[i].b = t;
+            }
+        }
+        float dt = Time.deltaTime;
+        if (dt <= 0) return;
+        bool follows = Time.frameCount - motionFrame == 1; motionFrame = Time.frameCount;
+        for (int i = 0; i < motion.Length; i++)
+        {
+            var b = motion[i].b;
+            if (b == null) continue;
+            b.GetPositionAndRotation(out var p, out var r);
+            if (follows)
+            {
+                Quaternion d = r * Quaternion.Inverse(motion[i].r);
+                if (d.w < 0) d = new Quaternion(-d.x, -d.y, -d.z, -d.w);
+                Vector3 ax = new Vector3(d.x, d.y, d.z); float s = ax.magnitude;
+                Vector3 w = s > 1e-6f ? ax / s * (2f * Mathf.Atan2(s, d.w) / dt) : Vector3.zero, v = (p - motion[i].p) / dt;
+                float k = 1f - Mathf.Exp(-dt * 60f);       // a frame or so of smoothing
+                motion[i].v = Vector3.Lerp(motion[i].v, v, k); motion[i].w = Vector3.Lerp(motion[i].w, w, k);
+            }
+            else motion[i].v = motion[i].w = Vector3.zero;
+            motion[i].p = p; motion[i].r = r;
+        }
+    }
+
+    /// <summary>A ragdoll was just made of this body: give its parts the motion the animation had (<see cref="Ragdoll.Make"/>).</summary>
+    public void PassOnMotion(System.Collections.Generic.List<Rigidbody> bodies, Vector3 velocity)
+    {
+        if (motion == null || Time.frameCount - motionFrame > 2) return;
+        foreach (var rb in bodies)
+        {
+            var m = motion[0];      // the pelvis' body sits on a bone above the hips
+            foreach (var q in motion) if (q.b == rb.transform) { m = q; break; }
+            if (m.b == null) continue;
+            rb.maxAngularVelocity = 25f;
+            Vector3 w = Vector3.ClampMagnitude(m.w, 14f);
+            // relative to the body as a whole no faster than limbs swing; the whole as fast as it really went
+            rb.velocity = velocity + Vector3.ClampMagnitude(m.v - velocity + Vector3.Cross(w, rb.worldCenterOfMass - m.p), 6f);
+            rb.angularVelocity = w;
+        }
+    }
+
     // ---------------------------------------------------------------- getting up
 
     void StartGetUp()
@@ -228,8 +285,7 @@ public partial class AstronautController
         if (TryGetComponent(out Footprints fp)) fp.enabled = true;
         if (Hotbar != null) { Hotbar.enabled = true; var it = Hotbar.Current; if (it != null) it.SetSelected(true); }
         PlaceSuitCamera();
-        Grounded = true; wasGrounded = true; airTime = 0; fallSpeed = -2f; hipDropSmooth = 0;
-        legL.offset = legR.offset = 0;
+        Grounded = true; wasGrounded = true; airTime = 0; fallSpeed = -2f;
         planarVel = Vector3.zero; Velocity = Vector3.zero;
         eyeSmooth = Look.localPosition; eyeInit = true;
         Debug.Log($"[{name}] up again at {transform.position:F2}");
@@ -278,36 +334,36 @@ public partial class AstronautController
     // a squat (hands reaching forward for balance), stand.
     static readonly GetUpKey[] SupineKeys =
     {
-        K(0.00f, 1, V(0, 0.13f, -0.42f), -86, 0, 0,   V(-0.11f, 0.10f, 0.40f), V(0.11f, 0.10f, 0.40f),  V(0, 1, 0.3f), V(0, 1, 0.3f),
+        K(0.00f, 1, V(0, 0.13f, -0.42f), -86, 0, 0,   V(-0.12f, 0.07f, 0.44f), V(0.12f, 0.07f, 0.44f),  V(-0.2f, 1, 0.3f), V(0.2f, 1, 0.3f),
           V(-0.32f, 0.05f, -0.62f), V(0.32f, 0.05f, -0.62f), V(0, 0, -1), 0.5f, 0.5f),
-        K(0.50f, 1, V(0, 0.13f, -0.42f), -52, 8, 18,  V(-0.13f, 0.10f, 0.12f), V(0.13f, 0.10f, 0.22f),  V(0.1f, 1, 0.4f), V(-0.1f, 1, 0.4f),
+        K(0.50f, 1, V(0, 0.13f, -0.42f), -52, 10, 20, V(-0.14f, 0.06f, 0.12f), V(0.14f, 0.05f, 0.30f),  V(-0.12f, 1, 0.4f), V(0.12f, 1, 0.4f),
           V(-0.28f, 0.05f, -0.78f), V(0.28f, 0.05f, -0.78f), V(0, 0, -1), 1, 1),
-        K(1.00f, 1, V(0, 0.14f, -0.38f), -8, 22, 8,   V(-0.14f, 0.09f, -0.02f), V(0.14f, 0.09f, 0.02f), V(0.2f, 1, 0.6f), V(-0.2f, 1, 0.6f),
+        K(1.00f, 1, V(0, 0.14f, -0.38f), -8, 24, 8,   V(-0.15f, 0.03f, 0.05f), V(0.15f, 0.04f, 0.00f),  V(-0.14f, 1, 0.6f), V(0.14f, 1, 0.6f),
           V(-0.30f, 0.05f, -0.52f), V(0.30f, 0.05f, -0.52f), V(0.3f, 0, -1), 1, 1),
-        K(1.55f, 1, V(0, 0.44f, -0.10f), 38, 14, -24, V(-0.14f, 0.09f, 0.00f), V(0.14f, 0.09f, 0.02f), V(0.2f, 0.5f, 1), V(-0.2f, 0.5f, 1),
-          V(-0.20f, 0.85f, 0.42f), V(0.20f, 0.85f, 0.42f), V(0, 0.2f, 1), 0.7f, 0.7f),
-        K(2.10f, 1, V(0, 0.76f, -0.03f), 14, 4, -10,  V(-0.12f, 0.09f, 0.00f), V(0.12f, 0.09f, 0.00f), V(0.1f, 0, 1), V(-0.1f, 0, 1),
-          V(-0.22f, 0.95f, 0.30f), V(0.22f, 0.95f, 0.30f), V(0, -0.3f, 1), 0.25f, 0.25f),
-        K(2.65f, 0, V(0, 0.90f, 0.00f), 0, 0, 0,      V(-0.10f, 0.09f, 0.00f), V(0.10f, 0.09f, 0.00f), V(0, 0, 1), V(0, 0, 1),
-          V(-0.25f, 0.95f, 0.10f), V(0.25f, 0.95f, 0.10f), V(0, -1, 0), 0, 0),
+        K(1.55f, 1, V(0, 0.42f, -0.14f), 42, 16, -26, V(-0.14f, 0.03f, 0.05f), V(0.14f, 0.03f, -0.05f), V(-0.16f, 0.5f, 1), V(0.16f, 0.5f, 1),
+          V(-0.20f, 0.78f, 0.42f), V(0.20f, 0.74f, 0.40f), V(0, 0.2f, 1), 0.7f, 0.7f),
+        K(2.10f, 1, V(0, 0.73f, -0.06f), 20, 8, -14,  V(-0.135f, 0.03f, 0.05f), V(0.135f, 0.03f, -0.05f), V(-0.1f, 0, 1), V(0.1f, 0, 1),
+          V(-0.19f, 0.72f, 0.22f), V(0.19f, 0.70f, 0.18f), V(0, -0.3f, 1), 0.35f, 0.35f),
+        K(2.65f, 0, V(0, 0.91f, 0.00f), 0, 0, 0,      V(-0.135f, 0.03f, 0.05f), V(0.135f, 0.03f, -0.05f), V(0, 0, 1), V(0, 0, 1),
+          V(-0.25f, 0.90f, 0.10f), V(0.25f, 0.90f, 0.10f), V(0, -1, 0), 0, 0),
     };
 
     // Face down, head towards +z: push up on the hands, knees under the hips (hands and knees), kneel on the right knee with the
     // left foot forward (left hand on the left knee), stand.
     static readonly GetUpKey[] ProneKeys =
     {
-        K(0.00f, 1, V(0, 0.14f, -0.30f), 86, 0, -8,   V(-0.11f, 0.10f, -1.12f), V(0.11f, 0.10f, -1.12f), V(0, -1, -0.2f), V(0, -1, -0.2f),
+        K(0.00f, 1, V(0, 0.14f, -0.30f), 86, 0, -8,   V(-0.11f, 0.08f, -1.12f), V(0.11f, 0.08f, -1.12f), V(0, -1, -0.2f), V(0, -1, -0.2f),
           V(-0.32f, 0.05f, 0.18f), V(0.32f, 0.05f, 0.18f), V(0, 0, 1), 0.6f, 0.6f),
-        K(0.50f, 1, V(0, 0.20f, -0.30f), 66, -14, -22, V(-0.11f, 0.09f, -1.08f), V(0.11f, 0.09f, -1.08f), V(0, -1, -0.1f), V(0, -1, -0.1f),
+        K(0.50f, 1, V(0, 0.20f, -0.30f), 66, -14, -22, V(-0.11f, 0.08f, -1.08f), V(0.11f, 0.08f, -1.08f), V(0, -1, -0.1f), V(0, -1, -0.1f),
           V(-0.27f, 0.05f, 0.22f), V(0.27f, 0.05f, 0.22f), V(0, 0, 1), 1, 1),
-        K(1.05f, 1, V(0, 0.52f, -0.28f), 74, 4, -30,  V(-0.12f, 0.11f, -0.68f), V(0.12f, 0.11f, -0.68f), V(0, -0.6f, 1), V(0, -0.6f, 1),
+        K(1.05f, 1, V(0, 0.52f, -0.28f), 74, 4, -30,  V(-0.12f, 0.09f, -0.68f), V(0.12f, 0.09f, -0.68f), V(0, -0.6f, 1), V(0, -0.6f, 1),
           V(-0.24f, 0.05f, 0.24f), V(0.24f, 0.05f, 0.24f), V(0, 0, 1), 1, 1),
-        K(1.60f, 1, V(0, 0.56f, -0.30f), 18, 0, -6,   V(-0.13f, 0.09f, 0.16f), V(0.12f, 0.11f, -0.70f), V(0.1f, 0.4f, 1), V(0, -0.6f, 1),
+        K(1.60f, 1, V(0, 0.55f, -0.28f), 20, 4, -8,   V(-0.14f, 0.03f, 0.08f), V(0.13f, 0.10f, -0.68f), V(-0.1f, 0.4f, 1), V(0.05f, -0.6f, 1),
           V(-0.13f, 0.56f, 0.20f), V(0.30f, 0.55f, -0.05f), V(0, -0.2f, 1), 0.8f, 0),
-        K(2.15f, 1, V(0, 0.78f, -0.12f), 12, 2, -6,   V(-0.12f, 0.09f, 0.08f), V(0.12f, 0.10f, -0.18f), V(0.1f, 0.2f, 1), V(-0.1f, 0.2f, 1),
-          V(-0.14f, 0.70f, 0.20f), V(0.25f, 0.85f, 0.05f), V(0, -0.5f, 1), 0.4f, 0),
-        K(2.70f, 0, V(0, 0.90f, 0.00f), 0, 0, 0,      V(-0.10f, 0.09f, 0.00f), V(0.10f, 0.09f, 0.00f), V(0, 0, 1), V(0, 0, 1),
-          V(-0.25f, 0.95f, 0.10f), V(0.25f, 0.95f, 0.10f), V(0, -1, 0), 0, 0),
+        K(2.15f, 1, V(0, 0.74f, -0.10f), 22, 8, -12,  V(-0.135f, 0.03f, 0.05f), V(0.135f, 0.09f, -0.22f), V(-0.1f, 0.2f, 1), V(0.1f, 0.2f, 1),
+          V(-0.14f, 0.66f, 0.18f), V(0.25f, 0.80f, 0.05f), V(0, -0.5f, 1), 0.45f, 0),
+        K(2.70f, 0, V(0, 0.91f, 0.00f), 0, 0, 0,      V(-0.135f, 0.03f, 0.05f), V(0.135f, 0.03f, -0.05f), V(0, 0, 1), V(0, 0, 1),
+          V(-0.25f, 0.90f, 0.10f), V(0.25f, 0.90f, 0.10f), V(0, -1, 0), 0, 0),
     };
 
     static float CR(float a, float b, float c, float d, float s) =>
@@ -355,6 +411,7 @@ public partial class AstronautController
     void GetUpPose()
     {
         if (getUpKeys == null) return;
+        GaitPose(true);         // standing at the root: what the keyframes end in
         var k = SampleKeys(getUpKeys, getUpT);
         Vector3 R = transform.right, F = transform.forward;
         Vector3 P(Vector3 local) => transform.TransformPoint(local);
@@ -369,18 +426,20 @@ public partial class AstronautController
         }
         // spine and head
         float bend = k.spine * w;
-        foreach (var b in new[] { abdomen, torso, chest })
-            if (b != null) b.rotation = Quaternion.AngleAxis(bend / 3f, R) * b.rotation;
+        void Bend(Transform b) { if (b != null) b.rotation = Quaternion.AngleAxis(bend / 3f, R) * b.rotation; }
+        Bend(abdomen); Bend(torso); Bend(chest);
         if (neck != null) neck.rotation = Quaternion.AngleAxis(k.headPitch * w * 0.5f, R) * neck.rotation;
         if (head != null) head.rotation = Quaternion.AngleAxis(k.headPitch * w * 0.5f, R) * head.rotation;
         // legs: ankles on their targets, knees the key's way
-        foreach (var (leg, foot, knee) in new[] { (legL, k.footL, k.kneeL), (legR, k.footR, k.kneeR) })
+        void LegTo(Leg leg, Vector3 foot, Vector3 knee)
         {
-            if (leg.upper == null || leg.end == null || w < 1e-3f) continue;
-            Vector3 f = Vector3.Lerp(leg.end.position, P(foot), w);
+            if (leg.upper == null || leg.end == null || w < 1e-3f) return;
+            Vector3 f = Vector3.Lerp(leg.foot != null ? leg.foot.position : leg.end.position, P(foot), w);
             Vector3 pole = leg.lower.position + transform.TransformDirection(knee).normalized * 0.5f;
             TwoBoneIK(leg.upper, leg.lower, leg.end, f, pole);
         }
+        LegTo(legL, k.footL, k.kneeL); LegTo(legR, k.footR, k.kneeR);
+        GetUpFoot(0, k.kneeL, w); GetUpFoot(1, k.kneeR, w);
         // hands: palms down on the targets, elbows out and back
         LimpHand(armR, 1f, P(k.handR), k.fingers, k.handWR * w);
         LimpHand(armL, -1f, P(k.handL), k.fingers, k.handWL * w);
@@ -395,6 +454,34 @@ public partial class AstronautController
                 t.GetLocalPositionAndRotation(out var lp, out var lr);
                 t.SetLocalPositionAndRotation(Vector3.Lerp(lp, snapPos[i], s), Quaternion.Slerp(lr, snapRot[i], s));
             }
+        // the feet hang from the root in this rig: on the shins' ends
+        if (legL.foot != null && legL.end != null) legL.foot.position = legL.end.position;
+        if (legR.foot != null && legR.end != null) legR.foot.position = legR.end.position;
+    }
+
+    // A foot while getting up: the sole flat on the ground as far as the ankle bends (65 deg to the shin), else (kneeling, lying
+    // face down) stretched out behind on its instep.
+    readonly Quaternion[] getUpFoot = new Quaternion[2];
+    void GetUpFoot(int i, Vector3 knee, float w)
+    {
+        var leg = i == 0 ? legL : legR;
+        if (leg.foot == null || leg.end == null || rig == null || w < 1e-3f) return;
+        Vector3 shin = (leg.lower.position - leg.end.position).normalized;          // up the shin
+        Vector3 ahead = Quaternion.AngleAxis(i == 0 ? -9f : 9f, Vector3.up) * transform.forward;
+        Vector3 pole = Vector3.ProjectOnPlane(transform.TransformDirection(knee) + transform.forward * 0.3f, shin).normalized;
+        float flat = Vector3.SignedAngle(shin, ahead, Vector3.Cross(shin, pole));    // shin to a level sole
+        if (flat < -90f) flat += 360f;
+        float rest = Mathf.Lerp(Mathf.Clamp(flat, 65f, 140f), 160f, Smooth((62f - flat) / 30f));
+        Vector3 toe = Quaternion.AngleAxis(rest, Vector3.Cross(shin, pole)) * shin;
+        toe = Vector3.Slerp(toe, ahead, 1f - Mathf.Clamp01(Mathf.Abs(rest - flat) / 12f));
+        float low = Mathf.Clamp((leg.end.position.y - transform.position.y - 0.02f) / 0.2f, 0f, 1f);
+        if (toe.y < -low) toe = (Flat(toe).normalized * Mathf.Sqrt(1f - low * low) + Vector3.down * low);       // not into the ground
+        Vector3 up = Vector3.ProjectOnPlane(shin + Vector3.up * 0.2f, toe);
+        Quaternion q = Quaternion.LookRotation(toe, up.sqrMagnitude > 1e-4f ? up : pole) * rig.footRef[i];
+        q = Quaternion.Slerp(leg.foot.rotation, q, w);
+        if (getUpT > Time.deltaTime * 1.5f) q = Quaternion.Slerp(getUpFoot[i], q, 1f - Mathf.Exp(-Time.deltaTime * 14f));
+        getUpFoot[i] = q;
+        leg.foot.SetPositionAndRotation(leg.end.position, q);
     }
 
     void LimpHand(Arm arm, float side, Vector3 target, Vector3 fingersLocal, float w)
@@ -461,7 +548,7 @@ public partial class AstronautController
         var cam = View;
         if (cam == null) return;
         ApplyZoom(cam, 1f);
-        if (view == ViewMode.FirstPerson) { cam.transform.SetPositionAndRotation(Look.position, Look.rotation); return; }
+        if (view == ViewMode.FirstPerson) { CameraTo(cam, 2, Look.position, Look.rotation); return; }
         Vector3 pivot = HipsPosition + Vector3.up * 0.45f;
         if (limp == LimpState.GettingUp)
         {
@@ -481,7 +568,7 @@ public partial class AstronautController
             if (h.collider == cc || h.collider.transform.IsChildOf(transform) || h.distance <= 0) continue;
             near = Mathf.Min(near, Mathf.Max(0.3f, h.distance - 0.05f));
         }
-        cam.transform.SetPositionAndRotation(pivot + dir / dist * near, q);
+        CameraTo(cam, 3, pivot + dir / dist * near, q);
     }
 
     /// <summary>Stand up at once, no animation (teleports, a new world).</summary>
