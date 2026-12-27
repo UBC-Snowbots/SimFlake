@@ -11,6 +11,8 @@ namespace SimFlake.Audio
     ///   - It lands somewhere (<c>spot</c> 0..1, random by default): modes with a node near it stay weaker, so no two hits are the same.
     ///   - A share <c>click</c> of its energy is the thump of the contact itself: one smooth cycle as long as the contact.
     ///   - Each member of a train (one lug, one commutator bar) has its own strength and place, the same every turn.
+    ///   - Nothing pushes air below its lowest mode: a decaying sine that starts at 0 leans to one side, and a train of them added up to a rumble (60 % of a
+    ///     stepper's sound under 200 Hz). A second-order high-pass at 0.7 x the lowest mode takes it out, as a small source's radiation does.
     /// cfg: click share, members per turn, how much they differ (0..1), then f, tau, gain per mode.
     /// Targets: train Hz, train watts, train tc (s), scale (x every mode's Hz), damp (x every decay: a hand on it).
     /// </summary>
@@ -25,7 +27,7 @@ namespace SimFlake.Audio
         readonly Knock[] knocks = new Knock[24]; int nKnocks;
         readonly int[] hitAt = new int[MaxHits]; readonly float[][] hitAmp = new float[MaxHits][]; int nHits;
         readonly float[] pattern, offset; double trainT; int member;
-        float energy;
+        float energy; readonly float lowest = float.MaxValue; float h1, h2;
 
         internal static float[] Cfg(float click, int perRev, float differ, float[] modes)
         {
@@ -36,7 +38,7 @@ namespace SimFlake.Audio
         {
             m = (cfg.Length - 3) / 3;
             f = new float[m]; tau = new float[m]; g = new float[m]; y1 = new float[m]; y2 = new float[m]; w = new float[m];
-            for (int i = 0; i < m; i++) { f[i] = cfg[3 + 3 * i]; tau[i] = cfg[4 + 3 * i]; g[i] = cfg[5 + 3 * i]; }
+            for (int i = 0; i < m; i++) { f[i] = cfg[3 + 3 * i]; tau[i] = cfg[4 + 3 * i]; g[i] = cfg[5 + 3 * i]; if (f[i] < lowest) lowest = f[i]; }
             for (int i = 0; i < MaxHits; i++) hitAmp[i] = new float[m];
             p[TrainTc] = 0.0005f; p[Scale] = 1; p[Damp] = 1;
             int per = Math.Max(1, Math.Min((int)cfg[1], 256)); pattern = new float[per]; offset = new float[per];
@@ -152,6 +154,13 @@ namespace SimFlake.Audio
                 y1[i] = z1; y2[i] = z2; float q = Math.Abs(z1) + Math.Abs(z2); if (q > peak) peak = q;
             }
             energy = peak;
+            if (peak > 0 || Math.Abs(h1) + Math.Abs(h2) > 1e-8f)
+            {
+                double t = Math.Tan(Math.PI * Math.Min(Math.Max(0.7f * lowest * scale, 5f), 0.4f * sr) / sr);
+                float k1 = (float)(1 / (1 + t * (t + 1.41421))), k2 = (float)t * k1, k3 = (float)t * k2, i1 = h1, i2 = h2;
+                for (int k = 0; k < n; k++) { float v3 = o[k] - i2, v1 = k1 * i1 + k2 * v3, v2 = i2 + k2 * i1 + k3 * v3; i1 = 2 * v1 - i1; i2 = 2 * v2 - i2; o[k] -= 1.41421f * v1 + v2; }
+                if (float.IsNaN(i1 + i2)) i1 = i2 = 0; h1 = i1; h2 = i2;
+            }
             if (feed) Array.Clear(input, 0, input.Length);
             for (int j = nKnocks - 1; j >= 0; j--)
             {
