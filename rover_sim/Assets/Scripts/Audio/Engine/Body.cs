@@ -27,7 +27,8 @@ namespace SimFlake.Audio
         readonly Knock[] knocks = new Knock[24]; int nKnocks;
         readonly int[] hitAt = new int[MaxHits]; readonly float[][] hitAmp = new float[MaxHits][]; int nHits;
         readonly float[] pattern, offset; double trainT; int member;
-        readonly float[] drive = new float[Synth.Block]; float energy; readonly float lowest = float.MaxValue; float h1, h2;
+        float energy; readonly float lowest = float.MaxValue; float h1, h2;
+        readonly double[] ca, cb, cs;                            // this block's coefficients per mode
 
         internal static float[] Cfg(float click, int perRev, float differ, float[] modes)
         {
@@ -37,7 +38,7 @@ namespace SimFlake.Audio
         public Body(int part, float[] cfg) : base(Kind.Body, part, cfg, 5)
         {
             m = (cfg.Length - 3) / 3;
-            f = new float[m]; tau = new float[m]; g = new float[m]; y1 = new float[m]; y2 = new float[m]; w = new float[m];
+            f = new float[m]; tau = new float[m]; g = new float[m]; y1 = new float[m]; y2 = new float[m]; w = new float[m]; ca = new double[m]; cb = new double[m]; cs = new double[m];
             for (int i = 0; i < m; i++) { f[i] = cfg[3 + 3 * i]; tau[i] = cfg[4 + 3 * i]; g[i] = cfg[5 + 3 * i]; if (f[i] < lowest) lowest = f[i]; }
             for (int i = 0; i < MaxHits; i++) hitAmp[i] = new float[m];
             p[TrainTc] = 0.0005f; p[Scale] = 1; p[Damp] = 1;
@@ -68,6 +69,38 @@ namespace SimFlake.Audio
 
         internal void Feed(float[] x, int n, float gain) { for (int i = 0; i < n; i++) input[i] += x[i] * gain; fed = true; }
 
+        /// <summary>Power gain for something fed into it (<see cref="Feed"/>) at this pitch.</summary>
+        internal float Gain(float hz, float sr) { float r = Response(hz, sr); if (feedNorm <= 0) feedNorm = Norm(sr); return r * respScale * feedNorm * feedNorm; }
+        // shaken by white noise, the modes together give back the noise's own RMS
+        float Norm(float sr) { double e = 0; for (int i = 0; i < m; i++) e += g[i] * g[i] * tau[i] * sr / 4; return e > 0 ? 1f / (float)Math.Sqrt(e) : 0; }
+
+        // power response on a grid of 1/24 octaves from 40 Hz, mean 1 over 150 Hz .. 5 kHz (per octave)
+        float[] resp; float respScale; const int PerOctave = 24, RespN = 205;
+        /// <summary>How much louder (power) a steady tone of <paramref name="hz"/> comes out through this body than on average.</summary>
+        internal float Response(float hz, float sr)
+        {
+            if (resp == null)
+            {
+                var r = new float[RespN]; double sum = 0, low = Math.Max(0.7 * lowest, 5); int cnt = 0;
+                for (int k = 0; k < RespN; k++)
+                {
+                    double fk = 40 * Math.Pow(2, k / (double)PerOctave), th = 2 * Math.PI * fk / sr, c1 = Math.Cos(th), s1 = Math.Sin(th), c2 = Math.Cos(2 * th), s2 = Math.Sin(2 * th), re = 0, im = 0;
+                    for (int i = 0; i < m; i++)
+                    {
+                        double t0 = 2 * Math.PI * f[i] / sr, q = Math.Exp(-1.0 / (Math.Max(tau[i], 1e-4f) * sr)), a1 = 2 * q * Math.Cos(t0), a2 = -q * q;
+                        double dr = 1 - a1 * c1 - a2 * c2, di = a1 * s1 + a2 * s2, n = Math.Sin(t0) * g[i] / (dr * dr + di * di);
+                        re += n * dr; im -= n * di;
+                    }
+                    double u = Math.Pow(fk / low, 4); r[k] = (float)((re * re + im * im) * u / (1 + u)); if (fk >= 150 && fk <= 5000) { sum += r[k]; cnt++; }
+                }
+                float inv = (float)(cnt / Math.Max(sum, 1e-30)); for (int k = 0; k < RespN; k++) r[k] *= inv; respScale = 1f / inv;
+                resp = r;
+            }
+            float x = (float)Math.Log(Math.Max(hz / Math.Max(p[Scale], 0.01f), 40f) / 40f, 2) * PerOctave;
+            int j = (int)x; if (j >= RespN - 1) return resp[RespN - 1];
+            return resp[j] + (resp[j + 1] - resp[j]) * (x - j);
+        }
+
         void Place(float joules, float tc, float spot, bool strike, int at, float vol, float scale, float damp, float sr, Synth s)
         {
             if (spot < 0) spot = s.Rand01();
@@ -96,6 +129,46 @@ namespace SimFlake.Audio
             }
         }
 
+        void Peak(int i, ref float peak) { if (float.IsNaN(y1[i])) y1[i] = y2[i] = 0; float q = Math.Abs(y1[i]) + Math.Abs(y2[i]); if (q > peak) peak = q; }
+
+        // modes i and j (i == j: just the one) over n samples, struck by the hits, shaken by the input. Doubles: Mono computes in them anyway
+        unsafe void Ring(int i, int j, float[] o, int n, bool feed)
+        {
+            double a1 = ca[i], a2 = cb[i], b1 = ca[j], b2 = cb[j], x1 = y1[i], x2 = y2[i], z1 = i == j ? 0 : y1[j], z2 = i == j ? 0 : y2[j];
+            double fa = feed ? cs[i] * g[i] * feedNorm : 0, fb = feed && i != j ? cs[j] * g[j] * feedNorm : 0;
+            int k = 0, h = 0;
+            fixed (float* po = o, pin = input)
+                while (k < n)
+                {
+                    while (h < nHits && hitAt[h] <= k)
+                    {
+                        // struck at sample k: that is an input to it (added into the state before the step)
+                        kickA += cs[i] * hitAmp[h][i]; if (i != j) kickB += cs[j] * hitAmp[h][j]; h++;
+                    }
+                    int end = h < nHits ? hitAt[h] : n;
+                    if (kickA != 0 || kickB != 0)
+                    {
+                        double x = a1 * x1 + a2 * x2 + fa * pin[k] + kickA, z = b1 * z1 + b2 * z2 + fb * pin[k] + kickB;
+                        x2 = x1; x1 = x; z2 = z1; z1 = z; po[k] += (float)(x + z); kickA = kickB = 0; k++;
+                    }
+                    if (feed)
+                        for (; k + 1 < end; k += 2)
+                        {
+                            double u = pin[k]; x2 = a1 * x1 + a2 * x2 + fa * u; z2 = b1 * z1 + b2 * z2 + fb * u; po[k] += (float)(x2 + z2);
+                            u = pin[k + 1]; x1 = a1 * x2 + a2 * x1 + fa * u; z1 = b1 * z2 + b2 * z1 + fb * u; po[k + 1] += (float)(x1 + z1);
+                        }
+                    else
+                        for (; k + 1 < end; k += 2)
+                        {
+                            x2 = a1 * x1 + a2 * x2; z2 = b1 * z1 + b2 * z2; po[k] += (float)(x2 + z2);
+                            x1 = a1 * x2 + a2 * x1; z1 = b1 * z2 + b2 * z1; po[k + 1] += (float)(x1 + z1);
+                        }
+                    for (; k < end; k++) { double x = a1 * x1 + a2 * x2 + fa * pin[k], z = b1 * z1 + b2 * z2 + fb * pin[k]; x2 = x1; x1 = x; z2 = z1; z1 = z; po[k] += (float)(x + z); }
+                }
+            y1[i] = (float)x1; y2[i] = (float)x2; if (i != j) { y1[j] = (float)z1; y2[j] = (float)z2; }
+        }
+        double kickA, kickB;
+
         internal override void Render(float[] o, int n, float sr, float vol, Synth s)
         {
             if (!started)
@@ -110,7 +183,7 @@ namespace SimFlake.Audio
             for (int i = waiting.Count - 1; i >= 0; i--)
             {
                 var e = waiting[i];
-                if (e.delay < dt) { Place(e.a, Math.Max(e.b, 1e-5f), e.c, e.d > 0, Math.Min((int)(e.delay * sr), n - 1), vol, scale, damp, sr, s); waiting[i] = waiting[waiting.Count - 1]; waiting.RemoveAt(waiting.Count - 1); }
+                if (e.delay < dt) { Place(e.a, Math.Max(e.b, 1e-5f), e.c, e.d > 0, Math.Max(0, Math.Min((int)(e.delay * sr), n - 1)), vol, scale, damp, sr, s); waiting[i] = waiting[waiting.Count - 1]; waiting.RemoveAt(waiting.Count - 1); }
                 else { e.delay -= dt; waiting[i] = e; }
             }
             float hz = c[TrainHz] * ps, wt = 0.5f * (c[Watts] + c0[Watts]);
@@ -120,7 +193,7 @@ namespace SimFlake.Audio
                 while (trainT < adv && guard++ < 40)
                 {
                     int k = member; member = member + 1 >= pattern.Length ? 0 : member + 1;
-                    Place(wt / hz * pattern[k] * pattern[k], c[TrainTc], pattern.Length > 1 ? (k * 0.618f) % 1f : -1, false, Math.Min((int)(trainT / hz * sr), n - 1), vol, scale, damp, sr, s);
+                    Place(wt / hz * pattern[k] * pattern[k], c[TrainTc], pattern.Length > 1 ? (k * 0.618f) % 1f : -1, false, Math.Max(0, Math.Min((int)(trainT / hz * sr), n - 1)), vol, scale, damp, sr, s);
                     trainT += 1 + offset[member] - offset[k] + (pattern.Length > 1 ? 0 : cfg[2] * s.RandPm() * 0.3f);
                 }
                 trainT = Math.Max(0, trainT - adv);
@@ -128,30 +201,23 @@ namespace SimFlake.Audio
             bool feed = fed; fed = false;
             if (nHits == 0 && nKnocks == 0 && !feed && energy < 1e-7f) { energy = 0; return; }
 
-            if (feed && feedNorm <= 0)
+            if (feed && feedNorm <= 0) feedNorm = Norm(sr);
+            // the hits in order of time: between two of them the modes just ring (tight loops, two modes at a time)
+            for (int h = 1; h < nHits; h++) { int at = hitAt[h]; var amp = hitAmp[h]; int j = h - 1; while (j >= 0 && hitAt[j] > at) { hitAt[j + 1] = hitAt[j]; hitAmp[j + 1] = hitAmp[j]; j--; } hitAt[j + 1] = at; hitAmp[j + 1] = amp; }
+            float peak = 0; int first = -1; double lim = 0.45 * sr, wsr = 2 * Math.PI / sr;
+            for (int i = 0; i <= m; i++)
             {
-                // shaken by noise, the modes together give back the noise's own RMS
-                double e = 0; for (int i = 0; i < m; i++) e += g[i] * g[i] * tau[i] * sr / 4; feedNorm = e > 0 ? 1f / (float)Math.Sqrt(e) : 0;
-            }
-            float peak = 0;
-            for (int i = 0; i < m; i++)
-            {
-                float fi = f[i] * scale; if (fi > 0.45f * sr || fi < 10) { y1[i] = y2[i] = 0; continue; }
-                bool hit = false; for (int h = 0; h < nHits; h++) if (hitAmp[h][i] > 1e-8f) { hit = true; break; }
-                float z1 = y1[i], z2 = y2[i];
-                if (!hit && !feed && Math.Abs(z1) + Math.Abs(z2) < 1e-8f) { y1[i] = y2[i] = 0; continue; }
-                double th = 2 * Math.PI * fi / sr, r = Math.Exp(-1.0 / (Math.Max(tau[i] * damp, 1e-4f) * sr));
-                float a1 = (float)(2 * r * Math.Cos(th)), a2 = (float)(-r * r), b = (float)Math.Sin(th);
-                if (feed || hit)
+                if (i < m)
                 {
-                    float bf = feed ? b * g[i] * feedNorm : 0; var x = drive;
-                    if (feed) for (int k = 0; k < n; k++) x[k] = bf * input[k]; else Array.Clear(x, 0, n);
-                    if (hit) for (int h = 0; h < nHits; h++) x[hitAt[h]] += b * hitAmp[h][i];
-                    for (int k = 0; k < n; k++) { float y = a1 * z1 + a2 * z2 + x[k]; z2 = z1; z1 = y; o[k] += y; }
+                    double fi = f[i] * scale; if (fi > lim || fi < 10) { y1[i] = y2[i] = 0; continue; }
+                    bool hit = false; for (int h = 0; h < nHits; h++) if (hitAmp[h][i] > 1e-8f) { hit = true; break; }
+                    if (!hit && !feed && Math.Abs(y1[i]) + Math.Abs(y2[i]) < 1e-8f) { y1[i] = y2[i] = 0; continue; }
+                    double th = wsr * fi, r = Math.Exp(-1.0 / (Math.Max(tau[i] * damp, 1e-4f) * sr));
+                    ca[i] = 2 * r * Math.Cos(th); cb[i] = -r * r; cs[i] = Math.Sin(th);
+                    if (first < 0) { first = i; continue; }
+                    Ring(first, i, o, n, feed); Peak(first, ref peak); Peak(i, ref peak); first = -1;
                 }
-                else for (int k = 0; k < n; k++) { float y = a1 * z1 + a2 * z2; z2 = z1; z1 = y; o[k] += y; }
-                if (float.IsNaN(z1)) z1 = z2 = 0;
-                y1[i] = z1; y2[i] = z2; float q = Math.Abs(z1) + Math.Abs(z2); if (q > peak) peak = q;
+                else if (first >= 0) { Ring(first, first, o, n, feed); Peak(first, ref peak); }
             }
             energy = peak;
             if (peak > 0 || Math.Abs(h1) + Math.Abs(h2) > 1e-8f)

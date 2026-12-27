@@ -27,7 +27,8 @@ namespace SimFlake.Audio
         /// <summary>s, time constant of the glide to a new target.</summary>
         public float glide = 0.006f;
         /// <summary>A <see cref="Body"/> of the same synth this voice also shakes (-1 none): a share <see cref="wet"/> (0..1) of it is
-        /// heard through that body's resonances (a motor heard through its housing), the rest directly.</summary>
+        /// heard through that body's resonances (a motor heard through its housing), the rest directly. Negative (tones only, see
+        /// <see cref="Synth.Colour"/>): -wet of it follows the body's response as plain gains, nothing is sent into the body. Over 1 (noise only, <see cref="Synth.Rub"/>): share = wet - 1, level matched.</summary>
         public int into = -1; public float wet;
 
         internal readonly ConcurrentQueue<Ev> events = new ConcurrentQueue<Ev>();
@@ -137,6 +138,14 @@ namespace SimFlake.Audio
         /// <summary>Let a share of a voice shake a body of this synth.</summary>
         public T Through<T>(T v, Body b, float wet) where T : Voice { v.into = voices.IndexOf(b); v.wet = wet; return v; }
 
+        /// <summary>Noise heard through a body, its level kept: however narrow or low the noise, the watts asked for come out (plain
+        /// <see cref="Through{T}"/> keeps them only for white noise: a rumble fed into low modes comes out 15 dB up).</summary>
+        public Noise Rub(Noise v, Body b, float share) { v.into = voices.IndexOf(b); v.wet = 1 + Math.Min(Math.Max(share, 0.001f), 1); return v; }
+        /// <summary>Tones heard through a body, the cheap way: as they sweep, each partial swells and fades with the body's response at its
+        /// pitch (one table look-up a block, no filter per sample), and the body stays free to rest. Averaged over a sweep the watts stay
+        /// what was asked for. Right for tones that glide slower than the modes decay: all shafts.</summary>
+        public Orders Colour(Orders v, Body b, float share) { v.into = voices.IndexOf(b); v.wet = -Math.Min(Math.Max(share, 0), 1); return v; }
+
         public void Silence() { foreach (var v in voices) v.Silence(); }
 
         /// <summary>Upper estimate of the pressure (Pa RMS at 1 m) the continuous voices make now, and whether anything rings.</summary>
@@ -168,20 +177,24 @@ namespace SimFlake.Audio
                         if (v is Body != (pass == 1)) continue;
                         float vol = Volume(v.part);
                         Array.Clear(tmp, 0, n);
+                        if (v is Orders t) t.colour = v.wet < 0 && v.into >= 0 && v.into < voices.Count ? voices[v.into] as Body : null;
                         v.Render(tmp, n, sr, vol, this);
                         float dry = 1;
                         if (v.into >= 0 && v.wet > 0 && v.into < voices.Count && voices[v.into] is Body b)
                         {
-                            float g = (float)Math.Sqrt(v.wet); dry = (float)Math.Sqrt(1 - v.wet);
+                            float share = v.wet > 1 ? v.wet - 1 : v.wet, g = (float)Math.Sqrt(share); dry = (float)Math.Sqrt(1 - share);
+                            if (v.wet > 1 && v is Noise nv) g *= nv.match;
                             // (a silent voice must not keep the body busy)
                             bool any = false; for (int i = 0; i < n && !any; i++) any = tmp[i] != 0;
                             if (any) b.Feed(tmp, n, g);
                         }
-                        for (int i = 0; i < n; i++) o[i] += tmp[i] * dry;
+                        Mix(o, tmp, n, dry);
                         if (stems != null) { var st = stems[v.part]; float g = dry * stemGain; for (int i = 0; i < n; i++) st[stemAt + i] += tmp[i] * g; }
                     }
             }
         }
+
+        static unsafe void Mix(float[] o, float[] x, int n, float g) { double k = g; fixed (float* po = o, px = x) for (int i = 0; i < n; i++) po[i] += (float)(px[i] * k); }
 
         // ---- sine table (14 bits of a 32-bit phase that wraps by itself) ----
         internal const int TableShift = 18;

@@ -17,6 +17,13 @@ static class EngineTest
         foreach (var hz in new[] { 60f, 700f, 5000f }) { var s = new Synth(4); var v = s.AddNoise(0, hz, 0.8f, hz * 1.5f); v.Set(hz, 1e-6f); var x = Mono(s, 6); Wav.Write(d + $"noise{hz}.wav", x); Check($"noise {hz} dB", Wav.Spl(Wav.Rms(x, SR)), spl, 0.7); }
         { var s = new Synth(5); var v = s.AddBody(0, 0.2f, 170, 0.12f, 1, 520, 0.08f, 0.7f, 1450, 0.04f, 0.4f, 3100, 0.02f, 0.25f, 4870, 0.012f, 0.15f); for (int i = 0; i < 12; i++) v.Hit(1e-7f, i < 6 ? 0.0002f : 0.002f, 0.2f + 0.4f * i); var x = Mono(s, 6); Wav.Write(d + "body_hits.wav", x); Check("body hits uJ", Joules(x) * 1e6, 1.2, 0.15); }
         { var s = new Synth(5); var v = s.AddTrainBody(0, 0.1f, 24, 0.4f, 550, 0.006f, 1, 1500, 0.003f, 0.5f); v.Train(31, 1e-6f, 0.0008f); var x = Mono(s, 6); Wav.Write(d + "body_train.wav", x); Check("train dB", Wav.Spl(Wav.Rms(x, SR)), spl, 2.5); }
+        {   // through a body: a tone keeps its level on average over the pitches it slides through, a deep noise keeps its level (Colour, Rub)
+            var modes = new[] { 165f, 0.03f, 0.5f, 440f, 0.012f, 0.8f, 900f, 0.006f, 1f, 1760f, 0.003f, 0.9f, 3500f, 0.0016f, 0.5f };
+            var s = new Synth(12); var b = s.AddBody(0, 0.2f, modes); var v = s.AddOrders(0, 0, 0, 1, 1); s.Colour(v, b, 0.8f); var x = new float[SR * 8]; var blk = new float[Synth.Block];
+            for (int k = 0; k + blk.Length <= x.Length; k += blk.Length) { v.Set(150 * (float)Math.Pow(33, k / (double)x.Length), 1e-6f); s.Render(blk, blk.Length, SR); blk.CopyTo(x, k); }
+            Wav.Write(d + "colour.wav", x); Check("tone sweep through a body dB", Wav.Spl(Wav.Rms(x, 0)), spl, 1.5);
+            foreach (var hz in new[] { 200f, 700f }) { s = new Synth(13); b = s.AddBody(0, 0.2f, modes); var q = s.AddNoise(0, hz, 0.5f, 2.2f * hz); s.Rub(q, b, 0.5f); q.Set(hz, 1e-6f); x = Mono(s, 6); Wav.Write(d + $"rub{hz}.wav", x); Check($"noise {hz} rubbing a body dB", Wav.Spl(Wav.Rms(x, SR)), spl, 1.5); }
+        }
         foreach (var rate in new[] { 20f, 200f, 2000f }) { var s = new Synth(6); var v = s.AddGrains(0, 0.6f, 1.2f); v.Set(rate, 1e-6f, 900, 0.5f); var x = Mono(s, 10); Wav.Write(d + $"grains{rate}.wav", x); Check($"grains {rate}/s dB", Wav.Spl(Wav.Rms(x, SR)), rate < 30 ? spl - 1.8 : spl, 2); }
         { var s = new Synth(7); var v = s.AddGrains(0, 0.7f, 1f); v.Shower(1e-6f, 80, 0.12f, 1200); var x = Mono(s, 1); Wav.Write(d + "shower.wav", x); Check("shower uJ", Joules(x) * 1e6, 1, 0.5); }
         { var s = new Synth(8); var v = s.AddPuff(0, 0.7f); for (int i = 0; i < 8; i++) v.Blow(1e-6f, 0.02f, 0.08f, 900, 300, i * 0.6f); var x = Mono(s, 5); Wav.Write(d + "puff.wav", x); Check("puff uJ", Joules(x) * 1e6, 8, 2.2); }

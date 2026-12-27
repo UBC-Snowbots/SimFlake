@@ -32,10 +32,10 @@ namespace SimFlake.Audio
             float x = Math.Min(2.2f, Math.Max(-2.2f, s.Gauss())), k = (float)Math.Pow(2, cfg[0] * x);
             float f = Math.Min(Math.Max(hz * k * Synth.PitchScale, 40f), 0.42f * sr), tau = Math.Max(cfg[1], 0.3f) / f;
             // size: energy exponential (amplitude Rayleigh), the low ones heavier. Capped: no freak grain that crackles
-            float e = Math.Min(4f, -(float)Math.Log(1e-6 + s.Rand01())) * (float)Math.Pow(k, -0.8);
+            float e = Math.Min(4f, Math.Max(0f, -(float)Math.Log(1e-6 + s.Rand01()))) * (float)Math.Pow(k, -0.8);
             float amp = (float)Math.Sqrt(joules * e * RhoC / (Math.PI * tau)) * vol * (s.Rand01() < 0.5f ? -1 : 1);
             double th = 2 * Math.PI * f / sr, r = Math.Exp(-1.0 / (tau * sr));
-            g[ng++] = new G { a1 = (float)(2 * r * Math.Cos(th)), a2 = (float)(-r * r), y1 = 0, y2 = -(float)(amp * Math.Sin(th) / (r * r)), at = at, left = 6.5f * tau * sr };
+            g[ng++] = new G { a1 = (float)(2 * r * Math.Cos(th)), a2 = (float)(-r * r), y1 = 0, y2 = -(float)(amp * Math.Sin(th) / (r * r)), at = at, left = 5f * tau * sr };
         }
 
         internal override void Render(float[] o, int n, float sr, float vol, Synth s)
@@ -59,14 +59,22 @@ namespace SimFlake.Audio
                 float cl = c[Cluster];
                 if (cl > 0) { if (s.Rand01() < 0.05f) burstTo = s.Rand01() < 0.35f ? 1 + 2 * cl : 1 - 0.7f * cl; burst += (burstTo - burst) * 0.15f; rate *= Math.Max(0.1f, burst); }
                 rate = Math.Max(rate, 1f); float gap = sr / rate, t = next * gap, je = w / Math.Max(Math.Min(c[Rate], MaxRate), 30f);   // at least 30/s: a trickle of power is never a few big cracks
-                while (t < n) { Start(je, c[Hz], (int)t, sr, vol, s); t += gap * -(float)Math.Log(1e-6 + s.Rand01()); }
+                while (t < n) { Start(je, c[Hz], Math.Max(0, (int)t), sr, vol, s); t += gap * Math.Max(0, -(float)Math.Log(1e-6 + s.Rand01())); }
                 next = (t - n) / gap;
             }
             for (int j = ng - 1; j >= 0; j--)
             {
-                ref G q = ref g[j]; float y1 = q.y1, y2 = q.y2, a1 = q.a1, a2 = q.a2;
-                for (int i = q.at; i < n; i++) { float y = a1 * y1 + a2 * y2; y2 = y1; y1 = y; o[i] += y; }
-                q.y1 = y1; q.y2 = y2; q.left -= n - q.at; q.at = 0;
+                ref G q = ref g[j]; double y1 = q.y1, y2 = q.y2, a1 = q.a1, a2 = q.a2;
+                unsafe
+                {
+                    fixed (float* po = o)
+                    {
+                        int i = q.at;
+                        for (; i + 1 < n; i += 2) { y2 = a1 * y1 + a2 * y2; po[i] += (float)y2; y1 = a1 * y2 + a2 * y1; po[i + 1] += (float)y1; }
+                        for (; i < n; i++) { double y = a1 * y1 + a2 * y2; y2 = y1; y1 = y; po[i] += (float)y; }
+                    }
+                }
+                q.y1 = (float)y1; q.y2 = (float)y2; q.left -= n - q.at; q.at = 0;
                 if (q.left <= 0) g[j] = g[--ng];
             }
         }

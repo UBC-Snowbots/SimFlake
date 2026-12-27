@@ -65,7 +65,7 @@ namespace SimFlake.Audio
             if (occ > 0) fc = Math.Min(fc, 12000f * (float)Math.Pow(0.05, occ));
             float al = fc > 0.45f * sr ? 1 : 1f - (float)Math.Exp(-2 * Math.PI * fc / sr), og = 1 - 0.6f * occ, lp = air;
             int w = at;
-            for (int i = 0; i < n; i++) { lp += (block[i] - lp) * al; float v = lp * og; line[w] = v; w = (w + 1) & Mask; send[i] += v * roomGain; }
+            w = Store(w, n, ref lp, al, og, send, roomGain);
             air = float.IsNaN(lp) ? 0 : lp;
 
             // four paths: straight and off the ground, to the left and right ear
@@ -86,22 +86,16 @@ namespace SimFlake.Audio
             inv *= 1f - (float)Math.Exp(-n / (Follow * sr));
             float k0 = (To(t0) - d0) * inv, k1 = (To(t1) - d1) * inv, k2 = (To(t2) - d2_) * inv, k3 = (To(t3) - d3) * inv;
             float h0 = (g1 - G0) * inv, h1 = (g1 - G1) * inv, h2 = (g2 - G2) * inv, h3 = (g2 - G3) * inv;
-            int b0 = at;
-            for (int i = 0; i < n; i++)
+            // each path into its own buffer, then the head
+            Along(pathL, at - (double)d0, 1 - (double)k0, G0, h0, n, true); Along(pathR, at - (double)d1, 1 - (double)k1, G1, h1, n, true);
+            if (g2 > 0 || G2 > 0)
             {
-                d0 += k0; d1 += k1; G0 += h0; G1 += h1;
-                float x = Read(b0 + i, d0) * G0, y = Read(b0 + i, d1) * G1;
-                if (g2 > 0 || G2 > 0)
-                {
-                    d2_ += k2; d3 += k3; G2 += h2; G3 += h3;
-                    gLpL += (Read(b0 + i, d2_) * G2 - gLpL) * gl; gLpR += (Read(b0 + i, d3) * G3 - gLpR) * gl; x += gLpL; y += gLpR;
-                }
-                float ol = bl0 * x + bl1 * hxL - a1 * hsL; hxL = x; hsL = ol;
-                float or = br0 * y + br1 * hxR - a1 * hsR; hxR = y; hsR = or;
-                L[i] += ol; R[i] += or;
+                Along(bounce, at - (double)d2_, 1 - (double)k2, G2, h2, n, false); gLpL = LowInto(pathL, bounce, gLpL, gl, n);
+                Along(bounce, at - (double)d3, 1 - (double)k3, G3, h3, n, false); gLpR = LowInto(pathR, bounce, gLpR, gl, n);
             }
+            hsL = Head(pathL, L, hsL, ref hxL, bl0, bl1, a1, n); hsR = Head(pathR, R, hsR, ref hxR, br0, br1, a1, n);
             if (float.IsNaN(hsL + hsR + gLpL + gLpR)) hsL = hsR = gLpL = gLpR = hxL = hxR = 0;
-            del[0] = d0; del[1] = d1; del[2] = d2_; del[3] = d3; gain[0] = G0; gain[1] = G1; gain[2] = G2; gain[3] = G3;
+            del[0] = d0 + k0 * n; del[1] = d1 + k1 * n; del[2] = d2_ + k2 * n; del[3] = d3 + k3 * n; gain[0] = G0 + h0 * n; gain[1] = G1 + h1 * n; gain[2] = G2 + h2 * n; gain[3] = G3 + h3 * n;
             at = w; placed = true;
 
             float Path(Vector3 a, Vector3 b) { float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z; return (float)Math.Sqrt(x * x + y * y + z * z); }
@@ -110,14 +104,36 @@ namespace SimFlake.Audio
             float To(float m) => Math.Min(Math.Max(m, 0) / c * sr + 2f, N - Synth.Block - 8);
         }
 
-        // cubic (Hermite) read, 'back' samples behind sample i
-        float Read(int i, float back)
+        readonly float[] pathL = new float[Synth.Block], pathR = new float[Synth.Block], bounce = new float[Synth.Block];
+
+        // n samples out of the delay line from x0 + step on, moving step a sample (Doppler), level gliding: cubic (Hermite) or straight between samples
+        unsafe void Along(float[] o, double x0, double step, double g, double dg, int n, bool cubic)
         {
-            float x = i - back; int k = (int)Math.Floor(x); float f = x - k; var b = line;
-            float ym = b[(k - 1) & Mask], y0 = b[k & Mask], y1 = b[(k + 1) & Mask], y2 = b[(k + 2) & Mask];
-            float c1 = 0.5f * (y1 - ym), c2 = ym - 2.5f * y0 + 2 * y1 - 0.5f * y2, c3 = 0.5f * (y2 - ym) + 1.5f * (y0 - y1);
-            return ((c3 * f + c2) * f + c1) * f + y0;
+            // where it is as an integer sample + a fraction in 32.32: no floor, no rounding calls per sample
+            long at32 = (long)((x0 + step - 1 + 2 * N) * 4294967296.0), st = (long)(step * 4294967296.0); const double F = 1 / 2147483648.0;
+            fixed (float* b = line, po = o)
+                if (cubic)
+                    for (int i = 0; i < n; i++)
+                    {
+                        int k = (int)(at32 >> 32); double f = (int)((at32 >> 1) & 0x7fffffff) * F, ym = b[(k - 1) & Mask], y0 = b[k & Mask], y1 = b[(k + 1) & Mask], y2 = b[(k + 2) & Mask]; at32 += st; g += dg;
+                        double c1 = 0.5 * (y1 - ym), c3 = 0.5 * (y2 - ym) + 1.5 * (y0 - y1), c2 = y1 - y0 - c1 - c3;
+                        po[i] = (float)((((c3 * f + c2) * f + c1) * f + y0) * g);
+                    }
+                else
+                    for (int i = 0; i < n; i++) { int k = (int)(at32 >> 32); double y0 = b[k & Mask]; g += dg; po[i] = (float)((y0 + (b[(k + 1) & Mask] - y0) * ((int)((at32 >> 1) & 0x7fffffff) * F)) * g); at32 += st; }
         }
+
+        unsafe int Store(int w, int n, ref float low, float al, float og, float[] send, float room)
+        {
+            double y = low, a = al, g = og, q = room;
+            fixed (float* pb = block, pl = line, ps = send)
+                for (int i = 0; i < n; i++) { y += (pb[i] - y) * a; double v = y * g; pl[w] = (float)v; w = (w + 1) & Mask; if (room > 0) ps[i] += (float)(v * q); }
+            low = (float)y; return w;
+        }
+
+        static unsafe float LowInto(float[] o, float[] x, float y0, float k, int n) { double y = y0, a = k; fixed (float* po = o, px = x) for (int i = 0; i < n; i++) { y += (px[i] - y) * a; po[i] += (float)y; } return (float)y; }
+        static unsafe float Head(float[] x, float[] o, float y0, ref float x1, float b0, float b1, float a1, int n)
+        { double y = y0, xp = x1, c0 = b0, c1 = b1, c2 = a1; fixed (float* px = x, po = o) for (int i = 0; i < n; i++) { double v = px[i]; y = c0 * v + c1 * xp - c2 * y; xp = v; po[i] += (float)y; } x1 = (float)xp; return (float)y; }
     }
 
     /// <summary>The listener's head: where, which way is right, on what ground, in what helmet.</summary>
