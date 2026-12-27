@@ -76,14 +76,39 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   chest, muzzle 25 deg down; 40 % of that in first person). A shot brings the gun straight up to the hip pose for 1 s
   (`raisedAt`: the bore points where the shot goes). `ActorItem.HandsStayRunning` (guns, hammer) keeps the hands on the item
   in the parkour sprint / jog. The hammer's carry moves with the chest too.
-  **Known, not fixed:** the shotguns' hip hold (standing) is out of these arms' reach: the left wrist is 19 cm (double) /
-  23 cm (Mossberg) short of the forend. Port arms fits (0 cm); the standing hold would need a new pose.
   Test: `-batchmode --world ChassisPlayground --gun-run-shots <dir> [--gun-run-only double,pump,pistol]` runs with each gun
   at the normal run and the parkour sprint, pictures from a pacing side camera and first person (`tools/gun_anim_sheet.sh`),
   `[GunRun]` lines (wrist slide on the gun, left wrist short of the forend, bob against chest / ground, swing, chest twist,
   inertia, hold geometry in the eye frame); exit 1 on a hand off its gun by > 3 cm. Before: double / pump left hand 9 cm
   slide at a run, both hands 41-70 cm off every gun in the sprint; gun yaw swing ~0. After: 0 cm everywhere (pump sprint
   needed the reach guard), yaw swing 4-8 deg at a run, muzzle dip +-2 deg per stride at a run, +-5 deg sprinting.
+  **How the guns move** (2026-12-27; `Actors/GunHold.cs`, `GunStow.cs`, the "standing behind a gun" part of `AstronautCarry.cs`):
+  - *Stance.* These arms are 0.42 m; square to the target the left wrist was 19 cm (double) / 23-29 cm (Mossberg) short of the forend.
+    A gun gives a `BodyHold` (`IHeldGun.Hold`) and `AstronautController.HoldStance` bends the body to it before the hands are
+    placed: long guns turn the upper body side-on (ready 28 / 40 deg, aiming 40 / 54 deg: double / pump), reach the left shoulder
+    blade forward (18-34 deg), lean in, tip the head to the stock and move the eye 3.5 cm over it; the head keeps looking
+    ahead. The pistol stays square, leaning 2-5 deg. What is left out of reach is taken by drawing the gun back along its bore
+    (`LastPullBack`, 2-7 cm; aiming: along the line of sight). `UpdateCarry` follows the chest as it was before the stance.
+  - *Time laws.* `Blend` = a minimum-jerk ramp with a spring behind it (runs 2-4 % past, settles; reversible any time): aim, load,
+    draw, the pistol's work poses. `HandPath` = quintic through several places (shells, magazine). `HandTrack` = when a hand's
+    job changes it starts from the place and speed it had. `GunSprings` = recoil and jolts, lag behind the look, breathing and drift.
+  - *Recoil* from momentum: 12 ga ~14 N s into gun + hands (+ 6 kg of shoulder when aimed): 2.7 m/s back at the hip, ~1.2 aimed;
+    muzzle rise from the bore's height over the hold and the gun's inertia (double 6 rad/s, pump 2.7, x 0.6 aimed), then a spring
+    (14-18 rad/s, damping 0.5). The chest gives a few ms later (`BodyHold.push`), the view kicks ~2 deg (pistol 0.8). The parts
+    push too: barrels dropping onto their stop, shells seating, the latch, the pump at its stops, the magazine, the slide home.
+    The M1911's own recoil and slide model are unchanged. All estimates.
+  - *Where shots go* has not changed: pellets go to the aim point (limited to 8 deg from the bore without sway and lag), the
+    .45 along its bore. LMB while a gun is still coming up (drawn, run carry, loading) waits for it: ~0.1-0.2 s, then fires.
+  - *Hands*: shells lie in the fingers on the way from the belt and are pushed in by the thumb; the M1911's magazine goes from
+    pouch to well in one sweep, driven home by the heel of the hand; the slide is pulled by an arm that speeds up (14 m/s2 to 0.6 m/s).
+  - `GunMath.OwnDraw` = false: the hands draw and stow (`AstronautHands.cs`), the guns only hold. True = their own draw (`GunStow`).
+  Test: `-batchmode --world WaypointTask --gun-motion <dir> [--gun-motion-only double,pump_load,pistol_rack,...] [--gun-motion-pitch <deg>]`
+  runs every act of the three guns at 60 frames per game second: `[GunMotion]` lines (wrist off its target, slide of the hand on the
+  part it holds, wrist acceleration and jerk, upper-arm and gun steps per frame), a CSV and rows of pictures (first person, right,
+  front left, close); `tools/gun_motion_sheet.sh <dir>` makes contact sheets; `--gun-motion-set Class.field=1,2,3;...` tries a
+  static value without a rebuild.
+  - *Muzzle flash* (`DamageEffects.Muzzle`): A ball of burning gas at the muzzle for 2-3 frames, a tongue of streaks ahead of it, burning powder grains for the 12 gauge, and smoke
+    thrown out fast that the air stops (sizes, speeds and opacity are estimates by eye, not measured).
 - **Health, damage and death** (`ActorHealth`, `Ragdoll`; 2026-12-05): every astronaut (AstronautController adds it) and network
   puppet has hidden health, 100, back to full from nothing in 60 s. Weapons hit body parts: capsules between bones (ray maths,
   no colliders, so lidar / footing / pointing rays don't change), each with its damage per 00-buckshot pellet at full power:
@@ -99,8 +124,8 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   camera only). On a network client it follows the host's body puppet once it arrives (the view holds still until then).
   Tab or V leaves the body and follows the rover. In multiplayer the host decides all of it (`claude/multiplayer.md`, phase 5).
 - **Ragdoll on purpose: K, and getting up** (`Actors/AstronautLimp.cs`, part of `AstronautController`; 2026-12-10): K makes
-  the living astronaut go limp: the same ragdoll as a death (`ActorHealth.MakeRagdoll` -> `Ragdoll.Make`), carrying on at the
-  speed it had (run and drop: it tumbles forward), the item in hand put away, controller / Animator / footprints off. You keep
+  the living astronaut go limp: the same ragdoll as a death (`ActorHealth.MakeRagdoll` -> `Ragdoll.Make`), each part carrying on at the
+  velocity and spin the animation had it at (`TrackMotion` / `PassOnMotion`; a swinging leg swings on), the item in hand put away, controller / Animator / footprints off. You keep
   the body: first person stays in the eyes (the eye's pose on the head bone, the mouse looks round +-90 / +-75 deg), V orbits a
   camera round the hips. Hits still count and push the body (`ActorHealth.Damage` pushes the ragdoll at once); a death while
   limp keeps that ragdoll (no second one); the quick hit reject is centred on the hips (a limp body lies away from its root).
@@ -109,7 +134,7 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   chest's belly side from its pose at going limp), the pelvis is put back where it lay, and a ~2.7 s get-up animation runs.
   The model has no get-up clips: like the mantle, keyframes (`SupineKeys`, `ProneKeys`) of the hip centre (root frame),
   pelvis tilt, spine bend (spread over Abdomen / Torso / Chest), head, ankle targets with knee directions (two-bone IK) and
-  palm-down hand targets, Catmull-Rom between keys, on top of the idle clip; the first 0.45 s blends every bone from the
+  palm-down hand targets, Catmull-Rom between keys, on top of the standing gait pose; the first 0.6 s blends every bone from the
   ragdoll's pose. On the back: prop up on the hands, sit up with the knees drawn in, rock over the feet into a squat (hands
   forward), stand. Face down: push up, hands and knees, kneel on the right knee with the left foot forward (hand on the knee),
   stand. The last key hands back to the clip (weight 0); the item comes back, walking resumes. HUD: RAGDOLL / GETTING UP and
@@ -118,7 +143,8 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   (`LimpPose`); the getting up is the client's own (`claude/multiplayer.md`, phase 5).
   **Test:** `<player> -batchmode --world WaypointTask --ragdoll-shots <dir> [--ragdoll-dt 0.15]` (graphics, no window needed):
   shoved onto the back, running and shoved face down, limp and shot in the thigh (hurt, moved, still gets up), and last killed
-  while limp (same ragdoll, K does nothing). Checks lying (hips < 0.45 m), the side it gets up from, item away and back,
+  while limp (same ragdoll, K does nothing). In this rig the foot bones hang from the root, not the shins (IK targets): `RagdollFeet` holds them on the shins' ends while limp
+  or dead, `GetUpFoot` while getting up; knees and elbows are hinges (straight .. 138 deg). Checks lying (hips < 0.45 m), the side it gets up from, item away and back,
   standing (hips 0.75-1.05 m), walking after; pictures `<case>_up_<ms>.png` (side | front | first person). 2026-12-10: all
   pass; up in ~3.0 s after K (2.7 s animation), hips 0.91-0.93 m after, 1.31 m walked in the next second.
 - **Model:** Quaternius Ultimate Modular Men (CC0, `ThirdParty/Quaternius/UltimateModularMen`, 11 FBX from poly.pizza, 86 MB because each
@@ -157,12 +183,28 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   Test: `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --character-shots <dir>` (windowed): pictures of the tab with
   a few looks (saved in `<dir>`, never the real save), checks the save round-trips and that a newly brought-in astronaut wears it
   (`[CharacterShots]` lines, exit 1 if not).
-- **`AstronautController`:** CharacterController (walk 1.4, run 3.2, crouch 0.7 m/s, jump 0.4 m), PlayableGraph blend of Idle / Walk / Run /
-  Run_Back / Run_Left / Run_Right on one shared phase (cycle rate from each clip's own ground speed, measured from the planted foot by the
-  setup: walk 1.34, run 3.08 m/s). No jump or crouch clips: done after the Animator by IK (hips lowered 0.46 m crouched, two-bone leg IK onto the feet, which
-  also follow slopes; legs tucked in the air). Raised items pull both arms up with arm IK. Head/neck follow the look pitch.
-  First person: the body draws only as a shadow for the view camera (per camera, `Camera.onPreCull`), every other camera sees all of it.
-  Third person (V): over-shoulder camera, `thirdPersonOrbit` for other angles.
+- **`AstronautController`:** CharacterController (walk 1.4, run 3.2, crouch 0.7 m/s, jump 0.4 m). The body is posed in `LateUpdate` in this order:
+  gait (hips, spine, head, legs, arms) -> eyes (`FollowHead`) -> items / poses (arm IK, fingers) -> view camera. First person: the body draws only as a
+  shadow for the view camera (per camera, `Camera.onPreCull`), every other camera sees all of it. Third person (V): over-shoulder camera on a spring
+  (0.075 s sideways, 0.11 s up; closes in on an obstacle at once, backs off at 4/s), V glides between the views in 0.32 s (`CameraTo`), `thirdPersonOrbit` for other angles.
+- **The gait** (`AstronautGait.cs`, part of `AstronautController`; 2026-12-27) is procedural. The clips only give the rig its rest posture and its lengths:
+  `MeasureRig` samples Idle / Walk / Run once per skeleton (cached), so it works on both body types.
+  - **Feet are planted in the world.** A stride clock (`gaitPhase`: left lifts at 0, right at 0.5, a foot swings for `swingShare`) says when, `Predict` where the
+    root will be when the foot lands says where. Between, a Hermite curve from the ankle's velocity at toe-off. On the ground the sole lands heel first, slaps flat and
+    rolls off its toe (toes first backwards and crouched). Walking cadence from the walk ratio (step length / cadence = 0.0065 m per step/min), running 0.68-0.76 s
+    per stride, sideways and backwards shorter and quicker; each step varies a few %. The legs go over from walk to run at 2.05-2.7 m/s.
+  - **Standing:** a foot more than 11 cm or 22 deg from where it should be steps there, one at a time: so stops finish their step and a turn on the spot is stepped
+    round. Head and eyes lead a turn, the chest follows, the hips (`HipYaw`) wait until 38 deg (or 0.9 s) and then come round.
+  - **Ground:** soles lie on the slope, the pelvis comes down for the lower foot before it lands (`needDrop`), the knee never quite straightens (soft limit), a shoe isn't put
+    under a step's face (`Shifts`) and goes up before it goes forward. Steps the controller climbs in one frame are taken by the legs (`stepOff`).
+  - **Weight:** springs. Leans into the acceleration (a third of a/g, estimate), arms are loose pendulums under the chest, a landing carries on down at the speed it
+    came with (`comp`), a jump's push-off is pose only (the jump itself is immediate). At rest: breathing, a weight shift every 3.5-8.5 s, slow drift of hips, chest and gaze.
+  - **For others:** `BreathPhase` (0..1, inhale 0..0.45), `Exertion` (0 rested .. 1), `Breathed(bool inhale)`, `FootDown(foot, ground point under the ankle, heading,
+    touch speed, landing)` at the frame the drawn sole touches, `GaitRun`, `HipYaw`. `Footprints` hangs on `FootDown`.
+  - **Eyes:** the rest height is the idle clip's; of the body's bob 40 % (walk) / 20 % (run) is left, 38 % of a landing's dip, no rotation: 18 mm up and down walking, 15 running, 24 sprinting.
+  - **Test:** `<player> -batchmode --world ChassisPlayground --loco-shots <dir> [--loco-only walk,jump*] [--loco-body Feminine] [--loco-nopics] [--loco-trace] [--loco-fps 30] [--loco-repeat 12] [--loco-item]` (`Tools/SimMenuLoco.cs`):
+    40 movements on its own floor, slopes and steps, a contact sheet each (side view on top, front left below), and `[Loco]` lines: slide of the sole's contact point per step,
+    sole height, biggest joint jump (deg/frame^2 at 60 fps), pelvis, knees, eyes; exit 1 over a limit. A toe skimming under 12 mm over the ground counts as slide.
 - **Suit camera** (rule 1.e.iv): `RGBCameraCapture` on a child camera; mount Helmet (turns with the look) / Chest / Shoulder (M), P shows
   it in a corner (rendered from the same camera).
 - **Hotbar** (`ActorHotbar`, 1-9 / scroll, LMB / RMB): items are `ActorItem` components on children of `Items`, in slot order. Each item
@@ -174,10 +216,12 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   at chest height: look down to read it. Its screen is TextMeshPro text (`COMMAND n/5`, the command in big letters, READY / SENDING... /
   SENT TO ROVER; the send flashes it green). RMB (next, shown as « STAY ») and LMB (send, thumb push) bring it up in front of the look for
   1.6 s so it can be read. RMB picks FOLLOW/STAY/FETCH/COME/GIVE (`CommandDeviceItem.Sent` event + toast; not on ROS yet).
-  `SignItem`: a 42 cm board with a 30 cm ArUco 4x4_50 tag on a 27 cm handle (tag id printed on the back, for first person). Lowered it
-  hangs from the right fist at the side; LMB swings it up through the front (an underdamped spring: ~8 deg past upright, settles; a click
-  mid-way turns it round) into both fists on the handle in front of the belly, board at chest height. The hands only touch the handle
-  (they used to hold the board's edges and went through it). RMB next id, textures from `Resources/Textures/Aruco`. Items can also use `ActorItem.Reload` (R),
+  `SignItem`: a 42 cm board with a 30 cm ArUco 4x4_50 tag on a 27 cm handle (tag id printed on the back, for first person). Lowered it hangs from the right
+  fist and swings there; LMB swings it up through the front (underdamped spring, a few deg past upright). Raised, the right fist is close under the
+  board and the open left hand steadies the lower edge (the arms are too short for both fists on the handle). It sways with the grip's
+  acceleration, the turn and the air (pendulum 6.8 rad/s hanging, 17 rad/s held; estimates from size and density). RMB = next id: the left
+  hand pushes the front sheet up over the top edge into a pocket on the back, the next one is under it; a lowered sign comes up for it by itself.
+  Textures from `Resources/Textures/Aruco`. Items can also use `ActorItem.Reload` (R),
   `Held` (buttons held), `Zoom` (first-person FOV) and `HidesCrosshair`. The device takes typed codes (`CommandDeviceItem.AddCode`).
   Arms are short on these models (upper 0.18 + forearm 0.24 m) and the eye is 0.19 m in front of the root: hold things within ~0.3 m
   of the shoulder or the arm looks straight (`logArms` logs the right arm in the body frame).
@@ -187,15 +231,32 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
 - **Empty slots and poses:** hotbar slots after the items are empty (empty hands). **Hold T** = pose wheel (`SimMenuActors.UpdatePoseWheel`:
   8 places, the mouse flicks instead of turning, release to do it; tap T = stop). Poses are `ActorPose`s (`Scripts/Actors/ActorPose.cs`,
   list `ActorPose.All`), which fill the same hand targets as items (with an elbow `pole`), so the rover sees them; legs keep walking.
-  Only `RoverArmPose` so far (the UBC Rover team pose: right forearm up, fist bent down like the gripper, left forearm flat under the
-  elbow). The wheel's free places are for more poses / taunts (the beckoning gesture of rule 1.e.vi would be one).
+  Clockwise from the top: COME HERE (rule 1.e.vi beckoning), STOP, POINT (where you look), THUMBS UP, WAVE, SALUTE (ends by itself, 2.4 s), CELEBRATE (3.6 s), ROVER ARM.
+  Given as arm angles (`AstronautController.ArmPose`), so they fit every body; `Body()` adds lean / twist / nod, `Length` = ends by itself. What is in the hand is put away first.
+  `ActorPose.All[0]` is no longer the rover arm: look a pose up by type.
 - **True first person (no separate hands):** the camera rides in the body's own head (`Look` follows the head bone, smoothed), and the
   items move the body's real arms by two-bone IK, turn the wrists and close the fingers (`AimHand`, `Curl`: about the hand's own flexion
   axis, so it works whatever the bone axes are). So the player and every other camera (the rover's) see the same arms: the rover can tell
   whether the hands are up. Only the view camera leaves out what is around the eyes (`CharacterLook.HeadObjects`: head, fishbowl,
-  hose, shoulder straps; the camera taped on the helmet), keeping their shadows. Switching items drops the arm and brings it back.
-- **`Footprints`:** each foot that comes down presses a boot print (31 x 12 cm, tread lugs, rim) into the soil grid with the soil's own
-  Bekker numbers (100 kg, 1.2 g walking, 2.2 g landing): 34 mm walking / 59 mm landing in wash sand, none on hardpack (its crust carries it).
+  hose, shoulder straps; the camera taped on the helmet), keeping their shadows.
+- **Hands** (`AstronautHands.cs`): items and poses only say where a hand should be *now*; when the source changes (another item, a pose, a new
+  `HandTarget.phase`) the hand carries on from its place and speed and the difference dies out as a minimum-jerk quintic, as a turn round the shoulder.
+  Elbow swivel and each finger are critically damped springs, half of the hand's twist goes into the forearm, the collarbone follows high reaches.
+  Switching: stow -> reach -> hold. `Hotbar.Current` is the choice (at once), `ItemInHand` what is really in the hand, `HandsReady` when it can be used (a click
+  before that is kept 0.8 s). Not in the hand, things are worn: `ActorItem.StowPlace` (device in the right pocket, sign between back and pack, hammer on the belt, long guns
+  across the back, pistol on the hip), `TakeHold` (how it is grabbed), `StowTurn` (a turn of its own, the sign's), `DrawTime`.
+  `ItemPickup` -> `PickUpFrom`: the body bends / steps until the hand is at the thing (`BendFor`), then takes it; `PutDownAt` / `OnStowed` = the same downwards.
+  `ItemHandled` event (astronaut, item, taken) for sounds. `HandsBody` / `HandsLean` move hips and spine.
+  A move lasts at least as long as the arm needs for its turn round the shoulder (`MaxSwing` 760 deg/s peak); long guns come over the shoulder on a curve of their own (`bulge`), the left
+  hand waits in front and meets the forend there (`meetL`). `GunMath.OwnDraw = false`: the hands, not the guns, do draw and stow (true = the guns' own draw).
+  Draw / stow of the shotguns: right wrist 302-315 -> 57-65 m/s2, upper arm 36-44 -> at most 13.7 deg per frame at 60 fps (`--gun-motion <dir> [--gun-motion-body Feminine]`).
+  **Trap:** the feminine clips don't write the spine bones, so turning them every LateUpdate adds up (the body folded over): `UndoTurns` / `KeepTurns`. Test both bodies.
+  **Test:** `<player> -batchmode --world ChassisPlayground --no-audio --hands-anim <dir> [--hands-anim-only sw_*,sign_next] [--hands-anim-body Feminine] [--hands-anim-dt 0.06]`
+  (graphics, no window): contact sheets (first person / front / side / behind, poses also from a camera 7 m away), a csv and a `[HandsAnim]` line per case (speed, acceleration,
+  elbow, wrist, distance from the target once arrived, slide in the hand). `--hands-anim-only hud` in a window: item bar and pose wheel, frame by frame.
+  When something is picked up the gait does the body's part: `HandsDrop` lowers its hips, `HandsShift` moves them, and `StandSpot` puts the left foot out (one step, and one back).
+- **`Footprints`:** each foot that comes down (`AstronautController.FootDown`, the visible touch-down) presses a boot print (31 x 12 cm, tread lugs, rim) into the soil grid with the soil's own
+  Bekker numbers (100 kg, 1.2 g walking, 2 g running, 2.2 g landing, 1 g stepping on the spot): 34 mm walking / 59 mm landing in wash sand, none on hardpack (its crust carries it).
   Wheels feel the prints. Needs a `SoilWorld` with ruts on; while an astronaut is controlled the `SoilRenderer` window follows it.
 - **Test:** `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --actor-shots <dir>` (windowed, like `--sim-menu-shots`):
   takes control, walks, runs, strafes, crouches, jumps, raises the sign, walks on the nearest sand and looks at the prints, each suit camera
@@ -203,5 +264,7 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   Items: `... --no-audio --item-shots <dir>` (windowed): the device in first person (ahead, looking down 30/45, next command, send, walking)
   and third person, the sign raised and lowered in slow motion (side), raised from the front / close / behind / first person, walking
   with it; checks every frame that no finger joint or bone is inside the board (`[ItemShots]` PASS/FAIL, exit 1 on a fail).
-- **Not done:** ROS for the device (and voice / gesture commands, 1.e.vi), the beckoning gesture (the model has a Wave clip), picking things
-  up (Fetch/Give belong to the rover), more actors, named look presets per actor, the creator on the title screen. The walk clip puts the feet nearly in one line, so prints are close to single file.
+- **Not done:** ROS for the device (and voice / gesture commands, 1.e.vi), picking things
+  up (Fetch/Give belong to the rover), more actors, named look presets per actor, the creator on the title screen.
+- **Sounds** of the astronaut and the guns: `claude/sound-model.md`, 3.5-3.7. The parkour sprint's and mantle's legs are the gait's (`AstronautGait.cs`); the arms' swing and the climb
+  itself are `AstronautParkour.cs`.

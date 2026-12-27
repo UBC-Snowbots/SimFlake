@@ -21,7 +21,10 @@ staging area at sunset, tailgate down (waiting for task setup), with a pop-up ca
   badlands mound ~90 m behind the truck (like the one behind the team's camp) and further ridges (`Mound`). The scene file keeps a flat
   plane; `BuildGround` swaps its mesh at run time (800 m grid, 0.4 m spacing in the middle, ~7 m at the fogged edge),
   and shows a still copy of the chosen catalog rover in the bed (its meshes only: no physics, scripts or ROS; renderers on
-  cameras and text are left out), facing out over the tailgate. The camera sways a few degrees.
+  cameras and text are left out), facing out over the tailgate. The camera sways a few degrees, leans after the mouse, and settles in from further back at start-up. Clicking the rover takes
+it in on an arc (bearing, height angle and distance eased; can be turned back half way). A rover picked there is set down in the bed from 14 cm, one end first, and
+the truck gives on its springs (1.4 Hz, damping 0.28, ESTIMATES); at rest everything stands where the builder put it. TIME OF DAY changes over 1.5 s
+(`SkyEnvironment.Blend`: sun sets, moon rises) and the lamps come on one after the other. `TitleScreen.Settle()` ends all of it at once (tests).
 - **UPDATE** (top of the page, only when GitHub has a newer release; `Tools/Updater.cs`, `claude/players.md`): UPDATE AND
   RESTART, WHAT'S NEW.
 - The menu is SimMenu's title page (`Tools/SimMenuTitle.cs`, same look as the Esc menu; Esc menu, keyboard drive and camera

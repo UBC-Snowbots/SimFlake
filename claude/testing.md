@@ -74,3 +74,16 @@ host `--net-test-host-shots <dir>`, `tools/net_compare.py [--own own.csv]`, `--n
 Driving on the URC site (2026-12-21, `drive-physics.md` "The frame on soil"): `--play-shots-manoeuvres` at 18 spots up to 150 m round the C2 (`--play-shots-at x,z
 --play-shots-heading h`), with and without `--no-rover-ground`; count "STUCK" pieces and the trace's contacts by height over the terrain (under 15 cm = ground, over = a shrub).
 `--arm-start-pose a,b,c,d,e,f` (deg) starts a mounted arm elsewhere. `--no-burst` = the soil tools' loops as plain C#.
+
+## Pictures and numbers of how things move (2026-12-27)
+
+- `--motion-test <dir> [--motion-only a,b]`: how things move, frame by frame at a fixed 1/60 s, numbers in the log (`[motion]`), pictures and CSV in the dir. `follow`, `switch`
+  work with `-batchmode` (graphics needed); `menu`, `title` (title scene), `fx` (sparks, dust, smoke, fire), `dust` (wheels), `load` need a window; `net` = what a client shows of a known motion.
+- Windowed runs without a window on the desktop: Xephyr with `-parent <id of a window never mapped>`, the player with `-force-vulkan`,
+  `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/radeon_icd.json MESA_VK_WSI_DEBUG=sw` (GPU speed; Xephyr's own GL is software) and its own `XDG_CONFIG_HOME` (the real prefs stay untouched).
+- `--loco-shots` (the gait), `--hands-anim` (items, poses, hands), `--gun-motion` (guns): contact sheets, a CSV and numbers per movement; `claude/actors.md`. Run them for both bodies
+  (`--loco-body`, `--hands-anim-body`, `--gun-motion-body` with `Feminine`).
+- `--astro-audio`, `--astro-live` / `tools/audio/live.sh`, `--audio-record`, the rig: `claude/sound-model.md`, section 6. **`PULSE_SINK` doesn't keep a test quiet.**
+- **`--world` and `--rover` are read by the title screen only.** In a player built without TitleScreen as its first scene they are silently ignored and the first scene of `-scenes` runs
+  (chassis tests "passed on three rovers" that were all chassis_2024).
+- `--parkour-shots` runs at a fixed 60 fps frame time (at the real one it failed on a loaded machine).

@@ -163,17 +163,17 @@ hosts. Every remote astronaut's suit camera (phase 2) is another sensor camera o
   - Debris: `NetRoverHost.Refresh` sees links that left the rover but still exist (ChassisBreakage, ArmBreakage) and sends
     `Debris` (their path in the rover); the client takes its copy off its rover (or out of an earlier piece: the arm's links)
     and poses it from `DebrisSnap`. `DebrisGone` (FIX, or destroyed) puts it back.
-  - Sound (`NetSound`): every sound source except footsteps and astronauts' is a ProcSynth whose voices the physics sets, so
+  - Sound (`NetSound`): every sound source except footsteps and astronauts' is a `Synth` whose voices the physics sets, so
     the client builds a `NetSoundEmitter` with the same voices (`SoundSpawn`: parent path, position, each voice's fixed settings)
-    and gets their targets at 15 Hz while they change (`SoundSnap`, halves) plus the ring hits since the last one
-    (`ProcSynth.RecordHits` on the host), applied at the render time. A client's own SimAudio ignores wheel / arm / keyboard /
+    and gets their targets at 15 Hz while they change (`SoundSnap`, halves) plus the events (hits, grains, puffs) since the last one
+    (recorded by each `Voice` on the host), applied at the render time. A client's own SimAudio ignores wheel / arm / keyboard /
     hammer events (they would double). ~17 sources with chassis_2026 + arm.
   - Driving: a client's arrows go to the host as `DriveInput` (20 Hz while held, then stops); the host applies the newest
     player's input through `MotorController.CmdVelCallback` with its own keyboard speed settings, only with `PlayersMayDrive`.
 - Name tags: `SimMenuNet.DrawNameTags` (screen overlay, so sensor cameras never see them). The host's own astronauts are tagged
   with their actor name ("Astronaut"), clients' with the player name.
 - `NetInterp`: `NetClock` estimates the host clock from the least-delayed snapshot and shows the world `Delay` behind it
-  (100 ms; +10 ms per late frame up to 350 ms, back down 1 ms/s after 5 calm seconds). `SnapshotBuffer` interpolates (lerp/slerp)
+  (100 ms; +10 ms per late frame up to 350 ms, back down 1 ms/s after 5 calm seconds). `SnapshotBuffer` interpolates (a cubic, see "Smooth motion" at the end)
   and holds the newest when late.
 - `NetProtocol`: message ids and layouts; bump `Version` on any change (v7, 2026-12-06: Welcome ends with the world's task, `TaskSite`:
   the client loads the same task, so its scene is shifted the same way; v8, 2026-12-07: the SERVICING task, which a v7 client wouldn't know). `NetBuffer`: little-endian writer/reader + quantisers.
@@ -444,3 +444,22 @@ Results 2026-12-05 (after the user's report: shells hung in the air on clients, 
   added to the rover after Awake (sound emitters) are caught by a re-freeze every 2 s.
 - `FindObjectsOfType` returns disabled components on active objects: the frozen rover is still found by `MotorController`.
 - Any `rm` of test output: use fixed paths or `"${O:?}"/*` (Claude Code refuses `rm -f $O/*`).
+
+## Smooth motion and sounds (2026-12-27)
+
+Snapshots are stamped with the time their poses belong to: `NetClock.FrameNow` (start of the frame) for astronauts, `PhysicsNow` (last physics step) for the rover, props, stones,
+debris and items; the client's render time follows the frame clock too. Until 2026-12-27 all of it was the wall clock at the moment of sending / asking, somewhere
+in the frame: a steady walk came out faster and slower by turns (snapshot to snapshot speed noise 120 mm/s median, now 5; what the client showed changed speed from
+frame to frame by 239 mm/s (p95) for the astronaut, now 72; the rover 132, now 51; largest rover error 83 mm, when a wheel came off, now 1.2). `SnapshotBuffer` interpolates with a cubic through the snapshots (`PoseCurve`: limited, so it never
+overshoots; straight over gaps > 0.2 s; `--net-linear` = straight everywhere) and holds the newest when late. With clean stamps the curve is about as smooth as straight pieces
+for walking and driving; it helps fast hands (synthetic 1 Hz motion: accel max 44 -> 33 m/s2). When parts come off the host's rover the client keeps its snapshots (`Remap`).
+`NetPoseTrack` (props, stones, debris, dropped items) does the same over its last 12 poses; it used to keep two, both newer than the render time 0.1 s back, so these
+things jumped from snapshot to snapshot, 35-65 ms ahead of the rover.
+
+`--net-test-log` has a last column `rover_time`; `net_compare.py` uses it for the rover. Both sides must be new for the smooth result, old and new still work together (nothing changed on the wire).
+
+The snapshot's item slot is what is *in the hand* (`SlotInHand`; -1 while switching), not the hotbar's choice; the format is unchanged. Things worn on the body are not shown on other players' astronauts.
+
+`NetPuppetTag.Freeze` (again every 2 s) leaves `NetSoundEmitter` on: it used to switch the copies of the host's sounds off, so a client heard the rover for 2 s, then never again.
+All players need the same build: `NetProtocol.Version` is 11.
+`--net-test-gun` needs a world where the host has an astronaut (UrcAutonomySite).

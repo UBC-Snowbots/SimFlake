@@ -41,15 +41,13 @@ The creator is done (`actors.md`: Esc > CHARACTER, saved to `character.json`). S
 
 ## Sound (the rest)
 
-The sound model is done for the rover, arm and footsteps (`sound-model.md`; details and known issues in `claude/sound-model.md`,
-section 11: hardpack still a bit crackly, mini rover motor pitch a bit low). Still wanted:
+Every sound was rewritten on 2026-12-27 (`claude/sound-model.md`; open issues: its section 10, first of all: nobody has listened critically yet). Still wanted:
 
-- **Astronaut:** breathing inside the helmet in first person, the command device's beep. The URC suit needs a microphone the C2 can
-  monitor (rule 1.e.iv), and voice commands are worth 10 points (1.e.vi): a capture pipeline (`ListenerCapture` in
-  `Tools/AudioRecorder.cs` already records the listener) would be the base for both.
+- **Astronaut:** the URC suit needs a microphone the C2 can monitor (rule 1.e.iv), and voice commands are worth 10 points (1.e.vi): a capture pipeline
+  (`ListenerCapture` in `Tools/AudioRecorder.cs` already records the listener) would be the base for both.
 - **Calibration:** record the real rovers at 3 m (phone, the same drive as `--audio-record`: idle, slow, stop, point turn, fast, brake,
   reverse) and tune the Acoustics fields on the motor, ground and stepper specs to match dB per segment and the spectra.
-- **Ambience:** wind (would need a wind model; SkyEnvironment's weather could drive it), distant sounds at the C2.
+- **Ambience:** distant sounds at the C2 (light wind exists).
 - If assets are ever added: only CC0 / clearly licensed, under `Assets/ThirdParty/` with a licence file. Keep the total small.
 
 ## Astronaut lie-down pose (calm)

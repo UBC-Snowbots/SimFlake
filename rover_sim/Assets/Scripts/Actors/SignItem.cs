@@ -346,11 +346,11 @@ public class SignItem : ActorItem
             };
             return;
         }
-        Vector3 edge = centre + q * new Vector3(-boardSize / 2 + 0.085f, -boardSize / 2 - 0.021f, -0.012f) - up * (0.08f * (1f - AstronautController.MinJerk((Time.time - leftSince) / 0.45f))) - (up * 0.09f + t.right * 0.17f + t.forward * 0.12f) * (Up ? 0f : AstronautController.MinJerk(down / 0.21f)), fl = q * new Vector3(0.22f, 0.02f, 1f);
+        Vector3 edge = centre + q * new Vector3(-boardSize / 2 + 0.085f, -boardSize / 2 - 0.026f, -0.012f) - up * (0.08f * (1f - AstronautController.MinJerk((Time.time - leftSince) / 0.45f))) - (up * 0.09f + t.right * 0.17f + t.forward * 0.12f) * (Up ? 0f : AstronautController.MinJerk(down / 0.21f)), fl = q * new Vector3(0.22f, 0.02f, 1f);
         left = new HandTarget
         {
             active = true, ik = true, position = edge - (fl.normalized * 0.075f), fingers = fl.normalized, thumb = q * new Vector3(-1f, 0.05f, 0.1f),
-            hasDigits = true, digits = new Vector4(0f, 0f, 0.02f, 0.04f), thumbCurl = 0f, phase = 1, blendTime = toFlip > 0 ? 0.32f : 0.3f,
+            hasDigits = true, digits = Vector4.zero, thumbCurl = 0f, phase = 1, blendTime = toFlip > 0 ? 0.32f : 0.3f,
             hasPole = true, pole = body.ShoulderPosition(false) - t.right * 0.3f - up * 0.4f - t.forward * 0.1f,
         };
     }

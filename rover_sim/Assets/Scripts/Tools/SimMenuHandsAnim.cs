@@ -188,7 +188,7 @@ public partial class SimMenu
             if (c.prep != null) { c.prep(); yield return Wait(1.2f); }
             c.setup?.Invoke();
             yield return Wait(c.wait);
-            var csv = new StringBuilder("t,R_speed,R_acc,L_speed,L_acc,R_elbow_dps,L_elbow_dps,R_off_mm,L_off_mm,slide_mm,wristR_dps,wristL_dps,rx,ry,rz,lx,ly,lz\n");
+            var csv = new StringBuilder("t,R_speed,R_acc,L_speed,L_acc,R_elbow_dps,L_elbow_dps,R_off_mm,L_off_mm,slide_mm,wristR_dps,wristL_dps,rx,ry,rz,lx,ly,lz,kneeLx,kneeLy,kneeLz,footLx,footLy,footLz,hipsY,feet\n");
             int rows = c.rover ? 5 : 4;
             Texture2D sheet = null; int col = 0, page = 0, shot = 0, ev = 0;
             void FlushSheet()
@@ -240,7 +240,7 @@ public partial class SimMenu
                     pops += $" {(shown ? "+" : "-")}{(shown ? model.name : prevModel != null ? prevModel.name : "?")}@{t:0.00}s hand ({loc[0].x:0.00} {loc[0].y:0.00} {loc[0].z:0.00}) {sp[0]:0.0} m/s;";
                 prevShown = shown; prevModel = model;
                 csv.Append(string.Format(CultureInfo.InvariantCulture, "{0:0.000},{1:0.00},{2:0.0},{3:0.00},{4:0.0},{5:0},{6:0},{7:0.0},{8:0.0},{9:0.0},{10:0},{11:0},{12:0.000},{13:0.000},{14:0.000},{15:0.000},{16:0.000},{17:0.000}\n",
-                    t, sp[0], ac[0], sp[1], ac[1], el[0], el[1], off[0], off[1], slide, wr[0], wr[1], loc[0].x, loc[0].y, loc[0].z, loc[1].x, loc[1].y, loc[1].z));
+                    t, sp[0], ac[0], sp[1], ac[1], el[0], el[1], off[0], off[1], slide, wr[0], wr[1], loc[0].x, loc[0].y, loc[0].z, loc[1].x, loc[1].y, loc[1].z).TrimEnd('\n') + a.LegsNow() + "\n");
                 pkV = Mathf.Max(pkV, sp[0], sp[1]); if (ac[0] > pkA) { pkA = ac[0]; atA = t; } pkAL = Mathf.Max(pkAL, ac[1]);
                 if (Mathf.Max(el[0], el[1]) > pkE) { pkE = Mathf.Max(el[0], el[1]); atE = t; }
                 pkOff = Mathf.Max(pkOff, off[0]); pkOffL = Mathf.Max(pkOffL, off[1]); if (slide > pkSlide) { pkSlide = slide; atS = t; } pkW = Mathf.Max(pkW, wr[0], wr[1]);

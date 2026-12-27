@@ -97,19 +97,11 @@ client borrows the hammer with E (the host hands it over if it is free). Props m
 - **Mounting:** `mounted` = kinematic board (on a panel / lander). Otherwise a loose 0.88 kg object.
 - Keys don't collide with their own case. Neighbouring keycap hulls have ~1.5 mm between them.
 
-**Sound** (`KeyboardSound`, part PROPS): event energy x efficiency (spec fields, **estimates**), through resonances (also spec / per size class):
-- **Click:** the leaf's stored energy (area between the armed and snapped curves up to the peak, ~1.4e-4 J) x 4e-5. Modes 4.2 / 7.4 / 2.3 kHz,
-  under 1 ms.
-- **UpClick:** 0.3 of a click.
-- **Bottom-out / top-out:** x 6e-6, through:
-  - the stem-on-housing modes (2.7 / 5.2 kHz);
-  - the keycap cavity (1u 1.65 kHz, 2u 1.15 kHz, spacebar 560 Hz);
-  - the case (~400 Hz);
-  - spring ping (6.3 kHz, 4 %);
-  - stabiliser rattle on 2u+ keys (35 %).
-- **Variation:** ±25 % random per stroke.
-- **Measured before sound round 1** (`--keyboard-test`, mic 0.5 m; now see "Not done / next"): clicks 73 dB peak (75 max), bottom-outs 68-69, top-outs 69, upclicks 69; spectral centroid of
-  typing 2.5 kHz, 75 % of the energy between 1 and 8 kHz. Each stroke dies in ~60 ms.
+**Sound** (`KeyboardSound`, `Recipes/MechVoices.cs` `KeyboardVoices`, part PROPS; new 2026-12-27): the energies are the old ones (the leaf's stored energy for a click, what the
+stem loses at its stops; efficiencies are spec fields, **estimates**), what they ring is new:
+- Jacket (two hits 1.4 ms apart), stem, keycap by size class, plate, table or panel, spring, stabiliser wire (4 slaps). Which modes a key rings hangs on its place on the board, so a
+  key always sounds like itself. A key's knock is capped at 5 mJ.
+- **Measured** (`--keyboard-test`, mic 0.5 m, through the mixer the player hears): typing 71-74 dB peak, centroid 1.9 kHz (old sound 73-74, 2.05).
 - **Not calibrated:** record the real K552 at 0.5 m (the same "Hello URC" typing) and tune the efficiencies and modes.
 
 **Using it:**
@@ -233,16 +225,10 @@ client borrows the hammer with E (the host hands it over if it is free). Props m
   in-plane modes, grillage with Saint-Venant torsion for out-of-plane).
   - Handle modes 309-3520 Hz damped fast by the grip; head modes 1497 Hz (50 ms) and 4.4-4.6 kHz.
   - Decays come from loss factors: steel 2e-4, ground contact 4e-3, grip 0.06 x the mode's kinetic energy in the grip. **Estimates.**
-- **Which modes ring:** the mode's motion where it was hit (head / shank / grip) x the spectrum of a half-sine force pulse of the
-  **Hertz contact time** x radiation efficiency (ka)²/(1+(ka)²).
-  - Contact times: steel on concrete/rock 0.35 ms (it clangs at 1.5 kHz); steel on soil 4.2 ms and the grip 4.6 ms (they only thud).
-  - Plus the floor's / ground's own thud (260 Hz / 120 Hz).
-- **Efficiencies** (fields, estimates): ring 0.01, thud 1e-4, scrape 2e-3. A head striking concrete radiates ~2.3e-4 of the impact.
-  The ISO tapping machine radiates ~1.5-5e-4 in all.
-- **Measured** (`--hammer-test`, scaled to 1 m), 1 m drops:
-  - Warehouse concrete: 109-112 dB peak. Energy in 0.6-2 kHz, centroid ~1.5 kHz, -20 dB in 60-75 ms.
-  - URC soil: ~100 dB (thud).
-  - The grip landing: ~96 dB. Dragging at 0.3 m/s: ~1.1 W of friction.
+- **Which modes ring:** the mode's motion where it was hit (head / shank / grip) x the spectrum of the push over its **Hertz contact time** (from the real speed and effective mass) x
+  radiation efficiency. Steel on concrete is short (it clangs at 1.5 kHz), soil and the grip long (they thud). What it hit answers too, by its material (`Surfaces`, `Stuff`).
+- **Efficiencies** (estimates): `ringEfficiency` x 0.1 per blow (a thin bar radiates badly). The ISO tapping machine radiates ~1.5-5e-4 in all.
+- **Measured** (`--hammer-test`, scaled to 1 m), 1 m drops: 112-116 dB peak (old sound 110-112).
 - **Not calibrated:** drop the real hammer from 1 m onto concrete with a phone 1 m away and compare the level and the ring (1.5 kHz?).
 
 **Ground truth (sim only)** (`HammerRos`, on the Warehouse floor hammer and the URC site one, so one per scene):
@@ -410,7 +396,8 @@ Positions are the constants at the top.
     tested yet: the other URC props (key, knobs, valve lever, switches); rubber pad compliance (the
     pads are rigid, PhysX gives line / point contacts, so torsional friction depends on where the contact points land).
     Photos clamp it (`--servicing-photo`).
-  - The astronaut can pick it up with E (`Actors/HammerItem.cs`; what it does and its test, `--hammer-item-shots`, are in the code).
+  - The astronaut can pick it up with E (bends down to it; `Actors/HammerItem.cs`, test `--hammer-item-shots`); it hangs on the belt when not in hand. Wind-up 0.32 s, the strike
+    itself is unchanged (775 deg/s; 10.5 m/s, 49.8 J on the test block). R puts it down by hand (~0.5 s until it is let go).
   - On soil the hammer, cache, tube and key lie in the ground you see, sink in and leave a dent (`Soil/SoilProp.cs`, 2026-12-14; `arm-soil-plan.md`, phase 4); arms pick the hammer up off sand, clay, gravel and hardpack.
   - The sound is uncalibrated (see above).
   - The grip colour isn't confirmed.
@@ -430,23 +417,14 @@ Positions are the constants at the top.
   (A/B). **Not while something awake is near** (`PropTouch`, 2026-12-12): PhysX wakes a part when a finger is still ~1 cm off; it was
   put back to sleep, and nothing woke it again when the finger arrived, so a slowly approaching gripper met a button like a wall
   (100 N, 0 mm), and a gripped valve turned while still reading "closed". Neighbouring keycaps don't count, or keyboards never sleep. Known gap: something awake resting on a key or button (not just touching it once) makes it sag for one step about every 50 ms.
-- Sound efficiencies are uncalibrated; spring ping and stabiliser rattle are guesses.
-- Sound round 1 (team, 2026-11-30): "blues would be more clacky".
-  - Bottom-out efficiency 6e-6 -> 2e-5, top-out 6e-6 -> 2.5e-5.
-  - Stem modes 2.7 / 5.2 kHz (1.2 / 0.6 ms) -> 2.4 / 4.8 kHz (1.8 / 0.9 ms).
-  - Keycap cavity gain 0.7 -> 0.9, decays +1 ms.
-  - Measured (`--keyboard-test`, mic 0.5 m):
-    - bottom-outs 68-69 -> 73 dB peak;
-    - top-outs 69 -> 73-74 dB;
-    - clicks unchanged (73-74 dB);
-    - typing centroid 2.5 -> 2.05 kHz; share of energy at 1-2 kHz 24 -> 37 %.
-  - Now the clacks are as loud as the clicks.
+- Sound efficiencies are uncalibrated. The team said of the old sound (2026-11-30): "blues would be more clacky"; nobody has judged the new one.
 
 - **Locks and key:**
-  - No sound yet (pin clicks, the cam's stop).
   - Real-lock numbers to measure: pin forces, turning torque, how far a released key pops out, the face size.
   - The key can't be picked up by the astronaut (no `ItemPickup`).
-- **Lander:** the controls make no sound and don't light up.
+- **Lander:** the controls don't light up.
+- **Sound of a new prop:** `MechSound.Add(this)` (a mechanism) or `ImpactSound.Add(body, Things.X)` (a loose thing) in its Start. A new PhysicMaterial name needs a row in `Surfaces.Names`,
+  otherwise it counts as aluminium (if it moves) or as the ground. Details: `claude/sound-model.md`, 3.4.
 
 ## In the URC site (staged, 2026-12-01)
 

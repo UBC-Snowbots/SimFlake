@@ -210,6 +210,12 @@ public partial class AstronautController
     public event Action<int, Vector3, float, float, bool> FootDown;
     /// <summary>What a foot is doing (tests).</summary>
     public string FootState(int i) => $"{(feet[i].air ? "air" : feet[i].swing ? "swing" : "down")} {feet[i].prog:0.00} pitch {feet[i].pitch:0} err {(feet[i].ankle - feet[i].leg.end.position).magnitude * 1000:0} drop {drop.x * 1000:0}";
+    /// <summary>Left knee and foot (body frame), height of the hips, both feet's state: for a test's table.</summary>
+    public string LegsNow()
+    {
+        string V(Transform b) { var p = transform.InverseTransformPoint(b.position); return FormattableString.Invariant($",{p.x:0.000},{p.y:0.000},{p.z:0.000}"); }
+        return rig == null ? ",,,,,,," : V(legL.lower) + V(legL.foot) + FormattableString.Invariant($",{legL.upper.position.y - transform.position.y:0.000},") + FootState(0) + " | " + FootState(1);
+    }
     /// <summary>0 = walking .. 1 = running gait (the legs', not the speed's).</summary>
     public float GaitRun => runG;
     /// <summary>Where the hips point (deg), lagging behind the look when standing.</summary>

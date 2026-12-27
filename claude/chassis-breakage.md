@@ -19,7 +19,7 @@ test `Tools/ChassisTestRunner.cs`.
   (ROVER AND WORLD > CHASSIS, `ChassisBreakage.WheelStrength`, `--wheel-strength 0.5`), because the team's wheels came off in
   testing. Measured peaks and margins: below.
 - **Coming off:** like the arm (body out of the articulation, own root, keeps its velocity, ignores the part it was on). Wheels in it
-  `DriveWheel.Detach()`: no drive, no tyre model, no sound, colliders on Default and colliding with soil terrains/stones again.
+  `DriveWheel.Detach()`: no drive, no tyre model (it only sounds when it knocks on the ground), colliders on Default and colliding with soil terrains/stones again.
   Sensors on it go offline (`RobotDamage.Apply` checks `ChassisBreakage.OnRover`). Parts on a part that came off (`carried`: no
   more load checks) stay on the debris. `RockerDifferential` lets go when a rocker is gone.
   **FIX CHASSIS** (ROVER AND WORLD > CHASSIS, ADVANCED > ROVER BODY > BREAKAGE, `ChassisBreakage.Repair`) puts the same objects
@@ -45,3 +45,7 @@ test `Tools/ChassisTestRunner.cs`.
 - **Repair stands it up:** after a rocker or bogie came off the rover lies on its belly, and parts put back sat in the ground (it
   spun or jammed). `Repair` resets every joint to its rest angle, zeroes velocities and `TeleportRoot`s it upright (same heading)
   5 cm above the ground. Also restores the joint anchors (a body made root may get them recomputed).
+
+**Effects and sound (2026-12-27):** `DamageParticles.cs` (part of `DamageEffects`): sparks, dust, a part's burst come from shared pooled systems; plumes, shorts and fire belong to their part. Unity's particle
+drag is a constant braking unless `multiplyDragByParticleVelocity` is on (smoke stood still in a ball without it). Particles aren't lit: colours are multiplied by `SceneLight()`.
+A detached wheel's drive and tyre are silent, but the break and every knock of the part on the ground sound (`DebrisSound`).

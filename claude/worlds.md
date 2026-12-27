@@ -36,3 +36,5 @@ Shrubs are terrain trees with capsule colliders (they block the rover and show o
 A rebuild rewrites ~40 MB of generated assets with new GUIDs, so commit rebuilds sparingly.
 The centre terrain is soil (ruts, sinkage: see Soil model). A rebuild drops that: run `SimFlake > Soil > Add Soil To Badlands`
 (`SoilYardBuilder.AddSoilToBadlands`) afterwards.
+
+**Changing the sky:** `SkyEnvironment.Set` is instant (editor, tests, scene load); `Blend(time, weather, seconds)` goes there while someone watches (menu, title, a client when the host changes it), `FinishBlend()` ends it.

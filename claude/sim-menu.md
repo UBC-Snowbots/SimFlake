@@ -50,8 +50,21 @@ AUDIO (`Tools/SimMenuAudio.cs`) has master volume, mute and a volume per part of
   nothing and clears to black, set in `Camera.onPreCull` and put back in `onPostRender` for each render, so no camera is left
   changed. The feed is drawn at GUI.depth 100, under F7/F8 and the menu; actor HUD and name tags are hidden (they belong to the game
   view). A feed is remembered by topic, so it survives a rover swap; the death view drops it. `--sim-menu-shots` saves `feed_<i>_<topic>.png`.
-- **V** toggles `FollowCamera` (third person, on the MainCamera: RMB orbit, scroll zoom, R behind the rover, T next rover).
-  Off = `FreeFlyCamera`, which gets added if the scene had none. Camera scripts ignore input while `SimMenu.IsOpen`.
+- **V** toggles `FollowCamera` (third person, on the MainCamera: RMB orbit, scroll zoom, R swings behind the rover, T next rover). Critically damped springs on heading,
+  height, zoom; look-ahead with speed. The rover's bodies move in 5 ms physics steps and frames don't: the camera is worked out at the physics time and the
+  rest of the frame's motion added back, so the rover stands still in the picture (0.10 px of shake at 60 Hz, was 0.41) and the ground takes the steps.
+  Obstacles: a 0.35 m probe eases it in, a 0.12 m one is the limit, 0.25 s hold before it lets go; loose small things and posts under 0.3 m wide are ignored.
+  Off = `FreeFlyCamera` (glides to a stop), added if the scene had none. Camera scripts ignore input while `SimMenu.IsOpen`.
+- **`CameraFlight`**: Tab, V, T and the astronaut's first / third person switch fly the picture from the old view to the new one (0.36-0.55 s, minimum jerk, arches over what is in the way; blocked or over
+  30 m: a 0.32 s dissolve; any input speeds it up). The camera's transform is the flight's only between onPreCull and onPostRender: every other script reads
+  the new pose from the first frame on (aiming, sound, soil detail). Off in `-batchmode` unless a test turns it on. A new way of changing the view calls
+  `CameraFlight.Begin()` before it moves the camera.
+- **`SimMenuMotion.cs`**: everything that moves in the menu (open 0.14 s, close 0.10, tab 0.12, sliding highlights, button hover / press / flash, up to 4 stacked toasts, the
+  cover while a world loads). Input is taken from the first frame. Use `Btn` / `Seg` rather than `GUILayout.Button`. Rich-text colours ignore `GUI.color`'s alpha,
+  so text is uncovered (`Cover`), not faded. `SettleUi()` finishes everything: call it before taking a picture. `Ease.Dt` is the clock (unscaled, follows
+  `Time.captureDeltaTime`; Unity's own `unscaledDeltaTime` does not).
+- CAMERA > WHEEL DUST (`WheelDust`, `--wheel-dust off|low|high`, default low): fines off the wheels from slip power, speed and ground type. Not in the sensor cameras.
+  Host / single player only (a client's rover has no wheels that compute soil).
 - Look: original "field PDA" style, drawn with IMGUI. Textures are generated in code, so there are no image assets.
 - Pictures: `<player> -screen-fullscreen 0 -screen-width 1600 -screen-height 900 --sim-menu-shots <dir>` saves the follow view
   plus one PNG per tab, then loads the next world of the build (follow camera kept) and saves that, then quits. It needs a **windowed** run: OnGUI never runs in `-batchmode`, and a batchmode

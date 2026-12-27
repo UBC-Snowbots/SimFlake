@@ -388,7 +388,7 @@ public partial class AstronautController
         moveR.init = moveL.init = false;
         reaching = null; inHand = null; job = Job.Hold; relValid = false;
         if (!handsOnce) { inHand = Wanted; handsOnce = true; }
-        reachW = reachV = 0; bodyAdd = bodyAddV = default;
+        reachW = reachT = 0; bodyAdd = bodyAddV = default;
     }
 
     bool drawing; float meetL = 1f;      // a thing is on its way from the body to its hold; how far the left hand goes with it
@@ -467,6 +467,7 @@ public partial class AstronautController
         int srcL = (item != null && job == Job.Hold ? item.GetInstanceID() : 0) + poseCount * 7919 + mode * 16 + (lt.active ? 1 : 0) + lt.phase * 1048583;
         MoveArm(armL, moveL, -1f, lt, srcL, lt.blendTime > 0 ? lt.blendTime : mode != 0 ? 0.14f : both && drawing ? moveR.T : 0f, lt.blendTime > 0 || mode != 0);
         targetR = rt; targetL = lt;
+        if (armR.upper != null) shoulderWas = transform.InverseTransformPoint(armR.upper.position);
 
         PlaceItem(item, dt);
         PlaceWorn(dt);
@@ -661,7 +662,7 @@ public partial class AstronautController
 
     // ---------------------------------------------------------------- the body goes along
 
-    float reachW, reachV, reachMiss, bendDeg, bendDrop, bendMore; Vector2 bendShift;
+    float reachW, reachT, reachMiss, bendDeg, bendDrop, bendMore; Vector2 bendShift;
     Bearing bodyAdd, bodyAddV;
 
     // How far down (0 .. 1) the body has to go so that the right arm reaches a place: hips sink and the back bends together.
@@ -692,7 +693,7 @@ public partial class AstronautController
     Vector3 HandsShift => reachW > 0 ? transform.TransformDirection(new Vector3(bendShift.x, 0, bendShift.y)) * (reachW * (1f - MoveBlend)) : Vector3.zero;
     // (the whole way at once, so that the foot makes one step of it)
     Vector3 HandsStep => reachLow ? transform.TransformDirection(new Vector3(bendShift.x, 0, bendShift.y)) * (1.45f * (1f - MoveBlend)) : Vector3.zero;
-    bool reachLow;
+    bool reachLow; Vector3 shoulderWas = new Vector3(0.18f, 1.41f, 0);
 
     // Not every body's clips move every bone (the feminine ones leave the spine alone): a bone the Animator didn't write is still as we left
     // it last frame, and turning it again would add up. Those go back to what they were before we turned them.
@@ -723,14 +724,17 @@ public partial class AstronautController
             PlaceOf(job == Job.Reach ? reaching : inHand, out _, out _, out var grip, out _);
             float u = BendFor(grip, out var shift);
             bendShift = Vector2.Lerp(bendShift, shift, reachW < 0.02f ? 1f : 1f - Mathf.Exp(-dt * 10f));
-            // still too far for the arm (the ground falls away, a short body): farther down
-            if (jobT > jobLen * 0.5f) bendMore = Mathf.Clamp(bendMore + (Vector3.Distance(armR.upper.position, targetR.position) - ArmReach(true, out _) * 0.97f) * dt * 14f, 0, 0.35f);
+            // still too far for the arm (the ground falls away, a short body): farther down. (From where the shoulder was drawn last: here, before the
+            // gait, the bones are still as the Animator left them, standing.)
+            if (jobT > jobLen * 0.5f) bendMore = Mathf.Clamp(bendMore + (Vector3.Distance(transform.TransformPoint(shoulderWas), targetR.position) - ArmReach(true, out _) * 0.97f) * dt * 10f * Mathf.InverseLerp(0.75f, 1f, reachW), 0, 0.35f);
             u = Mathf.Min(u + bendMore, 1.25f);
             bendDeg = MaxBend * u; bendDrop = MaxDrop * u;
             reachMiss = Vector3.Distance(moveR.gotPos, grip);
         }
-        reachW = Mathf.SmoothDamp(reachW, low ? 1f : 0f, ref reachV, low ? 0.14f : 0.17f, Mathf.Infinity, dt);
-        if (reachW < 1e-3f && !low) { reachW = 0; bendMore = 0; }
+        // no faster down or up than a body falls (a minimum-jerk move over d in T peaks at 5.8 d / T^2: here ~8 m/s2)
+        reachT = Mathf.MoveTowards(reachT, low ? 1f : 0f, dt / Mathf.Clamp(Mathf.Sqrt(bendDrop * 0.72f), 0.3f, 0.65f));
+        reachW = MinJerk(reachT);
+        if (reachW < 1e-3f && !low) { reachW = reachT = 0; bendMore = 0; }
         var b = new Bearing { rate = 11f };
         if (pose != null) pose.Body(this, ref b);
         else if (inHand != null && job == Job.Hold) inHand.Body(this, ref b);
@@ -771,14 +775,20 @@ public partial class AstronautController
     }
 
     // Bent down to the ground: the left hand on the left knee.
+    Vector3 kneeAt, kneeAtV; int kneeFrame = -10;
     ActorItem.HandTarget HandOnKnee()
     {
         if (legL.lower == null) return default;
-        Vector3 F = transform.forward, knee = legL.lower.position + transform.up * 0.05f + F * 0.02f;
+        // the knee comes up fast as the leg bends: the hand goes for it as if it started from rest, and has caught up when it gets there
+        Vector3 F = transform.forward, at = transform.InverseTransformPoint(legL.lower.position);
+        if (Time.frameCount - kneeFrame > 2) { kneeAt = at; kneeAtV = Vector3.zero; }
+        kneeFrame = Time.frameCount;
+        kneeAt = Vector3.SmoothDamp(kneeAt, at, ref kneeAtV, 0.09f, Mathf.Infinity, Time.deltaTime);
+        Vector3 knee = transform.TransformPoint(kneeAt) + transform.up * 0.05f + F * 0.02f;
         return new ActorItem.HandTarget
         {
             active = true, ik = true, position = knee + transform.up * 0.03f - F * 0.07f, fingers = (F - transform.up * 0.35f).normalized, thumb = transform.right, grip = 0.3f,
-            animBlend = 1f - Mathf.Clamp01(bendDrop * reachW / 0.3f), blendTime = 0.4f,
+            animBlend = 1f - Mathf.Clamp01(bendDrop / 0.3f), blendTime = 0.45f,       // (the move there does the easing; a weight growing with the bend threw the hand at it)
             hasPole = true, pole = armL.upper.position - transform.right * 0.4f - transform.up * 0.2f - F * 0.1f,
         };
     }
