@@ -350,6 +350,8 @@ namespace SimFlake.Audio
         internal static float Lerp(float a, float b, float t) => a + (b - a) * t;
         internal static float Clamp(float x, float a, float b) => x < a ? a : x > b ? b : x;
         internal static float Clamp01(float x) => x < 0 ? 0 : x > 1 ? 1 : x;
+        /// <summary>x while it is small, bending over towards the most (hits far beyond everyday ones: the ear has had enough, the limiter too).</summary>
+        internal static float Cap(float x, float most) => x / (1 + x / most);
     }
 
     /// <summary>
@@ -394,7 +396,7 @@ namespace SimFlake.Audio
         }
 
         /// <summary>Something struck the frame: energy (J) of the blow; hard and fast = short contact = bright.</summary>
-        public float Hit(float joules, float tc, float delay = 0) { float e = Math.Min(joules * HitShare, 2.5e-3f); if (e < 1e-9f) return 0; frame.Hit(e, tc, delay); Joules += e; return e; }
+        public float Hit(float joules, float tc, float delay = 0) { float e = WheelVoices.Cap(joules * HitShare, 6e-4f); if (e < 1e-9f) return 0; frame.Hit(e, tc, delay); Joules += e; return e; }
         /// <summary>What a wheel's impact passes on through the axle and suspension: the tubes answer, dully, and the loose parts hop off their
         /// seats (<paramref name="dv"/>: how much of the jolt reaches the frame, m/s).</summary>
         public void Shock(float soundJoules, float tc, float dv)
@@ -446,9 +448,10 @@ namespace SimFlake.Audio
                         : s.AddBody(im, 0.3f, 118 * up, 0.02f, 1, 205 * up, 0.017f, 0.9f, 340 * up, 0.012f, 0.8f, 570 * up, 0.009f, 0.6f, 930 * up, 0.006f, 0.45f, 1600 * up, 0.004f, 0.3f, 2700 * up, 0.003f, 0.2f);
             bits = s.AddGrains(im, 0.7f, 6);
         }
-        /// <summary>It breaks: the energy the part held (J), let go in under a millisecond; screws and splinters after it.</summary>
-        public void Break(float joules) { float e = Math.Min(joules * BreakShare, 1.5e-3f); body.Hit(e, 0.00035f); body.Hit(e * 0.35f, 0.0012f, 0.017f); bits.Shower(e * 0.12f, 9, 0.16f, 3200, 0.01f); }
+        /// <summary>It breaks: the energy the part held (J), let go in under a millisecond; screws and splinters after it. The cap is for the ears, not physics:
+        /// a camera mast snapping 3 m away came out at 1.5 Pa, four times full scale (0.4 Pa), and pushed the limiter 14 dB down.</summary>
+        public void Break(float joules) { float e = WheelVoices.Cap(joules * BreakShare, 2e-4f); body.Hit(e, 0.00035f); body.Hit(e * 0.35f, 0.0012f, 0.017f); bits.Shower(e * 0.12f, 9, 0.16f, 3200, 0.01f); }
         /// <summary>It hits the ground: kinetic energy taken out (J).</summary>
-        public void Hit(float joules, bool hard, float speed) => body.Hit(Math.Min(joules * (hard ? HitShare : HitShare * 0.3f), 1.5e-3f), (hard ? 0.0014f : 0.007f) * (float)Math.Pow(Math.Max(speed, 0.1f), -0.2));
+        public void Hit(float joules, bool hard, float speed) => body.Hit(WheelVoices.Cap(joules * (hard ? HitShare : HitShare * 0.3f), 2.5e-4f), (hard ? 0.0014f : 0.007f) * (float)Math.Pow(Math.Max(speed, 0.1f), -0.2));
     }
 }
