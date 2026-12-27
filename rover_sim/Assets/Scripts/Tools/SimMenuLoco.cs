@@ -218,6 +218,8 @@ public partial class SimMenu
                     && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null;
         bool traces = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "--loco-trace") >= 0;
         int every = int.TryParse(Arg("--loco-every"), out var ev) ? ev : 4;
+        // --loco-repeat n: every case n times, each after standing 0.53 s longer (weight shift, breathing and gaze are elsewhere then)
+        int repeat = int.TryParse(Arg("--loco-repeat"), out var rep) ? Mathf.Max(1, rep) : 1;
         int tw = int.TryParse(Arg("--loco-tile"), out var tw0) ? tw0 : 190;
         for (int i = 0; i < 60; i++) yield return null;
         CycleControl();
@@ -286,10 +288,14 @@ public partial class SimMenu
         IEnumerator Case(string n, Vector3 at, float yaw, float dur, bool warm, float maxSlide, float maxJump, params (float t, System.Action act)[] acts)
         {
             if (!Want(n)) yield break;
+            for (int k = 0; k < repeat; k++) yield return CaseOnce(repeat > 1 ? $"{n}_{k}" : n, k * 0.53f, at, yaw, dur, warm, maxSlide, maxJump, acts);
+        }
+        IEnumerator CaseOnce(string n, float wait, Vector3 at, float yaw, float dur, bool warm, float maxSlide, float maxJump, (float t, System.Action act)[] acts)
+        {
             a.scriptMove = Vector2.zero; a.scriptRun = a.scriptCrouch = false; a.scriptYawRate = 0; a.scriptPitch = 0;
             a.SetParkour(false); a.SetView(AstronautController.ViewMode.FirstPerson); a.thirdPersonOrbit = 0; a.thirdPersonDistance = 2.6f;
             a.Teleport(at + Vector3.up * 0.03f, yaw);
-            for (int i = 0; i < 100; i++) yield return null;
+            for (int i = 0; i < 100 + Mathf.RoundToInt(wait * fps); i++) yield return null;
             int next = 0;
             if (warm)   // steady state: the first act starts it, 1.6 s to settle
             {

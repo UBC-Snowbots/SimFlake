@@ -856,6 +856,7 @@ public partial class AstronautController
                 float roll = q > 0 ? off * speedK * Sm(Mathf.Lerp(0.5f, 0.38f, runG), 1.04f, q) : 0;
                 float want = f.landPitch * flat + roll;
                 want += CrouchHeel(f);
+                if (airborne) want = Mathf.Min(want, f.pitch);      // pushing off: the heel doesn't come down again (the reach below may not lift it on the last frame)
                 f.pitch = dt > 0 ? Mathf.Lerp(f.pitch, want, 1f - Mathf.Exp(-dt * 40f)) : f.pitch;
                 FootPose(f.plant, f.yaw, f.n, f.pitch, out f.ankle, out f.rot); f.drawYaw = f.yaw;
             }
