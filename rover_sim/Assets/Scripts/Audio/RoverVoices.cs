@@ -187,10 +187,10 @@ namespace SimFlake.Audio
             torqueLp += (T - torqueLp) * Clamp01(dt / 0.04f); torqueSlow += (T - torqueSlow) * Clamp01(dt / 0.8f);
             float sag = 1 - Clamp(0.05f * (torqueLp - torqueSlow) / peak, -0.02f, 0.02f) + 0.004f * Patch(way * 5, 20);
             float wm = omega * m.ratio * tune * sag, fm = wm / 6.2832f, I = s.coasting ? 0 : Math.Abs(s.current), R = Math.Max(m.ohm, 1e-4f);
-            bool turning = omega > 0.1f;                       // parked, the solver rocks the wheel by fractions of a degree: a real motor sits still
+            bool turning = omega > 0.1f; float spin = Clamp01((omega - 0.1f) / 0.3f);      // parked, the solver rocks the wheel by fractions of a degree: a real motor sits still
             float load = Clamp01(torqueLp / peak);
 
-            float Wem = turning ? m.emNoise * I * I * R * loud : 0;
+            float Wem = spin * m.emNoise * I * I * R * loud;
             em.Set(fm, Wem, 0.35f * load);
 
             float Wpwm = 0;
@@ -204,12 +204,12 @@ namespace SimFlake.Audio
             }
 
             float rub = m.kt * m.noLoadA * wm;                 // W, the motor's own friction
-            float Wm = turning ? m.mechNoise * rub * loud : 0;
+            float Wm = spin * m.mechNoise * rub * loud;
             if (can != null) can.Train(2 * m.segments * fm, Wm * 0.8f, Clamp(0.09f / Math.Max(2 * m.segments * fm, 1), 4e-5f, 4e-4f));
 
             // gearhead: what the efficiency loses under load, plus churning grease
             float Pg = Math.Abs(s.torque) * omega * (1 / Math.Max(m.efficiency, 0.05f) - 1) + 0.5f * rub;
-            float Wg = turning ? m.gearNoise * Pg * loud : 0;
+            float Wg = spin * m.gearNoise * Pg * loud;
             float carrier = fm / m.stages[0], mesh = m.ringTeeth * carrier;
             // teeth roll into each other softly (their overlap), harder the more they carry: up to half a tooth's time
             // (from ~500 teeth a second on nobody hears them one by one: the mesh's tones alone, much cheaper)
