@@ -45,12 +45,12 @@ namespace SimFlake.Audio
             {
                 int k = Math.Min(200, Math.Max(1, (int)Math.Round(e.b)));
                 for (int i = 0; i < k && queue.Count < 600; i++)
-                    queue.Add(new Ev { a = e.a / k, b = e.d, delay = e.delay + e.c * 0.33f * -(float)Math.Log(1e-3 + s.Rand01()) * (0.3f + 0.7f * s.Rand01()) });
+                    queue.Add(new Ev { a = e.a / k, b = e.d, delay = e.delay + e.c * 0.33f * -(float)Math.Log(1e-3 + 0.999 * s.Rand01()) * (0.3f + 0.7f * s.Rand01()) });     // (never below 0: that would write before the block)
             }
             for (int i = queue.Count - 1; i >= 0; i--)
             {
                 var q = queue[i];
-                if (q.delay < dt) { Start(q.a, q.b, Math.Min((int)(q.delay * sr), n - 1), sr, vol, s); queue[i] = queue[queue.Count - 1]; queue.RemoveAt(queue.Count - 1); }
+                if (q.delay < dt) { Start(q.a, q.b, Math.Max(0, Math.Min((int)(q.delay * sr), n - 1)), sr, vol, s); queue[i] = queue[queue.Count - 1]; queue.RemoveAt(queue.Count - 1); }
                 else { q.delay -= dt; queue[i] = q; }
             }
             float rate = Math.Min(c[Rate], MaxRate) * Synth.PitchScale, w = 0.5f * (c[Watts] + c0[Watts]);
