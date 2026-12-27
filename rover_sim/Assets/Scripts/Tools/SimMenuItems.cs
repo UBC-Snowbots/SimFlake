@@ -90,7 +90,7 @@ public partial class SimMenu
                 float depth = HandInBoard(a, s, out string bone);
                 if (depth > worst) { worst = depth; worstAt = $"{when}: {bone}"; }
             }
-            for (float t = 0; t < 1.2f; t += Time.deltaTime) { Probe("lowered"); yield return null; }
+            for (float t = 0; t < 1.2f; t += Time.deltaTime) { Probe($"lowered, {t:0.00} s after taking it out"); yield return null; }
             yield return Grab(dir, "sign_tp_side_lowered");
 
             // raise in slow motion, pictures along the way
@@ -139,7 +139,7 @@ public partial class SimMenu
             }
             Time.timeScale = 1f;
             for (float t = 0; t < 0.8f; t += Time.deltaTime) { Probe("lowered again"); yield return null; }
-            Debug.Log($"[ItemShots] deepest hand point inside the board: {worst * 1000:0} mm ({worstAt})");
+            Debug.Log($"[ItemShots] deepest hand point inside the board: {worst * 1000:0.0} mm ({worstAt})");
             Check(worst < 0.004f, "hands stay out of the sign board");
         }
 

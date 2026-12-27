@@ -363,7 +363,7 @@ public class SignItem : ActorItem
         body.OnBody(false, new Vector3(0, 0.0f, -0.125f) - tilt * new Vector3(0, HandleLength + boardSize / 2, 0), tilt, out pos, out rot);
     }
     public override bool TakeHold(out Vector3 grip, out Vector3 fingers, out Vector3 thumb)
-    { grip = new Vector3(0, 0.11f, 0); fingers = new Vector3(-0.45f, -0.35f, 0.8f); thumb = Vector3.up; return true; }
+    { grip = new Vector3(0, 0.095f, 0); fingers = new Vector3(-0.45f, -0.35f, 0.8f); thumb = Vector3.up; return true; }
     public override float HoldGrip => 1f;
     public override float DrawTime => 0.42f;
     public override float StowSlowness => 1.4f;
