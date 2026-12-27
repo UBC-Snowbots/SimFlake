@@ -36,9 +36,10 @@ public class MechSound : MonoBehaviour
             if (body.IsSleeping()) { if (rubbing || v != 0) { v = 0; x = at(); if (rubbing) { rubbing = false; Voices.Rub(0, 500); } also?.Invoke(this, x, x, 0); } return; }
             float now = at(); if (!known) { known = true; x = now; return; }
             float was = x, vNow = (now - was) * unit / dt;
-            // ran into a stop: what it had, less what it bounced back with. (Slower than 5 mm/s or 3 deg/s: laid down, not knocked)
+            // ran into a stop: what it had, less what it bounced back with. (Slower than 1 cm/s or 17 deg/s: laid down, not knocked; an open switch cover
+            // trembles on its stop ten times a second)
             bool end = v > 0 ? now > hi - tol : now < lo + tol;
-            if (end && Mathf.Abs(v) > (Linear ? 0.005f : 0.05f) && Mathf.Abs(vNow) < 0.5f * Mathf.Abs(v))
+            if (end && Mathf.Abs(v) > (Linear ? 0.01f : 0.3f) && Mathf.Abs(vNow) < 0.5f * Mathf.Abs(v))
                 Voices.Knock(Mathf.Min(0.5f * Inertia() * (v * v - vNow * vNow), 2), tc);
             x = now; v = vNow;
             also?.Invoke(this, was, now, vNow);

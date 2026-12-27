@@ -136,12 +136,12 @@ namespace SimFlake.Audio
 
         public void Land(float joules, float place, float along, int size, bool stabilised, bool bottom, float ping, float rattle)
         {
-            float j = joules * (0.85f + 0.3f * rnd.Rand01()), at = Near(place), tc = (bottom ? 0.00013f : 0.00009f) * (0.9f + 0.2f * rnd.Rand01());
+            float j = joules * (0.85f + 0.3f * rnd.Rand01()), at = Near(place), tc = (bottom ? 0.00009f : 0.00007f) * (0.9f + 0.2f * rnd.Rand01());
             j *= 1.7f; float rest = 1 - ping - (stabilised ? rattle : 0);
-            stem.Hit(j * rest * (bottom ? 0.46f : 0.50f), tc, 0, at);
-            cap[size].Hit(j * rest * (bottom ? 0.56f : 0.52f), tc * 1.2f, 0.00015f, at + 0.13f);
-            plate.Hit(j * rest * (bottom ? 0.16f : 0.09f), tc * 1.5f, 0.0002f, along);
-            table.Hit(j * rest * (bottom ? 0.022f : 0.006f), 0.0006f, 0.0004f, along);
+            stem.Hit(j * rest * (bottom ? 0.62f : 0.60f), tc, 0, at);
+            cap[size].Hit(j * rest * (bottom ? 0.48f : 0.46f), tc * 1.2f, 0.00015f, at + 0.13f);
+            plate.Hit(j * rest * (bottom ? 0.05f : 0.03f), tc * 1.5f, 0.0002f, along);
+            table.Hit(j * rest * (bottom ? 0.006f : 0.002f), 0.0006f, 0.0004f, along);
             spring.Hit(j * ping * 0.5f, 5e-5f, 0.0006f, at);
             if (!stabilised) return;
             // the wire slaps in its two clips, one side, then the other, then both a little

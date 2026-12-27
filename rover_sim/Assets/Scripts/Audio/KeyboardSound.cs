@@ -20,6 +20,8 @@ public class KeyboardSound : SoundSource
     public void Switch(KeyboardKey k, KeyboardKey.SwitchEvent e, float joules)
     {
         if (v == null) { spec = k.Spec; v = new KeyboardVoices(synth, (int)Part.Props, Modes(spec.clickModes), Modes(spec.stemModes), spec.springMode.x, spec.springMode.y, k.Board.mounted); }
+        // no finger puts more into a key; its physics can (a client's keys, frozen in a session, let go when it ends: 121 dB)
+        joules = Mathf.Min(joules, 5e-3f);
         transform.position = k.transform.position;
         float x = Mathf.Repeat(k.Def.x * 0.618f + k.Def.y * 0.382f + 0.1f, 1), along = Mathf.Clamp01(k.Def.x / 22f);
         switch (e)
