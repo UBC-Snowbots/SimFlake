@@ -41,9 +41,9 @@ public partial class SimMenu : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Create()
     {
-        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots"), gunShots = Arg("--shotgun-shots"), titleShots = Arg("--title-shots"), charShots = Arg("--character-shots"), parkourShots = Arg("--parkour-shots"), itemShots = Arg("--item-shots"), hammerShots = Arg("--hammer-item-shots"), animShots = Arg("--gun-anim-shots"), pistolShots = Arg("--pistol-shots"), pistolAnim = Arg("--pistol-anim"), netShot = Arg("--net-menu-shot"), ragdollShots = Arg("--ragdoll-shots"), gunRun = Arg("--gun-run-shots"), astroAudio = Arg("--astro-audio"), astroLive = Arg("--astro-live"), locoShots = Arg("--loco-shots");
+        string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots"), gunShots = Arg("--shotgun-shots"), titleShots = Arg("--title-shots"), charShots = Arg("--character-shots"), parkourShots = Arg("--parkour-shots"), itemShots = Arg("--item-shots"), hammerShots = Arg("--hammer-item-shots"), animShots = Arg("--gun-anim-shots"), pistolShots = Arg("--pistol-shots"), pistolAnim = Arg("--pistol-anim"), netShot = Arg("--net-menu-shot"), ragdollShots = Arg("--ragdoll-shots"), gunRun = Arg("--gun-run-shots"), handsAnim = Arg("--hands-anim"), gunMotion = Arg("--gun-motion"), astroAudio = Arg("--astro-audio"), astroLive = Arg("--astro-live"), locoShots = Arg("--loco-shots");
         bool netTestMenu = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-menu") >= 0;   // the net test's death view without a window
-        if ((Application.isBatchMode && !netTestMenu && shots == null && Arg("--motion-test") == null && locoShots == null && actorShots == null && gunShots == null && titleShots == null && charShots == null && parkourShots == null && itemShots == null && hammerShots == null && animShots == null && pistolShots == null && pistolAnim == null && netShot == null && ragdollShots == null && gunRun == null && astroAudio == null && astroLive == null) || Instance != null) return;
+        if ((Application.isBatchMode && !netTestMenu && shots == null && Arg("--motion-test") == null && locoShots == null && astroAudio == null && astroLive == null && actorShots == null && gunShots == null && titleShots == null && charShots == null && parkourShots == null && itemShots == null && hammerShots == null && animShots == null && pistolShots == null && pistolAnim == null && netShot == null && ragdollShots == null && gunRun == null && handsAnim == null && gunMotion == null) || Instance != null) return;
         var go = new GameObject("SimFlake Menu");
         DontDestroyOnLoad(go);
         var menu = go.AddComponent<SimMenu>();
@@ -57,6 +57,7 @@ public partial class SimMenu : MonoBehaviour
         else if (hammerShots != null) menu.StartCoroutine(menu.HammerItemShots(hammerShots));
         else if (animShots != null) menu.StartCoroutine(menu.GunAnimShots(animShots));
         else if (pistolShots != null) menu.StartCoroutine(menu.PistolShots(pistolShots));
+        else if (gunMotion != null) menu.StartCoroutine(menu.GunMotion(gunMotion));
         else if (pistolAnim != null) menu.StartCoroutine(menu.PistolAnim(pistolAnim));
         else if (netShot != null) menu.StartCoroutine(menu.NetMenuShot(netShot));
         else if (ragdollShots != null) menu.StartCoroutine(menu.RagdollShots(ragdollShots));
@@ -64,6 +65,7 @@ public partial class SimMenu : MonoBehaviour
         else if (locoShots != null) menu.StartCoroutine(menu.LocoShots(locoShots));
         else if (astroAudio != null) menu.StartCoroutine(menu.AstroAudio(astroAudio));
         else if (astroLive != null) menu.StartCoroutine(menu.AstroLive(astroLive));
+        else if (handsAnim != null) menu.StartCoroutine(menu.HandsAnim(handsAnim));
         if (Arg("--motion-test") != null) menu.StartCoroutine(menu.MotionTest(Arg("--motion-test")));
     }
 

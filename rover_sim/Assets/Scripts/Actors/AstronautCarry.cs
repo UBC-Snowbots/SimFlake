@@ -48,6 +48,60 @@ public partial class AstronautController
     float jPitch, jPitchV, jYaw, jYawV;
     bool jPrimed;
 
+    // ------------------------------------------------------------------ standing behind a gun
+
+    [Header("Behind a gun (estimates)")]
+    [Tooltip("How fast the body takes up and leaves its stance behind a gun (1/s, critically damped: settled after ~5 / this)")]
+    public float stanceRate = 15f;
+    Spring1 hBlade, hLean, hTilt, hEye, hReachL, hTuckR, hPush;
+    float holdEyeRight;
+    Transform spineLow, spineMid; bool spineInit; Transform spineOf;
+    // the chest as the body's own motion has it, before the stance turns it (what the carry follows)
+    Vector3 ownChestPos; Quaternion ownChestRot = Quaternion.identity; int ownChestFrame = -10;
+
+    /// <summary>Turn the body side-on behind a held gun (<see cref="BodyHold"/>), spread over the spine (30 / 30 / 40 % at
+    /// abdomen, torso and chest), the neck and head turning back so the eyes stay on the target; the shoulder blades and the
+    /// chest giving under recoil. After the body's own pose, before the head's pitch and the eye.</summary>
+    void HoldStance(IHeldGun gun)
+    {
+        if (chest == null) { holdEyeRight = 0; return; }
+        ownChestPos = chest.position; ownChestRot = chest.rotation; ownChestFrame = Time.frameCount;
+        float dt = Time.deltaTime;
+        var h = gun != null ? gun.Hold : default;
+        float w = stanceRate;
+        hBlade.Step(h.blade, w, 1f, dt); hLean.Step(h.lean, w, 1f, dt); hTilt.Step(h.headTilt, w, 1f, dt); hEye.Step(h.eyeRight, w * 1.4f, 1f, dt);
+        hReachL.Step(h.reachLeft, w, 1f, dt); hTuckR.Step(h.tuckRight, w, 1f, dt);
+        hPush.Step(h.push, 38f, 0.8f, dt);        // the shoulder follows the butt back ~20-30 ms later
+        holdEyeRight = hEye.x;
+        float kick = hPush.x, twist = hBlade.x + kick * 110f, lean = hLean.x - kick * 90f;
+        if (Mathf.Abs(twist) + Mathf.Abs(lean) + Mathf.Abs(hTilt.x) + Mathf.Abs(hReachL.x) + Mathf.Abs(hTuckR.x) < 0.02f) return;
+        if (!spineInit || spineOf != chest)
+        {
+            spineOf = chest; spineInit = true; spineMid = spineLow = null;
+            if (chest.parent != null && chest.parent != bodyBone && chest.parent.name == "Torso") spineMid = chest.parent;
+            if (spineMid != null && spineMid.parent != null && spineMid.parent.name == "Abdomen") spineLow = spineMid.parent;
+        }
+        Vector3 U = transform.up, R = transform.right, F = transform.forward;
+        float done = 0;
+        void Bend(Transform b, float share)
+        {
+            if (b == null) return;
+            b.rotation = Quaternion.AngleAxis(twist * share, U) * Quaternion.AngleAxis(lean * share, R) * b.rotation; done += share;
+        }
+        Bend(spineLow, 0.3f); Bend(spineMid, 0.3f); Bend(chest, 1f - done);
+        if (armL.upper != null && armL.upper.parent != null && armL.upper.parent.name.StartsWith("Shoulder"))
+            armL.upper.parent.rotation = Quaternion.AngleAxis(hReachL.x, U) * armL.upper.parent.rotation;
+        if (armR.upper != null && armR.upper.parent != null && armR.upper.parent.name.StartsWith("Shoulder"))
+            armR.upper.parent.rotation = Quaternion.AngleAxis(hTuckR.x, U) * Quaternion.AngleAxis(hTuckR.x * 0.6f, F) * armR.upper.parent.rotation;
+        if (neck != null && head != null)
+        {
+            // the kick isn't taken out of the head all the way: it nods with the shoulders
+            float tw = hBlade.x + kick * 60f, ln = hLean.x - kick * 60f;
+            neck.rotation = Quaternion.AngleAxis(-hTilt.x * 0.4f, F) * Quaternion.AngleAxis(-tw * 0.5f, U) * Quaternion.AngleAxis(-ln * 0.5f, R) * neck.rotation;
+            head.rotation = Quaternion.AngleAxis(-hTilt.x * 0.6f, F) * Quaternion.AngleAxis(-tw * 0.5f, U) * Quaternion.AngleAxis(-ln * 0.5f, R) * head.rotation;
+        }
+    }
+
     /// <summary>Once per frame after the body's pose (the chest leaned and twisted, the eye placed), before the item's hands.</summary>
     void UpdateCarry(ActorItem item)
     {
@@ -59,19 +113,21 @@ public partial class AstronautController
         if (chest == null) { cTurn = Quaternion.identity; cChest = cChestS = Vector3.zero; return; }
 
         var T = transform;
+        if (ownChestFrame != Time.frameCount) { ownChestPos = chest.position; ownChestRot = chest.rotation; }
         var heft = item != null ? item.HeldHeft : default;
         // a gun in both hands: the shoulders stay square (the hips still swing), as people run with a long gun; the run's
         // shoulder twist would carry the support hand off the forend
         cSquare = Mathf.MoveTowards(cSquare, heft.mass > 0 ? squareShoulders : 0f, dt * 3f);
         if (!fresh && cSquare > 1e-3f)
         {
-            Quaternion d = Quaternion.Inverse(T.rotation) * chest.rotation * Quaternion.Inverse(cChestRS);
+            Quaternion d = Quaternion.Inverse(T.rotation) * ownChestRot * Quaternion.Inverse(cChestRS);
             float tw = 2f * Mathf.Atan2(d.y, d.w) * Mathf.Rad2Deg;   // twist about the body's vertical
             if (tw > 180f) tw -= 360f; else if (tw < -180f) tw += 360f;
-            chest.rotation = Quaternion.AngleAxis(-cSquare * tw, T.up) * chest.rotation;
+            var sq = Quaternion.AngleAxis(-cSquare * tw, T.up);
+            chest.rotation = sq * chest.rotation; ownChestRot = sq * ownChestRot;
         }
-        cChest = T.InverseTransformPoint(chest.position);
-        cChestR = Quaternion.Inverse(T.rotation) * chest.rotation;
+        cChest = T.InverseTransformPoint(ownChestPos);
+        cChestR = Quaternion.Inverse(T.rotation) * ownChestRot;
         if (fresh) { cChestS = cChest; cChestRS = cChestR; cLookS = Look.localPosition; jPrimed = false; }
         else
         {
@@ -100,7 +156,7 @@ public partial class AstronautController
         }
 
         // inertia: base excitation by the chest's acceleration (relative coordinates: x'' + 2 zeta w x' + w^2 x = -a)
-        Vector3 anchor = chest.position;
+        Vector3 anchor = ownChestPos;
         if (heft.mass <= 0 || dt <= 0 || !jPrimed || (anchor - jAnchorPrev).sqrMagnitude > 1f)
         {
             jOff = jVel = Vector3.zero; jPitch = jPitchV = jYaw = jYawV = 0;

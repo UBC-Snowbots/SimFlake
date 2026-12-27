@@ -40,6 +40,14 @@ public class ActorHotbar : MonoBehaviour
         for (int i = 0; i < items.Count; i++) items[i].SetSelected(i == selected);
     }
 
+    void OnDisable()
+    {
+        // limp or dead: nothing is held or worn (the hands start again when it is enabled)
+        foreach (var it in items) if (it != null && it.WorldModel != null) it.WorldModel.SetActive(false);
+    }
+
+    /// <summary>Picks a slot. The choice counts at once (<see cref="Current"/>); the hands take a moment to put the old thing
+    /// away and take the new one out (<see cref="AstronautController.ItemInHand"/>).</summary>
     public void Select(int i)
     {
         if (i < 0 || i >= Slots || i == selected) return;
@@ -84,12 +92,23 @@ public class ActorHotbar : MonoBehaviour
         }
         var it = Current;
         if (it == null) return;
+        // used once it is in the hand; a press while it is still coming out is kept until then
+        bool ready = owner.HandsReady;
         if (input)
         {
-            if (Input.GetMouseButtonDown(0)) it.Primary();
-            if (Input.GetMouseButtonDown(1)) it.Secondary();
-            if (Input.GetKeyDown(KeyCode.R)) it.Reload();
+            if (Input.GetMouseButtonDown(0)) Press(1);
+            if (Input.GetMouseButtonDown(1)) Press(2);
+            if (Input.GetKeyDown(KeyCode.R)) Press(3);
         }
-        if (!owner.scripted) it.Held(input && Input.GetMouseButton(0), input && Input.GetMouseButton(1));
+        if (pressed != 0 && (!input || pressedFor != it || Time.time - pressedAt > 0.8f)) pressed = 0;
+        if (pressed != 0 && ready)
+        {
+            int b = pressed; pressed = 0;
+            if (b == 1) it.Primary(); else if (b == 2) it.Secondary(); else it.Reload();
+        }
+        if (!owner.scripted) it.Held(input && ready && Input.GetMouseButton(0), input && ready && Input.GetMouseButton(1));
     }
+
+    int pressed; float pressedAt; ActorItem pressedFor;
+    void Press(int b) { pressed = b; pressedAt = Time.time; pressedFor = Current; }
 }

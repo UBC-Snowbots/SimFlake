@@ -87,8 +87,9 @@ public partial class SimMenu
         Check(ItemPickup.Nearest(a) == null || ItemPickup.Nearest(a).label != HammerItem.Label, "carried: no longer offered for pick-up");
         Check(ActorItem.AnySecretCarried, "it's a secret item (the Esc menu's damage section shows)");
         if (it == null) { Application.Quit(1); yield break; }
+        for (int i = 0; i < 3; i++) { yield return Wait(0.35f); yield return Grab(dir, "0b_fp_picking_up_" + i); }
         a.scriptPitch = 0;
-        yield return Wait(0.6f);
+        yield return Wait(1.2f);
         yield return Grab(dir, "1_fp_carried");
         a.SetView(AstronautController.ViewMode.ThirdPerson);
         a.scriptPitch = 5; a.thirdPersonOrbit = 120; a.thirdPersonDistance = 2.4f;
@@ -99,7 +100,7 @@ public partial class SimMenu
         a.thirdPersonOrbit = 90;
         Time.timeScale = 0.12f;
         it.Primary();
-        foreach (var (at, name) in new[] { (0.12f, "2a_tp_windup"), (0.25f, "2b_tp_top"), (0.36f, "2c_tp_strike"), (0.5f, "2d_tp_follow_through") })
+        foreach (var (at, name) in new[] { (0.15f, "2a_tp_windup"), (0.25f, "2b_tp_top"), (0.44f, "2c_tp_strike"), (0.56f, "2d_tp_follow_through") })
         {
             while (it.Swinging && it.SwingTime < at) yield return null;
             yield return Grab(dir, name);
@@ -123,9 +124,9 @@ public partial class SimMenu
             {
                 AimAt(a, PartCentre(cam)); yield return null;
                 it.Primary();
-                yield return Wait(0.3f);
+                yield return Wait(0.38f);
                 if (s == 0 && d == 0.55f) yield return Grab(dir, "3a_fp_blow_on_camera");
-                yield return Wait(0.6f);
+                yield return Wait(0.65f);
                 Debug.Log($"[HammerShots] swing from {d} m at {cam.label}: {(it.Blows > blows0 ? it.LastReport : "missed")}");
             }
             if (broke() || it.Blows - blows0 >= 6) break;
@@ -147,7 +148,7 @@ public partial class SimMenu
         yield return null;
         int thrown0 = HammerItem.ThrownBlows;
         it.Secondary();
-        yield return Wait(0.45f);
+        yield return Wait(0.53f);
         a.SetView(AstronautController.ViewMode.ThirdPerson);
         a.thirdPersonOrbit = 60; a.thirdPersonDistance = 3f;
         yield return Grab(dir, "4a_tp_thrown");
@@ -161,14 +162,25 @@ public partial class SimMenu
 
         // 5. pick it up again and put it down (R)
         a.SetView(AstronautController.ViewMode.FirstPerson);
-        yield return GoTo(h.Body.worldCenterOfMass, 0.9f);
-        ItemPickup.Nearest(a)?.PickUp(a);
+        // it lies wherever the throw left it: from the side it can be seen from (a wheel can be in the way)
+        ItemPickup again = null;
+        for (int side = 0; side < 4 && again == null; side++)
+        {
+            if (side > 0) a.Teleport(h.transform.position + Quaternion.Euler(0, 90, 0) * Vector3.ProjectOnPlane(a.transform.position - h.transform.position, Vector3.up), a.Yaw);
+            yield return GoTo(h.Body.worldCenterOfMass, 0.9f);
+            AimAt(a, h.Body.worldCenterOfMass);   // again: the eye moved with the head
+            yield return Wait(0.3f);
+            again = ItemPickup.Nearest(a);
+            if (again != null && again.label != HammerItem.Label) again = null;
+            Debug.Log($"[HammerShots] side {side}: E would pick up {(again != null ? again.label : "nothing")}");
+        }
+        again?.PickUp(a);
         yield return null;
         var it2 = a.Hotbar.Current as HammerItem;
         Check(it2 != null && h.Held, "picked up again");
-        yield return Wait(0.5f);
+        yield return Wait(1.8f);       // up from the ground with it
         it2?.Reload();
-        yield return Wait(1.5f);
+        yield return Wait(2.5f);       // bent down, let go, it settles
         Check(!h.Held && h.OnGround && h.Body.velocity.magnitude < 0.05f, $"R: put down, lying on the ground (on ground {h.OnGround}, {h.Body.velocity.magnitude:F3} m/s)");
         a.SetView(AstronautController.ViewMode.ThirdPerson);
         a.thirdPersonOrbit = 140; a.scriptPitch = 25;

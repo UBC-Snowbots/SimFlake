@@ -16,6 +16,7 @@ public partial class SimMenu
 
     void UpdateActors()
     {
+        HudMotion();
         if (pendingRelease) { pendingRelease = false; ReleaseToRover(); }
         if (pendingControl != null) { var a = pendingControl; pendingControl = null; ControlActor(a); }
         if (DeathViewKeys()) return;                        // dead: Tab / V leave the body, nothing else
@@ -26,21 +27,22 @@ public partial class SimMenu
     // ---------------------------------------------------------------- pose wheel (hold T)
 
     const int WheelSlots = 8;
-    bool wheelOpen; Vector2 wheelVec; int wheelSel = -1;
+    bool wheelOpen; Vector2 wheelVec; int wheelSel = -1, wheelPicked = -1;
 
     // Hold T: the wheel opens and the mouse picks a pose instead of turning (flick towards it); release T to do it.
     // A tap (no flick) stops the pose. Picking the pose being held also stops it.
     void UpdatePoseWheel()
     {
         var a = Actor.Current as AstronautController;
-        if (a == null || open || chatOpen || a.scripted) { if (wheelOpen && a != null) a.lookLocked = false; wheelOpen = false; return; }
-        if (Input.GetKeyDown(poseKey)) { wheelOpen = true; wheelVec = Vector2.zero; wheelSel = -1; a.lookLocked = true; }
+        if (a != null && a.scripted) return;      // tests open it themselves
+        if (a == null || open || chatOpen) { if (wheelOpen && a != null) a.lookLocked = false; wheelOpen = false; return; }
+        if (Input.GetKeyDown(poseKey)) { wheelOpen = true; wheelVec = Vector2.zero; wheelSel = wheelPicked = -1; a.lookLocked = true; }
         if (!wheelOpen) return;
         wheelVec = Vector2.ClampMagnitude(wheelVec + new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * 0.08f, 1.2f);
         wheelSel = wheelVec.magnitude > 0.35f ? WheelSector(wheelVec) : -1;
         if (Input.GetKeyUp(poseKey))
         {
-            wheelOpen = false; a.lookLocked = false;
+            wheelOpen = false; a.lookLocked = false; wheelPicked = wheelSel;
             var p = wheelSel >= 0 && wheelSel < ActorPose.All.Count ? ActorPose.All[wheelSel] : null;
             if (p == null && wheelSel >= 0) return;                 // an empty place: nothing changes
             a.Pose = p == a.Pose ? null : p;
@@ -54,23 +56,92 @@ public partial class SimMenu
         return ((Mathf.RoundToInt(ang / (360f / WheelSlots)) % WheelSlots) + WheelSlots) % WheelSlots;
     }
 
+    // ---------------------------------------------------------------- the HUD's movement (advanced once a frame, drawn in OnGUI)
+
+    float wheelT;                                        // 0 closed .. 1 open
+    readonly float[] wheelHover = new float[WheelSlots]; // 0 .. 1: the mouse is on it
+    readonly float[] slotLift = new float[ActorHotbar.Slots], slotNew = new float[ActorHotbar.Slots];
+    float slotX, slotV, slotFrame, statusT = 1f; int statusOf = -1, slotCount;
+    static readonly string[] SlotKeys = { "1", "2", "3", "4", "5", "6", "7", "8", "9" };
+    GUIStyle sWheelName, sWheelNone, sWheelNow, sWheelHint;
+    Texture2D texDot;
+
+    static float Follow(float x, float to, float rate, float dt) => Mathf.Lerp(x, to, 1f - Mathf.Exp(-rate * dt));
+    /// <summary>0..1 a little past 1 and back.</summary>
+    static float Spring01(float x) { x = Mathf.Clamp01(x) - 1f; return 1f + x * x * (2.2f * x + 1.2f); }
+
+    void HudMotion()
+    {
+        float dt = Time.captureDeltaTime > 0 ? Time.captureDeltaTime : Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+        wheelT = Mathf.MoveTowards(wheelT, wheelOpen ? 1f : 0f, dt / (wheelOpen ? 0.24f : 0.16f));
+        for (int i = 0; i < WheelSlots; i++) wheelHover[i] = Follow(wheelHover[i], wheelT > 0 && i == (wheelOpen ? wheelSel : wheelPicked) ? 1f : 0f, 22f, dt);
+        var a = Actor.Current as AstronautController;
+        var hb = a != null ? a.Hotbar : null;
+        if (hb == null) return;
+        bool full = hb.selected < hb.items.Count;
+        for (int i = 0; i < slotLift.Length; i++)
+        {
+            slotLift[i] = Follow(slotLift[i], full && i == hb.selected ? 1f : 0f, 18f, dt);
+            slotNew[i] = i >= slotCount && i < hb.items.Count ? 1f : Follow(slotNew[i], 0f, 9f, dt);      // something new pops in
+        }
+        if (slotCount == 0) System.Array.Clear(slotNew, 0, slotNew.Length);
+        slotCount = hb.items.Count;
+        if (slotFrame < 0.02f) { slotX = hb.selected; slotV = 0; }
+        slotX = Mathf.SmoothDamp(slotX, hb.selected, ref slotV, 0.055f, Mathf.Infinity, Mathf.Max(dt, 1e-4f));
+        slotFrame = Follow(slotFrame, full ? 1f : 0f, 18f, dt);
+        int of = a.IsLimp ? 1000 : a.Pose != null ? 100 + ActorPose.All.IndexOf(a.Pose) : hb.selected;
+        if (of != statusOf) { statusOf = of; statusT = 0; }
+        statusT = Follow(statusT, 1f, 12f, dt);
+    }
+
     void DrawPoseWheel(AstronautController a)
     {
+        if (sWheelName == null)
+        {
+            sWheelName = new GUIStyle(sHead) { alignment = TextAnchor.MiddleCenter }; sWheelNone = new GUIStyle(sSub) { alignment = TextAnchor.MiddleCenter };
+            sWheelNow = new GUIStyle(sWheelName); sWheelNow.normal.textColor = Orange; sWheelHint = new GUIStyle(sSub) { alignment = TextAnchor.MiddleCenter };
+            texDot = new Texture2D(16, 16, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+            for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) texDot.SetPixel(x, y, new Color(1, 1, 1, Mathf.Clamp01(7.5f - new Vector2(x - 7.5f, y - 7.5f).magnitude)));
+            texDot.Apply();
+        }
         Vector2 c = new Vector2(viewW / 2, viewH / 2);
-        float r = 175, w = 130, h = 36;
-        Fill(new Rect(c.x - 90, c.y - 24, 180, 48), new Color(0.02f, 0.07f, 0.10f, 0.75f));
-        GUI.Label(new Rect(c.x - 90, c.y - 24, 180, 24), a.Pose != null ? a.Pose.Name : "NO POSE", new GUIStyle(sHead) { alignment = TextAnchor.MiddleCenter });
-        GUI.Label(new Rect(c.x - 90, c.y, 180, 22), "TAP T: STOP", new GUIStyle(sSub) { alignment = TextAnchor.MiddleCenter });
+        const float w = 130, h = 36;
+        var was = GUI.color; var m = GUI.matrix;
+        float mid = Mathf.SmoothStep(0, 1, wheelT * 1.5f);
+        GUI.color = new Color(1, 1, 1, mid);
+        // the middle: what the mouse is on, else what is being done
+        int look = wheelOpen ? wheelSel : wheelPicked;
+        var on = look >= 0 && look < ActorPose.All.Count ? ActorPose.All[look] : null;
+        float mw = 180 * Mathf.Lerp(0.6f, 1f, mid);
+        Fill(new Rect(c.x - mw / 2, c.y - 24, mw, 48), new Color(0.02f, 0.07f, 0.10f, 0.75f * mid));
+        GUI.Label(new Rect(c.x - 90, c.y - 24, 180, 24), on != null ? on.Name : a.Pose != null ? a.Pose.Name : "NO POSE", on == null && a.Pose != null ? sWheelNow : sWheelName);
+        GUI.Label(new Rect(c.x - 90, c.y, 180, 22), on == null ? "TAP T: STOP" : on == a.Pose && wheelOpen ? "STOP DOING IT" : on.Hint, sWheelHint);
         for (int i = 0; i < WheelSlots; i++)
         {
-            float ang = i * 360f / WheelSlots * Mathf.Deg2Rad;
-            var rect = new Rect(c.x + Mathf.Sin(ang) * r - w / 2, c.y - Mathf.Cos(ang) * r - h / 2, w, h);
-            bool sel = i == wheelSel, has = i < ActorPose.All.Count;
-            GUI.DrawTexture(rect, sel ? texSlotOn : texSlot);
-            var st = new GUIStyle(has ? sHead : sSub) { alignment = TextAnchor.MiddleCenter };
-            if (has && ActorPose.All[i] == a.Pose) st.normal.textColor = Orange;
-            GUI.Label(rect, has ? ActorPose.All[i].Name : "-", st);
+            // they fly out one after the other, clockwise; closing they fade where they are, the chosen one last
+            float k = wheelOpen ? Mathf.Clamp01(wheelT * 1.55f - i * 0.07f) : 1f, hov = wheelHover[i];
+            float alpha = wheelOpen ? Mathf.Clamp01(k * 1.8f) : Mathf.Clamp01(wheelT * (i == wheelPicked ? 2.2f : 1.1f));
+            if (alpha <= 0) continue;
+            float ang = (i * 360f / WheelSlots - 24f * (1f - Mathf.SmoothStep(0, 1, k))) * Mathf.Deg2Rad;
+            float r = 175f * Mathf.LerpUnclamped(0.45f, 1f, Spring01(k)) + 12f * hov, z = Mathf.Lerp(0.7f, 1f, k) * (1f + 0.13f * hov);
+            Vector2 p = new Vector2(c.x + Mathf.Sin(ang) * r, c.y - Mathf.Cos(ang) * r);
+            GUI.matrix = m * Matrix4x4.TRS(new Vector3(p.x, p.y, 0), Quaternion.identity, new Vector3(z, z, 1));
+            var rect = new Rect(-w / 2, -h / 2, w, h);
+            bool has = i < ActorPose.All.Count;
+            GUI.color = new Color(1, 1, 1, alpha); GUI.DrawTexture(rect, texSlot);
+            if (hov > 0.02f) { GUI.color = new Color(1, 1, 1, alpha * hov); GUI.DrawTexture(rect, texSlotOn); GUI.color = new Color(1, 1, 1, alpha); }
+            GUI.Label(rect, has ? ActorPose.All[i].Name : "-", !has ? sWheelNone : ActorPose.All[i] == a.Pose ? sWheelNow : sWheelName);
         }
+        GUI.matrix = m;
+        // where the mouse has gone
+        if (wheelOpen && wheelVec.sqrMagnitude > 0.0025f)
+        {
+            Vector2 d = new Vector2(wheelVec.x, -wheelVec.y); float n = d.magnitude; d *= Mathf.Lerp(40f, 122f, Mathf.Clamp01(n / 1.2f)) / n;
+            d.x *= 1.1f;
+            GUI.color = new Color(Orange.r, Orange.g, Orange.b, mid * Mathf.Clamp01(n * 3f));
+            GUI.DrawTexture(new Rect(c.x + d.x - 5, c.y + d.y - 5, 10, 10), texDot);
+        }
+        GUI.color = was;
     }
 
     List<Actor> Actors()
@@ -194,14 +265,28 @@ public partial class SimMenu
         int n = ActorHotbar.Slots;
         float s = 58, gap = 6, w = n * s + (n - 1) * gap;
         float x0 = (viewW - w) / 2, y0 = viewH - s - 22;
+        var was = GUI.color;
+        for (int i = 0; i < n; i++) GUI.DrawTexture(new Rect(x0 + i * (s + gap), y0 - 7f * slotLift[i], s, s), texSlot);
+        if (slotFrame > 0.01f)
+        {
+            // the orange frame slides from slot to slot, stretched while it moves
+            float stretch = Mathf.Min(26f, Mathf.Abs(slotV) * 1.6f), fx = x0 + slotX * (s + gap);
+            GUI.color = new Color(1, 1, 1, slotFrame);
+            GUI.DrawTexture(new Rect(fx - stretch / 2, y0 - 7f * slotFrame + stretch * 0.08f, s + stretch, s - stretch * 0.16f), texSlotOn);
+            GUI.color = was;
+        }
         for (int i = 0; i < n; i++)
         {
-            var r = new Rect(x0 + i * (s + gap), y0, s, s);
-            bool on = hb != null && i == hb.selected && i < hb.items.Count;
-            GUI.DrawTexture(r, on ? texSlotOn : texSlot);
-            if (hb != null && i < hb.items.Count && hb.items[i].Icon != null)
-                GUI.DrawTexture(new Rect(r.x + 9, r.y + 9, s - 18, s - 18), hb.items[i].Icon, ScaleMode.ScaleToFit);
-            GUI.Label(new Rect(r.x + 5, r.y + 2, 20, 16), (i + 1).ToString(), sSlotKey);
+            var r = new Rect(x0 + i * (s + gap), y0 - 7f * slotLift[i], s, s);
+            if (hb != null && i < hb.items.Count && hb.items[i] != null && hb.items[i].Icon != null)
+            {
+                float g = (s - 18) * (1f + 0.16f * slotLift[i] + 0.5f * slotNew[i]);
+                // not in the hand yet: a little dimmer
+                if (i == hb.selected && a.ItemInHand != hb.items[i] && a.Pose == null) GUI.color = new Color(1, 1, 1, 0.55f);
+                GUI.DrawTexture(new Rect(r.center.x - g / 2, r.center.y - g / 2, g, g), hb.items[i].Icon, ScaleMode.ScaleToFit);
+                GUI.color = was;
+            }
+            GUI.Label(new Rect(r.x + 5, r.y + 2, 20, 16), SlotKeys[i], sSlotKey);
         }
         var cur = hb != null ? hb.Current : null;
         string status = a.IsLimp ? (a.LimpNow == AstronautController.LimpState.GettingUp ? "GETTING UP"
@@ -209,9 +294,12 @@ public partial class SimMenu
                                     : $"<b>RAGDOLL</b>   [{KeyName(AstronautController.LimpKey)}] GET UP   [V] {(a.view == AstronautController.ViewMode.FirstPerson ? "WATCH THE BODY" : "EYES")}")
                       : a.Pose != null ? $"POSE: <b>{a.Pose.Name}</b>   [{KeyName(poseKey)}] TAP TO STOP, HOLD FOR THE WHEEL"
                       : cur != null ? cur.Status : $"EMPTY HANDS   [{KeyName(poseKey)}] HOLD FOR POSES";
+        y0 -= 6f;       // room for the lifted slot
         Fill(new Rect(x0, y0 - 34, w, 26), new Color(0.02f, 0.07f, 0.10f, 0.6f));
-        GUI.Label(new Rect(x0, y0 - 34, w, 26), status, sItemStatus);
-        if (wheelOpen) DrawPoseWheel(a);
+        GUI.color = new Color(1, 1, 1, 0.25f + 0.75f * statusT);
+        GUI.Label(new Rect(x0, y0 - 34 + 5f * (1f - statusT), w, 26), status, sItemStatus);
+        GUI.color = was;
+        if (wheelT > 0.01f) DrawPoseWheel(a);
         GUI.Label(new Rect(x0, viewH - 20, w, 18),
             (a.Parkour ? "<color=#ff9a3c><b>PARKOUR</b></color>   " : "") + $"[{KeyName(controlKey)}] ROVER   [V] {(a.view == AstronautController.ViewMode.FirstPerson ? "THIRD" : "FIRST")} PERSON   " +
             $"[M] SUIT CAMERA: {a.suitCameraMount.ToString().ToUpperInvariant()}   [P] {(a.showSuitCamera ? "HIDE" : "SHOW")} SUIT CAMERA   [{KeyName(AstronautController.LimpKey)}] RAGDOLL   [ESC] MENU",
@@ -360,8 +448,8 @@ public partial class SimMenu
         a.Hotbar.Select(a.Hotbar.items.Count);   // the first empty slot
         yield return Wait(0.6f);
         yield return Grab(dir, "tp_front_empty_hands");
-        a.Pose = ActorPose.All[0];
-        yield return Wait(0.6f);
+        a.Pose = ActorPose.All.Find(p => p is RoverArmPose);
+        yield return Wait(0.8f);
         a.logArms = true; yield return null; a.logArms = false;
         {
             var r = new ActorItem.HandTarget(); var l = new ActorItem.HandTarget();
@@ -381,9 +469,24 @@ public partial class SimMenu
         a.SetView(AstronautController.ViewMode.FirstPerson); a.scriptPitch = 45;
         yield return Wait(0.3f);
         yield return Grab(dir, "fp_pose");
-        wheelOpen = true; wheelSel = 0;
+        wheelOpen = true; wheelSel = -1; wheelVec = Vector2.zero;
+        yield return Wait(0.05f);
+        yield return Grab(dir, "pose_wheel_opening");
+        wheelSel = 1; wheelVec = new Vector2(0.6f, 0.6f);
+        yield return Wait(0.4f);
         yield return Grab(dir, "pose_wheel");
-        wheelOpen = false; wheelSel = -1;
+        wheelOpen = false; wheelPicked = 1;
+        yield return Wait(0.06f);
+        yield return Grab(dir, "pose_wheel_closing");
+        wheelSel = wheelPicked = -1;
+        // every gesture from the front, held
+        a.SetView(AstronautController.ViewMode.ThirdPerson); a.thirdPersonOrbit = 165; a.thirdPersonDistance = 3f; a.scriptPitch = 5;
+        foreach (var p in ActorPose.All)
+        {
+            a.Pose = null; yield return Wait(0.5f);
+            a.Pose = p; yield return Wait(1.25f);
+            yield return Grab(dir, "pose_" + p.Name.ToLowerInvariant().Replace(' ', '_'));
+        }
         a.Pose = null; a.Hotbar.Select(0);
         a.thirdPersonOrbit = 160; a.thirdPersonDistance = 3.2f; a.scriptPitch = 5;
         a.SetView(AstronautController.ViewMode.ThirdPerson);

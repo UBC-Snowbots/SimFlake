@@ -202,12 +202,13 @@ namespace SimFlake.Net
             // suit camera and held item in the actor's frame: on the puppet they hang from other parents
             w.Bool(e.SuitCam != null);
             if (e.SuitCam != null) WriteInRoot(w, root, e.SuitCam);
-            var hotbar = e.Actor is AstronautController ac && !ac.Dead ? ac.Hotbar : null;
-            var item = hotbar != null ? hotbar.Current : null;
+            // what is really in the hand (while switching items still the old one, or nothing), not the slot chosen
+            var holder = e.Actor is AstronautController ac && !ac.Dead && ac.Hotbar != null && ac.Hotbar.enabled ? ac : null;
+            var item = holder != null && holder.SlotInHand >= 0 ? holder.ItemInHand : null;
             var model = item != null ? item.WorldModel : null;
             if (model != null && model.activeInHierarchy)
             {
-                w.U8((byte)hotbar.selected); w.I32(item.NetState);
+                w.U8((byte)holder.SlotInHand); w.I32(item.NetState);
                 WriteInRoot(w, root, model.transform);
             }
             else w.U8(255);

@@ -77,7 +77,7 @@ public partial class AstronautController : Actor
     public Transform Look { get; private set; }          // eye point, turns with yaw + pitch
     public ActorHotbar Hotbar { get; private set; }
     public Vector2 MouseDelta { get; private set; }
-    /// <summary>The pose being held (pose wheel), or null. Overrides the held item's hands; the item stays in the hand.</summary>
+    /// <summary>The pose being held (pose wheel), or null. The hands are emptied for it (the item comes back after).</summary>
     public ActorPose Pose
     {
         get => pose;
@@ -120,8 +120,6 @@ public partial class AstronautController : Actor
         public Transform upper, lower, wrist, finger, thumb;
         public Transform[][] fingers;   // index, middle, ring, pinky: segments 2..4
         public Transform[] thumbs;      // thumb segments 2..3
-        public float weight;
-        public ActorItem.HandTarget last;
         public Vector3 wristScale;      // the wrist bone's own scale (before HandScale)
     }
 
@@ -214,6 +212,7 @@ public partial class AstronautController : Actor
         // the same skeleton again (a new look on it): its wrists are scaled already, keep their own scale
         foreach (var (arm, old) in new[] { (armL, oldL), (armR, oldR) })
             if (arm.wrist != null) arm.wristScale = old != null && old.wrist == arm.wrist ? old.wristScale : arm.wrist.localScale;
+        BindWorn(B("Hips"));
         CollectBodyRenderers();
         if (bodyBone == null || legL.upper == null || legL.end == null) Debug.LogWarning($"[{name}] astronaut rig bones not found: IK off");
     }
@@ -495,22 +494,14 @@ public partial class AstronautController : Actor
         if (armL != null && armL.wrist != null) armL.wrist.localScale = armL.wristScale * HandScale;
         if (armR != null && armR.wrist != null) armR.wrist.localScale = armR.wristScale * HandScale;
         if (LimpLateUpdate()) return;
+        HandsBody();        // how far the hips go down / forward for the hands' sake (AstronautHands.cs)
         GaitPose();         // the whole body (AstronautGait.cs)
+        HoldStance(Pose == null && job == Job.Hold ? ItemInHand as IHeldGun : null);   // side-on behind a gun (AstronautCarry.cs)
+        HandsLean();        // AstronautHands.cs: bends down to pick something up, body language of a pose
         FollowHead();
 
-        // the item's hands: the body's own arms (everyone, the rover included, sees what the player sees)
-        var item = Hotbar != null ? Hotbar.Current : null;
-        var rt = new ActorItem.HandTarget(); var lt = new ActorItem.HandTarget();
-        UpdateCarry(Pose == null ? item : null);
-        if (Pose != null) Pose.Targets(this, ref rt, ref lt);
-        else if (item != null) item.ArmTargets(this, ref rt, ref lt);
-        ParkourHands(item, ref rt, ref lt);
-        float sinceSwitch = Hotbar != null ? Time.time - Hotbar.SwitchedAt : 10f;
-        float dip = sinceSwitch < 0.4f ? Mathf.Sin(sinceSwitch / 0.4f * Mathf.PI) : 0f;   // hand drops while switching
-        ApplyArm(armR, 1f, rt, dip);
-        ApplyArm(armL, -1f, lt, dip);
-
-        if (item != null) item.PoseWorld(this);
+        // the hands: the body's own arms (everyone, the rover included, sees what the player sees), and what they carry
+        HandsUpdate();   // AstronautHands.cs
         if (logArms && armR.finger != null)
         {
             Vector3 f = (armR.finger.position - armR.wrist.position).normalized, th = (armR.thumb.position - armR.wrist.position).normalized;
@@ -552,29 +543,10 @@ public partial class AstronautController : Actor
             want = h + Vector3.up * 0.1f + lookFwd * 0.09f;
         }
         else want = new Vector3(0, Mathf.Lerp(eyeHeight, crouchEyeHeight, Crouch), 0.1f);
+        want.x += holdEyeRight;   // the head on a gun's stock: the right eye behind the sights (AstronautCarry.cs)
         eyeSmooth = eyeInit ? Vector3.Lerp(eyeSmooth, want, 1 - Mathf.Exp(-Time.deltaTime * 18f)) : want;
         eyeInit = true;
         Look.localPosition = eyeSmooth;
-    }
-
-    void ApplyArm(Arm arm, float side, ActorItem.HandTarget t, float dip)
-    {
-        if (arm.upper == null || arm.wrist == null) return;
-        if (t.active) arm.last = t;
-        arm.weight = Mathf.MoveTowards(arm.weight, t.active ? 1f - dip : 0f, Time.deltaTime * ArmBlendRate);
-        float w = arm.weight * arm.weight * (3f - 2f * arm.weight);     // eased: no jerk in the elbow at either end
-        if (w < 1e-3f) return;
-        var h = t.active ? t : arm.last;
-        if (h.ik)
-        {
-            float wi = w * (1f - Mathf.Clamp01(h.animBlend));
-            Vector3 target = Vector3.Lerp(arm.wrist.position, h.position, wi);
-            Vector3 pole = h.hasPole ? h.pole : arm.lower.position - transform.up * 0.3f + transform.right * side * 0.25f - transform.forward * 0.1f;
-            pole = Vector3.Lerp(arm.lower.position, pole, wi * 2f);       // the elbow goes over with the hand, not at once
-            if (wi > 1e-3f) TwoBoneIK(arm.upper, arm.lower, arm.wrist, target, pole);
-            AimHand(arm, h.fingers, h.thumb, wi);
-        }
-        Curl(arm, side, h.grip * w);
     }
 
     // Turn the wrist so the fingers point along 'fingers' and the thumb towards 'thumb'.
@@ -587,35 +559,11 @@ public partial class AstronautController : Actor
         fc = (arm.finger.position - arm.wrist.position).normalized;
         Vector3 a = Vector3.ProjectOnPlane(arm.thumb.position - arm.wrist.position, fc), b = Vector3.ProjectOnPlane(thumb, fc);
         if (a.sqrMagnitude < 1e-8f || b.sqrMagnitude < 1e-8f) return;
-        arm.wrist.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(a, b), w) * arm.wrist.rotation;
+        arm.wrist.rotation = Quaternion.AngleAxis(Vector3.SignedAngle(a, b, fc) * w, fc) * arm.wrist.rotation;   // about the fingers (from-to is any axis at half a turn)
     }
 
-    // Close the fingers (and a little the thumb) towards the palm. Palm side from the hand's own finger and thumb
-    // directions, so it works whatever the bones' axes are.
+    // full grip, degrees per finger joint (Curl, AstronautHands.cs)
     static readonly float[] curlDeg = { 55f, 85f, 65f };
-    static void Curl(Arm arm, float side, float grip)
-    {
-        if (grip < 1e-3f || arm.finger == null || arm.thumb == null) return;
-        Vector3 f = (arm.finger.position - arm.wrist.position).normalized, th = (arm.thumb.position - arm.wrist.position).normalized;
-        Vector3 palm = side > 0 ? Vector3.Cross(f, th) : Vector3.Cross(th, f);
-        if (palm.sqrMagnitude < 1e-6f) return;
-        palm.Normalize();
-        // flexion axis across the knuckles; signed so that a positive angle turns the fingers towards the palm. Every
-        // joint turns about it (joints add up: a full grip ends with the fingertips back at the palm).
-        Vector3 axis = Vector3.Cross(f, palm).normalized;
-        if (Vector3.Dot(Quaternion.AngleAxis(10f, axis) * f, palm) < 0) axis = -axis;
-        foreach (var chain in arm.fingers)
-            for (int k = 0; k < 3; k++)
-            {
-                if (chain[k] == null) break;
-                chain[k].rotation = Quaternion.AngleAxis(curlDeg[k] * grip, axis) * chain[k].rotation;
-            }
-        // thumb: folds across the front of the fingers
-        Vector3 taxis = Vector3.Cross(th, palm).normalized;
-        if (Vector3.Dot(Quaternion.AngleAxis(10f, taxis) * th, palm) < 0) taxis = -taxis;
-        for (int k = 0; k < 2; k++)
-            if (arm.thumbs[k] != null) arm.thumbs[k].rotation = Quaternion.AngleAxis(20f * grip, taxis) * arm.thumbs[k].rotation;
-    }
 
     /// <summary>Two-bone IK: bend a-b-c so c reaches <paramref name="target"/>, middle joint towards <paramref name="pole"/>.</summary>
     public static void TwoBoneIK(Transform a, Transform b, Transform c, Vector3 target, Vector3 pole)
@@ -762,6 +710,17 @@ public partial class AstronautController : Actor
         gaitOn = false; camFrame = -10;
         cc.enabled = true;
     }
+
+    ActorItem.HandTarget targetR, targetL;
+    /// <summary>Where the item wanted this wrist last frame (tests); false = the hand was free (or partly given to the walk).</summary>
+    public bool HandTargetNow(bool right, out Vector3 wrist)
+    {
+        var t = right ? targetR : targetL;
+        wrist = t.position;
+        return t.active && t.ik && t.animBlend <= 0;
+    }
+    /// <summary>Shoulder, elbow and wrist bones of an arm (tests).</summary>
+    public void ArmBones(bool right, out Transform upper, out Transform lower, out Transform wrist) { var arm = right ? armR : armL; upper = arm.upper; lower = arm.lower; wrist = arm.wrist; }
 
     /// <summary>The wrist and every finger / thumb joint of one hand (tests: does the hand go through an item?).</summary>
     public IEnumerable<Transform> HandBones(bool right)

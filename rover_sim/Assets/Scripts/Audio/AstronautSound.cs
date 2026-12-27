@@ -20,7 +20,7 @@ public class AstronautSound : MonoBehaviour
     Footprints prints; AstronautController body; CharacterLook look; ActorHotbar hotbar; ActorHealth health;
     SoundSource suitSrc, headSrc, deviceSrc; SuitRecipe suit; BreathRecipe breath; DeviceRecipe device;
     Transform chest, head, handR; readonly Transform[] limbs = new Transform[8]; readonly Quaternion[] was = new Quaternion[8]; bool wasSet; Transform skeleton;
-    float phase, exertion, lastSwitch = -10, sentAt = -10, move; int items = -1, command = -1; bool grounded = true, raised, falling;
+    float phase, exertion, sentAt = -10, move; int command = -1; bool grounded = true, raised, falling;
     CommandDeviceItem dev;
     static readonly string[] LimbNames = { "UpperArm.L", "UpperArm.R", "LowerArm.L", "LowerArm.R", "UpperLeg.L", "UpperLeg.R", "LowerLeg.L", "LowerLeg.R" };
 
@@ -129,13 +129,15 @@ public class AstronautSound : MonoBehaviour
         grounded = g;
     }
 
+    // the moment the hand has it, or lets go of it (it may hang on the body, lie on the ground)
+    void OnEnable() => AstronautController.ItemHandled += Handled;
+    void OnDisable() => AstronautController.ItemHandled -= Handled;
+    void Handled(AstronautController a, ActorItem item, bool taken) { if (a == body && a != null && suit != null) suit.Pat(taken ? 1.4f : 1f); }
+
     void Hands()
     {
         if (hotbar != null)
         {
-            if (items >= 0 && hotbar.items.Count > items) suit.Pat(2.2f);
-            else if (hotbar.SwitchedAt != lastSwitch && hotbar.SwitchedAt > 0) { suit.Pat(0.9f); suit.Pat(1.1f, 0.24f); }          // one thing away, the next in hand
-            items = hotbar.items.Count; lastSwitch = hotbar.SwitchedAt;
             var it = hotbar.Current;
             if (it is SignItem s) { if (s.raised != raised) { raised = s.raised; suit.Pat(1.3f); suit.Knock(raised ? 1f : 0.6f, raised ? 0.3f : 0.22f); } } else raised = false;
             var d = it as CommandDeviceItem;

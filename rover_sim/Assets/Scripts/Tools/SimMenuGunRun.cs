@@ -178,8 +178,8 @@ public partial class SimMenu
                               $"chest twist {chMax - chMin:0.0} deg; inertia: pitch {jpMin:0.0}..{jpMax:0.0} yaw {jyMin:0.0}..{jyMax:0.0} deg, lag up to {joMax * 100:0.0} cm" + (item is PistolItem ? $"; drawn back for reach up to {pullMax * 100:0.0} cm" : "") +
                               (item is ShotgunItem ? $"; left wrist short of the forend: standing {shortStand * 100:0.0} cm, running up to {shortRun * 100:0.0} cm" : ""));
                     if (slipR > 0.03f) fails.Add($"{name} {run}: right wrist slides {slipR * 100:0.0} cm on the gun");
-                    // the shotguns' left hand can't reach the forend at the hip (these arms are short: it never could), so what
-                    // counts for it is reaching it in the run carry
+                    // the shotguns' left hand is measured against the forend itself (it moves with the pump), in the run carry; the
+                    // standing holds are checked above
                     if (item is ShotgunItem) { if (shortRun > 0.03f) fails.Add($"{name} {run}: left wrist {shortRun * 100:0.0} cm short of the forend"); }
                     else if (slipL > 0.03f) fails.Add($"{name} {run}: left wrist slides {slipL * 100:0.0} cm on the gun");
                 }

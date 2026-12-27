@@ -17,6 +17,8 @@ public partial class SimMenu
         var a = Actor.Current as AstronautController;
         if (a == null) { Debug.LogError("[ItemShots] no astronaut"); Application.Quit(1); yield break; }
         a.scripted = true;
+        yield return null;
+        if (a.Hotbar.items.Count == 0) a.Hotbar.Refresh();      // brought in just now
         shotsHideHud = true;
         var fails = new List<string>();
         void Check(bool ok, string what) { Debug.Log($"[ItemShots] {(ok ? "PASS" : "FAIL")} {what}"); if (!ok) fails.Add(what); }
@@ -121,8 +123,9 @@ public partial class SimMenu
             yield return Grab(dir, "sign_fp_raised");
             s.Secondary();
             a.scriptPitch = 40;
-            for (float t = 0; t < 0.4f; t += Time.deltaTime) { Probe("raised, first person"); yield return null; }
+            for (float t = 0; t < 0.4f; t += Time.deltaTime) { yield return null; }
             yield return Grab(dir, "sign_fp_raised_down40");
+            for (float t = 0; t < 1.2f; t += Time.deltaTime) { if (t > 0.9f) Probe("after the sheet"); yield return null; }
 
             a.SetView(AstronautController.ViewMode.ThirdPerson);
             a.scriptPitch = 5; a.thirdPersonOrbit = 100; a.thirdPersonDistance = 2.2f;

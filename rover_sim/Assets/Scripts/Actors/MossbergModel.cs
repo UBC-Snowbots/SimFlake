@@ -73,7 +73,17 @@ public static class MossbergModel
         var hole = M("port", new Color(0.01f, 0.01f, 0.012f), 0.05f, 0f);
 
         // receiver (aluminium, black anodised): flat top, the trigger group under it, the ejection port on the right
-        Part(t, "Receiver", new Vector3(0, Bore - 0.004f, 0.135f), new Vector3(0.030f, 0.046f, 0.22f), anod);
+        // rounded over the top and sloped down to the tang at its back (a slab of the full width there filled the view along the
+        // sights): three layers, each narrower and set further forward
+        Part(t, "Receiver", new Vector3(0, Bore - 0.0115f, 0.135f), new Vector3(0.030f, 0.031f, 0.22f), anod);
+        for (int i = 0; i < 3; i++)
+        {
+            float w = new[] { 0.028f, 0.021f, 0.011f }[i], y0 = Bore + new[] { 0.004f, 0.011f, 0.0162f }[i], y1 = Bore + new[] { 0.011f, 0.0162f, 0.0192f }[i], z = new[] { 0.026f, 0.042f, 0.058f }[i];
+            var layer = new GameObject("Receiver top " + i);
+            layer.transform.SetParent(t, false);
+            layer.AddComponent<MeshFilter>().sharedMesh = TopMesh(i, new[] { new Vector2(z, y0), new Vector2(z + 0.016f, y1), new Vector2(0.243f, y1), new Vector2(0.245f, y0) }, new Vector2(0.14f, (y0 + y1) / 2), w);
+            layer.AddComponent<MeshRenderer>().sharedMaterial = anod;
+        }
         Part(t, "Trigger housing", new Vector3(0, 0.008f, 0.07f), new Vector3(0.026f, 0.026f, 0.075f), black);
         Part(t, "Ejection port", new Vector3(0.0151f, Bore + 0.004f, 0.15f), new Vector3(0.002f, 0.02f, 0.065f), hole);
         Part(t, "Loading port", new Vector3(0, 0.0175f, 0.2f), new Vector3(0.022f, 0.002f, 0.07f), hole);
@@ -124,16 +134,19 @@ public static class MossbergModel
         return g;
     }
 
+    static readonly Mesh[] topMesh = new Mesh[3];
+    static Mesh TopMesh(int i, Vector2[] poly, Vector2 centre, float width) => topMesh[i] != null ? topMesh[i] : topMesh[i] = Extrude(poly, centre, width, width);
+
     static Mesh stockMesh;
 
-    // Side profile (z, y) from the receiver's back round the butt: the comb 38 mm and the heel 64 mm under the line of sight,
+    // Side profile (z, y) from the receiver's back round the butt: the wrist dips below the comb's nose, the comb 38 mm and the heel 64 mm under the line of sight,
     // the butt 356 mm behind the trigger (z 0.072), a straight bottom line from the toe up to the wrist.
     static Mesh StockMesh()
     {
         if (stockMesh != null) return stockMesh;
         var poly = new[]
         {
-            new Vector2(0.025f, SightLine - 0.004f), new Vector2(-0.005f, 0.048f), new Vector2(-0.06f, SightLine - 0.038f),
+            new Vector2(0.025f, 0.046f), new Vector2(0.004f, 0.036f), new Vector2(-0.03f, 0.022f), new Vector2(-0.075f, SightLine - 0.038f),
             new Vector2(-0.272f, SightLine - 0.064f), new Vector2(-0.284f, -0.128f), new Vector2(-0.215f, -0.112f),
             new Vector2(-0.03f, -0.018f), new Vector2(0.02f, -0.006f), new Vector2(0.025f, 0.0f),
         };

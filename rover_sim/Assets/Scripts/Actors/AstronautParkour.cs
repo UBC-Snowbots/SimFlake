@@ -328,7 +328,6 @@ public partial class AstronautController
     public float SprintBlend => sprintW;
     /// <summary>Stride cycle, 0 = left foot strikes (tests).</summary>
     public float SprintPhase => Mathf.Repeat(gaitPhase - swingShare, 1f);
-    float ArmBlendRate => mantle.active ? 8f : 6f;
 
     static float Len(Transform a, Transform b) => a != null && b != null ? Vector3.Distance(a.position, b.position) : 0f;
     float LegLength => Len(legL.upper, legL.lower) + Len(legL.lower, legL.end);

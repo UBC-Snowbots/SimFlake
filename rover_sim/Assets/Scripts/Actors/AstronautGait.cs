@@ -244,6 +244,7 @@ public partial class AstronautController
         Vector3 F = YawDir(hipYaw), R = YawDir(hipYaw + 90f);
         float ahead = f.side < 0 ? Mathf.Lerp(0.05f, 0.21f, c) : Mathf.Lerp(-0.05f, -0.23f, c);
         p = root + R * f.side * Mathf.Lerp(StandHalf, 0.125f, c) + F * (ahead + rig.hipZ - 0.03f);
+        if (f.side < 0 && !gaitStill) p += HandsStep;
         fyaw = hipYaw + f.side * Mathf.Lerp(9f, 12f, c);
     }
 
@@ -309,9 +310,11 @@ public partial class AstronautController
     // ---------------------------------------------------------------- one frame
 
     // The whole body's pose without items (LateUpdate, after the Animator). 'still' = getting up: stand here, don't step.
+    bool gaitStill;
     void GaitPose(bool still = false)
     {
         if (rig == null) return;
+        gaitStill = still;
         if (!gaitOn) GaitReset();
         float dt = Time.deltaTime;
         if (still) { wishNow = Vector3.zero; gv = gAcc = Vector3.zero; }
@@ -741,17 +744,19 @@ public partial class AstronautController
 
         float stand = StandHip;
         float h = stand - 0.018f * walk - Mathf.Lerp(0.05f, 0.075f, sprintG) * run - c * CrouchDrop - 0.006f * Mathf.Abs(shift);
-        h += up + comp.x + stepOff.x - Mathf.Abs(slopeNow) * 0.08f * w;
+        h += up + comp.x + stepOff.x - Mathf.Abs(slopeNow) * 0.08f * w - (gaitStill ? 0 : HandsDrop);
         // idle: the hips wander a few mm over the feet
         Vector3 hip = new Vector3(side + shift * 0.042f + idleW * aim * 0.005f * Drift(t, 1.3f), 0, rig.hipZ + idleW * aim * 0.006f * Drift(t * 0.8f, 5.1f));
         hip.z += -0.15f * c + 0.0035f * leanF.x - landFlex.x * 0.18f;
         hip.x += 0.0035f * leanS.x;
         gaitBob = new Vector3(hip.x, up, 0);        // what the eyes steady out (FollowHead)
         // standing: over the middle of the feet, wherever they are
-        Vector3 mid = Quaternion.Euler(0, -yaw, 0) * Flat((feet[0].plant + feet[1].plant) * 0.5f - transform.position);
+        Vector3 reachTo = Quaternion.Inverse(root) * HandsShift;
+        Vector3 mid = Quaternion.Euler(0, -yaw, 0) * Flat((feet[0].plant + feet[1].plant) * 0.5f - transform.position) - reachTo;
         float ov = mantle.active || airborne ? 0 : 1f - moveW;
         if (dt > 0) { pelvisX.Step(Mathf.Clamp(mid.x, -0.08f, 0.08f) * ov, 8f, 0.9f, dt); pelvisZ.Step(Mathf.Clamp(mid.z - rig.hipZ + 0.03f, -0.08f, 0.08f) * ov, 8f, 0.9f, dt); }
         hip.x += pelvisX.x * 0.8f; hip.z += pelvisZ.x * 0.8f;
+        if (!gaitStill) hip += reachTo;       // towards something the hand can't reach (the left foot steps out under it: StandSpot)
         hip.y = h;
         if (mantle.active) hip = new Vector3(0, stand, rig.hipZ);
 
@@ -1059,7 +1064,7 @@ public partial class AstronautController
             float elbow = walk * (4f + 9f * (swLate + 1f) * 0.5f) + run * (30f + 14f * swLate) + 24f * c + 26f * airW + 3f * idleW + 60f * landFlex.x;
             arm.lower.rotation = Quaternion.AngleAxis(-elbow, R) * arm.lower.rotation;
             if (sprintW > 0.01f) SprintArm(arm, side, sprintW, cw);
-            Curl(arm, side, Mathf.Max(Mathf.Lerp(0.22f, 0.5f, run), 0.85f * sprintW) * (1f - arm.weight));
+            if (gaitStill) Curl(arm, side, 0.22f);      // else the fingers are the hands' (Fingers, AstronautHands.cs)
         }
     }
 

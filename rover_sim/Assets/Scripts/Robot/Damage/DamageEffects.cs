@@ -172,28 +172,50 @@ public static partial class DamageEffects
         var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Sphere; shape.radius = Mathf.Max(0.01f, size * 0.15f);
     }
 
-    /// <summary>Muzzle flash, blast smoke and a short light at the muzzle (<paramref name="size"/>: 1 = a 12 gauge, less for a pistol).</summary>
+    /// <summary>What comes out of a muzzle (<paramref name="size"/>: 1 = a 12 gauge, less for a pistol): the ball of burning gas at the
+    /// muzzle, gone in two or three frames, and a tongue ahead of it; a few grains of powder still burning (they fly metres and
+    /// go out); the smoke, thrown out fast and stopped by the air within a metre (~8/s drag), where it spreads, thins and
+    /// drifts up. Sizes and times are estimates from high-speed pictures of short 12 gauge barrels.</summary>
     public static void Muzzle(Vector3 p, Vector3 dir, float size = 1f)
     {
         var rot = Quaternion.LookRotation(dir);
+        // the tongue: jets of gas, each a streak
         var flash = NewSystem("Muzzle flash", p, rot, null, Additive, false);
         var fm = flash.main;
-        fm.startLifetime = new ParticleSystem.MinMaxCurve(0.03f, 0.06f);
-        fm.startSpeed = new ParticleSystem.MinMaxCurve(4f, 14f);
-        fm.startSize = new ParticleSystem.MinMaxCurve(0.06f * size, 0.16f * size);
+        fm.startLifetime = new ParticleSystem.MinMaxCurve(0.025f, 0.055f);
+        fm.startSpeed = new ParticleSystem.MinMaxCurve(4f, 16f);
+        fm.startSize = new ParticleSystem.MinMaxCurve(0.05f * size, 0.13f * size);
+        fm.startRotation = new ParticleSystem.MinMaxCurve(0, Mathf.PI * 2);
         fm.startColor = new Color(1f, 0.8f, 0.45f);
-        var sh = flash.shape; sh.shapeType = ParticleSystemShapeType.Cone; sh.angle = 12; sh.radius = 0.008f;
-        var col = flash.colorOverLifetime; col.enabled = true; col.color = Grad(new Color(1, 0.9f, 0.6f, 1), new Color(1, 0.4f, 0.1f, 0));
+        var sh = flash.shape; sh.shapeType = ParticleSystemShapeType.Cone; sh.angle = 11; sh.radius = 0.008f;
+        var warm = Grad(new Color(1, 0.9f, 0.6f, 1), new Color(1, 0.4f, 0.1f, 0));
+        var col = flash.colorOverLifetime; col.enabled = true; col.color = warm;
         AddLight(flash, new Color(1f, 0.75f, 0.45f), 6f * size, 5f);
         var l = flash.lights; l.ratio = 0.2f; l.maxLights = 1;
-        flash.Emit(Mathf.Max(4, Mathf.RoundToInt(14 * size))); flash.Play();
+        flash.Emit(Mathf.Max(5, Mathf.RoundToInt(16 * size)));
+        // the ball: a few big soft puffs of light right at the muzzle, growing as they go out
+        var ball = new ParticleSystem.EmitParams { applyShapeToPosition = false };
+        for (int i = 0; i < 3; i++)
+        {
+            ball.position = p + dir * (0.03f + 0.05f * i) * size;
+            ball.velocity = dir * (1.5f + 1.5f * i);
+            ball.startSize = (0.24f - 0.05f * i) * size * Random.Range(0.85f, 1.15f);
+            ball.startLifetime = 0.035f + 0.008f * i;
+            ball.startColor = new Color(1f, 0.86f, 0.6f, 0.9f);
+            flash.Emit(ball, 1);
+        }
+        var fs = flash.sizeOverLifetime; fs.enabled = true; fs.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.EaseInOut(0, 0.6f, 1, 1.35f));
+        flash.Play();
+
+        if (size > 0.8f) EmitSparks(p, dir, Random.Range(7, 13), 11f, 14f);      // powder still burning
 
         var smoke = NewSystem("Muzzle smoke", p, rot, null, SmokeMat, false);
-        SmokeLook(smoke, 0.18f * size, false);
-        var sm = smoke.main; sm.startSpeed = new ParticleSystem.MinMaxCurve(0.5f, 2.5f); sm.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.8f);
-        var vl = smoke.limitVelocityOverLifetime; vl.enabled = true; vl.drag = 2.5f;
-        var ss = smoke.shape; ss.shapeType = ParticleSystemShapeType.Cone; ss.angle = 15; ss.radius = 0.01f;
-        smoke.Emit(Mathf.Max(3, Mathf.RoundToInt(10 * size))); smoke.Play();
+        SmokeLook(smoke, 0.4f * size, false);
+        var sc = smoke.colorOverLifetime; sc.color = Grad(new Color(0.66f, 0.65f, 0.63f, 0.34f), new Color(0.72f, 0.72f, 0.7f, 0f), 0.02f);
+        var sm = smoke.main; sm.startSpeed = new ParticleSystem.MinMaxCurve(1.5f, 8f); sm.startLifetime = new ParticleSystem.MinMaxCurve(0.9f, 2.2f);
+        var vl = smoke.limitVelocityOverLifetime; vl.enabled = true; vl.limit = 0.12f; vl.dampen = 0.14f; vl.drag = 2.5f;
+        var ss = smoke.shape; ss.shapeType = ParticleSystemShapeType.Cone; ss.angle = 11; ss.radius = 0.01f;
+        smoke.Emit(Mathf.Max(5, Mathf.RoundToInt(15 * size))); smoke.Play();
     }
 
     // ------------------------------------------------------------------ pellet marks

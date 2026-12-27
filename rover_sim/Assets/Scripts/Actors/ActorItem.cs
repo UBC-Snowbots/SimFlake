@@ -64,6 +64,68 @@ public abstract class ActorItem : MonoBehaviour
         public bool hasPole;       // elbow towards 'pole' (else down, out and a little back)
         public Vector3 pole;
         public float animBlend;    // 0 = the arm goes to the target .. 1 = it keeps its animation (in-between: on the way)
+        public bool hasDigits;     // each finger by itself instead of 'grip':
+        public Vector4 digits;     // index, middle, ring, little finger, 0 straight .. 1 closed
+        public float thumbCurl;
+        public Vector3 thumbTip;   // the thumb's tip goes here (a button), for the hand at 'position'
+        public float thumbWeight;  // 0 = the thumb just curls .. 1 = its tip is there
+        public int phase;          // a new number: the hand travels smoothly to the target (else it is exactly there every frame)
+        public float blendTime;    // how long that takes, s (0 = by distance)
+    }
+
+    // ---------------------------------------------------------------- where it lives when it isn't in the hand (AstronautHands.cs)
+
+    /// <summary>The item works out its own place in the world (from the eye) instead of being put into the hand where the hand is:
+    /// while the hand is on its way (drawing it) it is moved along with the hand.</summary>
+    public virtual bool PlacesItself => HandsStayRunning;
+    /// <summary>Where it is worn on the body while it isn't in hand (world pose now): the hand takes it from there and puts it back. Default:
+    /// long guns across the back, butt up behind the right shoulder; short ones on the right hip, muzzle down.</summary>
+    public virtual void StowPlace(AstronautController body, out Vector3 pos, out Quaternion rot)
+    {
+        if (HeldHeft.length > 0.35f) body.OnBody(false, new Vector3(0.12f, 0.2f, -0.15f), Quaternion.LookRotation(new Vector3(-0.42f, -0.9f, 0.05f), Vector3.back), out pos, out rot);
+        else body.OnBody(true, new Vector3(0.2f, 0.06f, 0.0f), Quaternion.LookRotation(new Vector3(0, -1f, -0.12f), Vector3.forward), out pos, out rot);
+    }
+    /// <summary>How the hand takes it at its place: grip point, finger and thumb direction in the item's own frame. False = as it is held in use.</summary>
+    public virtual bool TakeHold(out Vector3 grip, out Vector3 fingers, out Vector3 thumb) { grip = fingers = thumb = Vector3.zero; return false; }
+    /// <summary>Being put down in the world: where (the hand takes it there, then <see cref="OnStowed"/>).</summary>
+    public virtual bool PutDownAt(out Vector3 pos, out Quaternion rot) { pos = Vector3.zero; rot = Quaternion.identity; return false; }
+    /// <summary>The hand has let go of it at its place.</summary>
+    public virtual void OnStowed() { }
+    /// <summary>How closed the hand is round it.</summary>
+    public virtual float HoldGrip => 0.9f;
+    /// <summary>Seconds from its place on the body up to its hold; how much longer than usual putting it away takes.</summary>
+    public virtual float DrawTime => 0.3f;
+    public virtual float StowSlowness => 1f;
+    /// <summary>A thing too big to turn any way round: how it is turned (world) between its place on the body (k = 0) and its hold (1). The hand keeps
+    /// hold of it, it turns in the fist. False = the shortest way, in the hand.</summary>
+    public virtual bool StowTurn(AstronautController body, float k, out Quaternion turn) { turn = Quaternion.identity; return false; }
+    /// <summary>It can be seen on the body when it isn't in the hand (else it is inside something: a pocket).</summary>
+    public virtual bool WornVisible => true;
+    /// <summary>What using it does to the body (leaning, shoulders, head).</summary>
+    public virtual void Body(AstronautController body, ref AstronautController.Bearing b) { }
+
+    Vector3 wornOff; Quaternion wornTurn = Quaternion.identity; float wornAge = 1f;
+    const float WornSettle = 0.16f;
+    /// <summary>The hand let go of it here: it settles into its place from there.</summary>
+    internal void WornFrom(Vector3 p, Quaternion r)
+    {
+        if (Owner == null || PutDownAt(out _, out _)) return;
+        StowPlace(Owner, out var sp, out var sr);
+        Quaternion i = Quaternion.Inverse(sr);
+        wornOff = i * (p - sp); wornTurn = i * r; wornAge = 0;
+    }
+    /// <summary>Its pose on the body now; false = not to be seen.</summary>
+    internal bool Worn(AstronautController body, float dt, out Vector3 p, out Quaternion r)
+    {
+        StowPlace(body, out p, out r);
+        if (wornAge < WornSettle)
+        {
+            wornAge += dt;
+            float k = 1f - AstronautController.MinJerk(wornAge / WornSettle);
+            p += r * (wornOff * k); r *= Quaternion.Slerp(Quaternion.identity, wornTurn, k);
+            return true;
+        }
+        return WornVisible;
     }
 
     /// <summary>How a thing held in the hands swings when the body runs (<see cref="AstronautController.Carried"/>): mass (kg),
@@ -96,7 +158,8 @@ public abstract class ActorItem : MonoBehaviour
     internal void SetSelected(bool s)
     {
         Selected = s;
-        if (worldModel != null) worldModel.SetActive(s);
+        // an astronaut's hands take it out and put it away (AstronautHands.cs shows and hides it); another player's copy just appears
+        if (worldModel != null && Owner == null) worldModel.SetActive(s);
         OnSelectedChanged(s);
     }
     protected virtual void OnSelectedChanged(bool s) { }

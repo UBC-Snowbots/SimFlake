@@ -45,7 +45,7 @@ public class HammerItem : ActorItem
     public float SwingTime => swingStart >= 0 ? Time.time - swingStart : -1f;
 
     // swing timing (s): wind up over the shoulder, strike, come back
-    const float WindUp = 0.24f, Strike = 0.2f, Recover = 0.32f;
+    const float WindUp = 0.32f, Strike = 0.2f, Recover = 0.42f;
     // arm angle phi (deg, in the view's vertical plane: 0 = straight ahead, + = up) and the wrist cock (handle angle - arm angle)
     const float PhiIdle = -20f, PhiTop = 115f, PhiEnd = -40f, CockTop = 60f, CockEnd = -5f;
     const float GripUp = 0.06f;   // the fist round the handle, m up from the butt
@@ -105,7 +105,7 @@ public class HammerItem : ActorItem
         if (a.Hotbar.items.Count >= ActorHotbar.Slots) { SimMenu.Notify("HOTBAR FULL"); return; }
         if (SimFlake.Net.NetSession.IsClient) { SimFlake.Net.NetSession.Instance.RequestItemDrop(Label); return; }
         var h = SpawnFor(a.transform, a.displayName);
-        if (h != null) h.GetComponent<ItemPickup>().PickUp(a);
+        if (h != null) { h.GetComponent<ItemPickup>().PickUp(a); a.PickUpFromBody(); }   // given, not picked up: out of the belt
     }
 
     /// <summary>Single player / host: a new hammer in front of <paramref name="t"/>, told to clients. Null past <see cref="MaxSpawned"/>.</summary>
@@ -187,41 +187,88 @@ public class HammerItem : ActorItem
 
     public override string Status => $"{Label}   {(LastReport.Length > 0 && Time.time - hitAt < 2f ? "<color=#ffad2e>" + LastReport + "</color>   " : "")}[LMB] SWING   [RMB] THROW   [R] PUT DOWN";
 
-    public override void Primary() { if (!Swinging && Hammer != null) { swingStart = Time.time; throwing = false; hitThisSwing = false; faceValid = false; Swings++; } }
-    public override void Secondary() { if (!Swinging && Hammer != null) { swingStart = Time.time; throwing = true; hitThisSwing = true; faceValid = false; } }
+    public override void Primary() { if (CanSwing) { StartSwing(); throwing = false; hitThisSwing = false; Swings++; } }
+    public override void Secondary() { if (CanSwing) { StartSwing(); throwing = true; hitThisSwing = true; } }
+    // the next one can start out of the way back from the last (about the rhythm it always had)
+    bool CanSwing => Hammer != null && !puttingDown && (!Swinging || (hitAt >= 0 ? Time.time - hitAt : SwingTime - WindUp - Strike) > 0.24f);
+    void StartSwing()
+    {
+        fromPhi = PhiIdle; fromCock = 90f;
+        if (Swinging) SwingAngles(Time.time - swingStart, out fromPhi, out fromCock);
+        swingStart = Time.time; hitAt = -1f; faceValid = false;
+    }
+    float fromPhi = PhiIdle, fromCock = 90f;
     public override void Reload()
     {
-        if (Swinging || Hammer == null || Owner == null) return;
-        // down by the feet, lying on its side, handle along the view
+        if (Swinging || puttingDown || Hammer == null || Owner == null) return;
+        // down by the feet, lying on its side, handle along the view: the body bends down with it (AstronautHands.cs), the hand lets go there
         var t = Owner.transform;
-        handlePos = t.position + t.forward * 0.45f + t.right * 0.1f + Vector3.up * (RockPickHammer.LyingHeight + 0.03f);
-        handleRot = RockPickHammer.Lying(t.eulerAngles.y);
+        downPos = t.position + t.forward * 0.45f + t.right * 0.1f + Vector3.up * (RockPickHammer.LyingHeight + 0.03f);
+        if (Physics.Raycast(downPos + Vector3.up * 0.6f, Vector3.down, out var g, 1.2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && !g.collider.transform.IsChildOf(t))
+            downPos.y = g.point.y + RockPickHammer.LyingHeight + 0.015f;
+        downRot = RockPickHammer.Lying(t.eulerAngles.y);
+        puttingDown = true;
+        // no hands to do it with (a test calling it before the hammer is out): just there
+        if (Owner.ItemInHand != this) OnStowed();
+    }
+    bool puttingDown; Vector3 downPos; Quaternion downRot = Quaternion.identity;
+    public override bool PutDownAt(out Vector3 pos, out Quaternion rot) { pos = downPos; rot = downRot; return puttingDown; }
+    public override void OnStowed()
+    {
+        if (!puttingDown || Hammer == null) return;
+        puttingDown = false;
+        handlePos = Hammer.transform.position; handleRot = Hammer.transform.rotation;
+        if (Vector3.Distance(handlePos, downPos) > 0.15f) { handlePos = downPos; handleRot = downRot; }     // the arm didn't get there (a slope): not in mid-air
         Release(Vector3.zero, Vector3.zero, false);
     }
 
     protected override void OnSelectedChanged(bool s)
     {
         if (s) RobotDamage.EnsureAll();
-        else swingStart = -1f;
+        else { swingStart = -1f; puttingDown = false; }
     }
+
+    // In a loop on the belt at the right hip, head up, face forward. Taken by the neck, under the head; the handle runs through the
+    // fist to its place at the other end on the way up.
+    public override void StowPlace(AstronautController body, out Vector3 pos, out Quaternion rot)
+        => body.OnBody(true, new Vector3(0.2f, -0.2f, 0.01f), Quaternion.Euler(-6f, 0, 0) * Quaternion.LookRotation(Vector3.right, Vector3.up), out pos, out rot);
+    public override bool TakeHold(out Vector3 grip, out Vector3 fingers, out Vector3 thumb)
+    { grip = new Vector3(0, 0.2f, 0); fingers = Vector3.left; thumb = Vector3.up; return true; }
+    public override float HoldGrip => 1f;
+    public override float DrawTime => 0.34f;
 
     // ------------------------------------------------------------------ the swing
 
-    /// <summary>(arm angle phi, wrist cock) at time s into the swing; NaN = done.</summary>
+    /// <summary>(arm angle phi, wrist cock) at time s into the swing. The strike is the blow (what it hits, how hard): from the top
+    /// down at an even 775 deg/s; the wind-up before it and the way back are only movement.</summary>
     void SwingAngles(float s, out float phi, out float cock)
     {
         if (hitAt >= 0)
         {
-            // after a hit: bounce back a little, then home
-            float k = Mathf.Clamp01((Time.time - hitAt) / Recover);
-            phi = Mathf.Lerp(hitPhi + 12f * Mathf.Sin(k * Mathf.PI), PhiIdle, Mathf.SmoothStep(0, 1, k));
-            cock = Mathf.Lerp(hitCock, 90f, Mathf.SmoothStep(0, 1, k));
+            // after a hit: the head stops dead and springs back in the wrist, rings out, then home
+            float u = Time.time - hitAt, k = Mathf.Clamp01((u - 0.09f) / (Recover - 0.09f)), e = AstronautController.MinJerk(k);
+            float kick = Mathf.Exp(-u / 0.07f) * Mathf.Sin(u * 38f);
+            phi = Mathf.Lerp(hitPhi + 9f * kick + 7f * (1f - Mathf.Exp(-u / 0.03f)), PhiIdle, e);
+            cock = Mathf.Lerp(hitCock + 26f * kick + 10f * (1f - Mathf.Exp(-u / 0.03f)), 90f, AstronautController.MinJerk((u - 0.06f) / (Recover - 0.06f)));
             return;
         }
         if (s < WindUp)
         {
-            float k = Mathf.SmoothStep(0, 1, s / WindUp);
-            phi = Mathf.Lerp(PhiIdle, PhiTop, k); cock = Mathf.Lerp(90f, CockTop, k);
+            // down a little first, then up and over the shoulder past the top, the wrist laying the hammer back last; and from there
+            // into the strike, which it enters at the top already at its full speed
+            const float raise = WindUp - Start;
+            float phiOver = (PhiTop - PhiEnd) / Strike * Start * 0.5f, cockOver = (CockTop - CockEnd) / Strike * Start * 0.5f;
+            if (s < raise)
+            {
+                float k = s / raise, dip = -7f * Mathf.Pow(Mathf.Sin(Mathf.PI * Mathf.Clamp01(k / 0.5f)), 2);
+                phi = Mathf.Lerp(fromPhi, PhiTop + phiOver, AstronautController.MinJerk(k)) + dip;
+                cock = Mathf.Lerp(fromCock, CockTop + cockOver, AstronautController.MinJerk((k - 0.2f) / 0.8f));
+            }
+            else
+            {
+                float u = (s - raise) / Start;
+                phi = PhiTop + phiOver * (1f - u * u); cock = CockTop + cockOver * (1f - u * u);
+            }
         }
         else if (s < WindUp + Strike)
         {
@@ -230,9 +277,23 @@ public class HammerItem : ActorItem
         }
         else
         {
-            float k = Mathf.SmoothStep(0, 1, Mathf.Clamp01((s - WindUp - Strike) / Recover));
-            phi = Mathf.Lerp(PhiEnd, PhiIdle, k); cock = Mathf.Lerp(CockEnd, 90f, k);
+            // the arm runs out below, slows, and comes back up the way it hangs
+            float u = s - WindUp - Strike, over = 17f * (1f - Mathf.Exp(-u / 0.05f)) , k = AstronautController.MinJerk((u - 0.05f) / (Recover - 0.05f));
+            phi = Mathf.Lerp(PhiEnd - over, PhiIdle, k); cock = Mathf.Lerp(CockEnd - 0.9f * over, 90f, AstronautController.MinJerk((u - 0.03f) / (Recover - 0.03f)));
         }
+    }
+    const float Start = 0.08f;       // s from the turn at the back to full speed at the top
+
+    // The whole body swings the hammer: the shoulders turn away with the wind-up and lead the arm down, the back bends into it.
+    public override void Body(AstronautController body, ref AstronautController.Bearing b)
+    {
+        if (!Swinging) return;
+        float s = SwingTime;
+        if (hitAt >= 0) { b.lean = 5f; b.twist = -5f; b.rate = 18f; return; }
+        if (s < WindUp * 0.8f) { b.twist = 13f; b.lean = -6f; b.side = -3f; b.rate = 20f; }
+        else if (s < WindUp + Strike) { b.twist = -14f; b.lean = 9f; b.drop = 0.03f; b.rate = 30f; }
+        else if (s < WindUp + Strike + 0.12f) { b.twist = -10f; b.lean = 8f; b.drop = 0.02f; b.rate = 16f; }
+        else b.rate = 12f;
     }
 
     void ComputePose(AstronautController body)
@@ -251,20 +312,20 @@ public class HammerItem : ActorItem
 
         float s = swingStart >= 0 ? Time.time - swingStart : -1f;
         if (s > WindUp + Strike + Recover || (hitAt >= 0 && Time.time - hitAt > Recover)) { swingStart = -1f; hitAt = -1f; s = -1f; }
-        swingBlend = Mathf.MoveTowards(swingBlend, s >= 0 ? 1f : 0f, Time.deltaTime / 0.12f);
+        swingBlend = Mathf.MoveTowards(swingBlend, s >= 0 ? 1f : 0f, Time.deltaTime / (s >= 0 ? 0.12f : 0.3f));
         Vector3 grip = carryGrip, up = carryUp, pick = carryPick;
         if (swingBlend > 0)
         {
             SwingAngles(Mathf.Max(s, 0), out float phi, out float cock);
             if (s < 0) { phi = PhiIdle; cock = 90f; }
             // the swing's plane: the view's vertical plane, turned in so that the head crosses the view's centre
-            Vector3 shoulder = L.TransformPoint(new Vector3(0.17f, -0.25f, -0.02f));
+            Vector3 shoulder = L.TransformPoint(new Vector3(0.17f, -0.25f, -0.02f)) - t.TransformDirection(body.EyeSway);
             Vector3 fwd = Quaternion.AngleAxis(-13f, L.up) * L.forward, upv = L.up;
             Vector3 U(float deg) => Mathf.Cos(deg * Mathf.Deg2Rad) * fwd + Mathf.Sin(deg * Mathf.Deg2Rad) * upv;
             float psi = phi + cock;
             Vector3 sGrip = shoulder + U(phi) * ArmReach;
             Vector3 sUp = U(psi), sPick = U(psi + 90f);   // pick on the trailing side: the face leads the strike (psi falling)
-            float b = Mathf.SmoothStep(0, 1, swingBlend);
+            float b = AstronautController.MinJerk(swingBlend);
             grip = Vector3.Lerp(carryGrip, sGrip, b);
             up = Vector3.Slerp(carryUp, sUp, b).normalized;
             pick = Vector3.ProjectOnPlane(Vector3.Slerp(carryPick, sPick, b), up).normalized;
@@ -291,7 +352,7 @@ public class HammerItem : ActorItem
         right.position = body.WristForGrip(true, gripPos, -pick, up);
         right.grip = 1f;
         right.hasPole = true;
-        right.pole = t.position + t.up * (swingBlend > 0.5f ? 1.0f : 0.7f) + t.right * 0.55f - t.forward * 0.15f;
+        right.pole = t.position + t.up * Mathf.Lerp(0.7f, 1.0f, swingBlend) + t.right * 0.55f - t.forward * 0.15f;
     }
 
     public override void PoseWorld(AstronautController body)

@@ -106,6 +106,7 @@ public class ItemPickup : MonoBehaviour
         var it = make(items);
         a.Hotbar.Refresh();
         a.Hotbar.Select(a.Hotbar.items.IndexOf(it));
+        a.PickUpFrom(it, transform.position, transform.rotation);   // the hand still has to get there: it stays lying until then
         Debug.Log($"[ItemPickup] {a.displayName} picked up {label}");
         SimMenu.Notify($"PICKED UP {label}");
         make = null;

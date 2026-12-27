@@ -126,7 +126,7 @@ public class CharacterLook : MonoBehaviour
         {
             var a = Environment.GetCommandLineArgs();
             if (Array.IndexOf(a, "--character-save") >= 0) return false;
-            return Array.IndexOf(a, "--actor-shots") >= 0 || Array.IndexOf(a, "--shotgun-shots") >= 0 || Array.IndexOf(a, "--parkour-shots") >= 0 || Array.IndexOf(a, "--item-shots") >= 0 || Array.IndexOf(a, "--gun-anim-shots") >= 0 || Array.IndexOf(a, "--pistol-anim") >= 0 || Array.IndexOf(a, "--ragdoll-shots") >= 0 || Array.IndexOf(a, "--gun-run-shots") >= 0 || Array.IndexOf(a, "--loco-shots") >= 0;
+            return Array.IndexOf(a, "--hands-anim") >= 0 || Array.IndexOf(a, "--gun-motion") >= 0 || Array.IndexOf(a, "--actor-shots") >= 0 || Array.IndexOf(a, "--shotgun-shots") >= 0 || Array.IndexOf(a, "--parkour-shots") >= 0 || Array.IndexOf(a, "--item-shots") >= 0 || Array.IndexOf(a, "--gun-anim-shots") >= 0 || Array.IndexOf(a, "--pistol-anim") >= 0 || Array.IndexOf(a, "--ragdoll-shots") >= 0 || Array.IndexOf(a, "--gun-run-shots") >= 0 || Array.IndexOf(a, "--loco-shots") >= 0;
         }
     }
 
