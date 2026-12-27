@@ -308,6 +308,7 @@ namespace SimFlake.Audio
         {
             if (rock)
             {
+                Ws *= 0.4f;                            // mostly deep, where the ground's mirror adds most: a point turn came out 5 dB over the old one, and turns were too loud before
                 // Rubber on rock grabs and lets go. Slowly: judder, one release every slipLength of slide. Faster, the releases reach the tread
                 // block's own swing and lock onto it: it barks and squeals, comes and goes as the patch finds grip. Faster still: just scrubs.
                 float fr = slide / slipLength, lockAt = Clamp01((fr - 0.55f * treadHz) / (0.35f * treadHz)), slow = Clamp01((slide - 0.008f) / 0.02f);
@@ -319,7 +320,7 @@ namespace SimFlake.Audio
                 float on = grip * slow * fast * (0.35f + 0.65f * lockAt), hz = Lerp(fr, own, lockAt);
                 tread.p[Body.Damp] = 1 + 1.5f * lockAt * grip;
                 tread.Train(Clamp(hz, 12, 1.1f * treadHz), Ws * 0.55f * on, 0.35f / Math.Max(hz, 0.5f * treadHz));
-                shear.Set(Clamp(slide / 0.0011f, 260, 1500) * 0.9f, Ws * (1 - 0.55f * on), 0.5f, Clamp(slide / 0.0005f, 700, 2600)); shear.Swell(0.4f, Clamp(slide / 0.012f, 4, 28));
+                shear.Set(Clamp(slide / 0.0007f, 300, 1500), Ws * (1 - 0.55f * on), 0.5f, Clamp(slide / 0.00035f, 900, 2800)); shear.Swell(0.4f, Clamp(slide / 0.012f, 4, 28));
                 slipStones.Set(0, 0, 1000);
                 return;
             }
