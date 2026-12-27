@@ -141,7 +141,7 @@ namespace SimFlake.Net
         readonly Dictionary<int, Def> defs = new Dictionary<int, Def>();
         public int Count => defs.Count;
         public int Playing { get { int n = 0; foreach (var d in defs.Values) if (d.Em != null) n++; return n; } }
-        public int Audible { get { int n = 0; foreach (var d in defs.Values) if (d.Em != null && d.Em.Synth.Loudness(out _) > 1e-6f) n++; return n; } }
+        public int Audible { get { int n = 0; foreach (var d in defs.Values) if (d.Em != null && d.Em.isActiveAndEnabled && d.Em.Synth.Loudness(out _) > 1e-6f) n++; return n; } }
 
         public void Clear()
         {
