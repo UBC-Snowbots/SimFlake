@@ -169,7 +169,7 @@ namespace SimFlake.Net
             foreach (var _ in soilHost.WriteAll(w, worldSeq)) { Send(); tiles++; }
             SendDebrisChanges(-1);
             foreach (var (id, path, _) in roverHost.Debris) { NetRoverHost.WriteDebris(w, worldSeq, id, path); Send(); }
-            double now = NetClock.LocalNow;
+            double now = NetClock.PhysicsNow;
             bodiesHost.Moved(bodyOut);
             for (int i = 0; i < bodyOut.Count; i += NetBodiesHost.PerPacket)
             {
@@ -193,23 +193,23 @@ namespace SimFlake.Net
         }
 
         /// <summary>In LateCapture, with the poses: bodies, stones, debris (30 Hz), sounds (15 Hz).</summary>
-        void HostWorldCapture(double t)
+        void HostWorldCapture(double t, double tp)
         {
             float now = Time.unscaledTime;
             bodiesHost.Collect(bodyOut, bodyFlip, now);
             for (int i = 0; i < bodyOut.Count; i += NetBodiesHost.PerPacket)
             {
-                NetBodiesHost.Write(w, worldSeq, t, bodyOut, i, Mathf.Min(NetBodiesHost.PerPacket, bodyOut.Count - i)); SendSnap();
+                NetBodiesHost.Write(w, worldSeq, tp, bodyOut, i, Mathf.Min(NetBodiesHost.PerPacket, bodyOut.Count - i)); SendSnap();
             }
             foreach (var b in bodyFlip) { w.Reset(); w.U8(NetProtocol.BodyActive); w.U16(worldSeq); w.U32(b.Id); w.U8((byte)(b.Active ? 1 : 0)); SendToReady(NetDelivery.Reliable); }
             stonesHost.Collect(stoneField, now);
             var st = stonesHost.Out;
             for (int i = 0; i < st.Count; i += NetStonesHost.PerPacket)
             {
-                NetStonesHost.Write(w, worldSeq, t, st, i, Mathf.Min(NetStonesHost.PerPacket, st.Count - i)); SendSnap();
+                NetStonesHost.Write(w, worldSeq, tp, st, i, Mathf.Min(NetStonesHost.PerPacket, st.Count - i)); SendSnap();
             }
-            for (int i = 0; i < roverHost.Debris.Count;) { i = roverHost.WriteDebrisSnap(w, worldSeq, t, i); SendSnap(); }
-            HostItemsCapture(t);
+            for (int i = 0; i < roverHost.Debris.Count;) { i = roverHost.WriteDebrisSnap(w, worldSeq, tp, i); SendSnap(); }
+            HostItemsCapture(tp);
             if (now >= nextSoundSnap)
             {
                 nextSoundSnap = Mathf.Max(nextSoundSnap + 1f / NetSoundHost.Hz, now - 1f / NetSoundHost.Hz);

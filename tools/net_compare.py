@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare what a multiplayer client showed with what the host simulated (see claude/multiplayer.md, "Testing").
 
-host.csv:   written by the host with --net-test-log   (host_time, rover_x/y/z, rover_yaw, astro_x/y/z)
+host.csv:   written by the host with --net-test-log   (host_time, rover_x/y/z, rover_yaw, astro_x/y/z, ..., rover_time)
 client.csv: written by the client with --net-test dir (render_host_time = the host time it was showing, same columns)
 
 For every client frame the host's pose at that host time is interpolated from the host log; the difference is the
@@ -34,7 +34,7 @@ def interp(rows, times, t, key):
     if i <= 0 or i >= len(rows):
         return None
     a, b = rows[i - 1], rows[i]
-    u = (t - a["host_time"]) / (b["host_time"] - a["host_time"])
+    u = (t - times[i - 1]) / (times[i] - times[i - 1]) if times[i] > times[i - 1] else 0
     if key == "rover_yaw":                       # shortest way round
         d = (b[key] - a[key] + 180) % 360 - 180
         return a[key] + u * d
@@ -66,14 +66,16 @@ def main():
     host, client = load(args[0]), load(args[1])
     host.sort(key=lambda r: r["host_time"])
     times = [r["host_time"] for r in host]
+    # the rover is where the last physics step left it, a little before the frame (hosts since 2026-12-27 log when)
+    rtimes = [r.get("rover_time", r["host_time"]) for r in host]
     rover, yaw, astro = [], [], []
     for c in client:
         t = c["render_host_time"]
-        hx = [interp(host, times, t, k) for k in ("rover_x", "rover_y", "rover_z")]
+        hx = [interp(host, rtimes, t, k) for k in ("rover_x", "rover_y", "rover_z")]
         if None in hx:
             continue
         rover.append(math.dist(hx, (c["rover_x"], c["rover_y"], c["rover_z"])))
-        hy = interp(host, times, t, "rover_yaw")
+        hy = interp(host, rtimes, t, "rover_yaw")
         yaw.append(abs((c["rover_yaw"] - hy + 180) % 360 - 180))
         ha = [interp(host, times, t, k) for k in ("astro_x", "astro_y", "astro_z")]
         if math.isfinite(c["astro_x"]) and all(v is not None and math.isfinite(v) for v in ha):

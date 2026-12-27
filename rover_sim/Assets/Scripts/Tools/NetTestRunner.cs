@@ -258,7 +258,7 @@ public class NetTestRunner : MonoBehaviour
         if (hostLog != null)
         {
             hostCsv = new StreamWriter(hostLog) { AutoFlush = false };
-            hostCsv.WriteLine("host_time,rover_x,rover_y,rover_z,rover_yaw,astro_x,astro_y,astro_z,remote_time,remote_x,remote_y,remote_z,remote_player");
+            hostCsv.WriteLine("host_time,rover_x,rover_y,rover_z,rover_yaw,astro_x,astro_y,astro_z,remote_time,remote_x,remote_y,remote_z,remote_player,rover_time");
             while (NetSession.Instance == null) yield return null;
             NetSession.Instance.SnapshotSent += LogHost;
         }
@@ -388,8 +388,8 @@ public class NetTestRunner : MonoBehaviour
             if (p.Go != null && p.Buffer.LastState == 0) { rp = p.Go.transform.position; rt = clock.RenderTime; who = player; }
             break;
         }
-        hostCsv.WriteLine(string.Format(IC, "{0:F4},{1:F4},{2:F4},{3:F4},{4:F2},{5:F4},{6:F4},{7:F4},{8:F4},{9:F4},{10:F4},{11:F4},{12}", t,
-            body.position.x, body.position.y, body.position.z, body.eulerAngles.y, a.x, a.y, a.z, rt, rp.x, rp.y, rp.z, who));
+        hostCsv.WriteLine(string.Format(IC, "{0:F4},{1:F4},{2:F4},{3:F4},{4:F2},{5:F4},{6:F4},{7:F4},{8:F4},{9:F4},{10:F4},{11:F4},{12},{13:F4}", t,
+            body.position.x, body.position.y, body.position.z, body.eulerAngles.y, a.x, a.y, a.z, rt, rp.x, rp.y, rp.z, who, NetClock.PhysicsNow));
     }
 
     // ------------------------------------------------------------ phase 2: the client's own astronaut
@@ -511,7 +511,7 @@ public class NetTestRunner : MonoBehaviour
             if (net.OwnAstronaut != null)
             {
                 var op = net.OwnAstronaut.transform.position;
-                ownCsv.AppendFormat(IC, "{0:F4},{1:F4},{2:F4},{3:F4}\n", NetClock.LocalNow, op.x, op.y, op.z);
+                ownCsv.AppendFormat(IC, "{0:F4},{1:F4},{2:F4},{3:F4}\n", NetClock.FrameNow, op.x, op.y, op.z);
                 float dxz = Vector2.Distance(new Vector2(op.x, op.z), new Vector2(body.position.x, body.position.z));
                 closest = Mathf.Min(closest, dxz);
                 // our astronaut's body (a slimmer capsule than its controller's) inside one of the rover's colliders

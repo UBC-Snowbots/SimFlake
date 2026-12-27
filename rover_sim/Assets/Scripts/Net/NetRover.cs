@@ -272,12 +272,16 @@ namespace SimFlake.Net
         /// <summary>The host's new layout. Then either swap the local rover (<see cref="NeedsSwap"/>) or <see cref="Resolve"/>.</summary>
         public void SetLayout(NetReader r)
         {
+            int kind = Kind, config = Config; var had = paths;
             LayoutId = r.U16(); Kind = r.I16(); Config = r.U8();
             int n = r.U16();
             paths = new string[n];
             for (int i = 0; i < n; i++) paths[i] = r.Str();
             pos = new Vector3[n]; rot = new Quaternion[n];
-            Buffer.Clear();
+            // the same rover with parts gone: go on with the snapshots we have (dropped, it jumped 0.1 s ahead and stood still that long)
+            var from = new int[n]; bool same = kind == Kind && config == Config;
+            for (int i = 0; i < n && same; i++) same = (from[i] = System.Array.IndexOf(had, paths[i])) >= 0;
+            if (same) Buffer.Remap(from); else Buffer.Clear();
         }
 
         /// <summary>True when the local rover is not the kind / configuration the host has (the caller swaps it, then calls <see cref="Resolve"/>).</summary>

@@ -415,14 +415,14 @@ namespace SimFlake.Net
             nextSnap = Mathf.Max(nextSnap + step, now - step);
             bool any = false;
             foreach (var p in peers.Values) any |= p.Ready && p.WorldSeq == worldSeq;
-            double t = NetClock.LocalNow;
+            double t = NetClock.FrameNow, tp = NetClock.PhysicsNow;       // when people, and when physical things, are where they are now
             SnapshotSent?.Invoke(t);
             if (!any) return;
-            if (roverHost.WriteSnap(w, worldSeq, t)) SendSnap();
+            if (roverHost.WriteSnap(w, worldSeq, tp)) SendSnap();
             foreach (var e in actorsHost.Entries)
                 if (NetActorsHost.WriteSnap(w, NetProtocol.ActorSnap, worldSeq, t, e)) SendSnap(e.Owner);
             HostLimpPoses(t);
-            HostWorldCapture(t);
+            HostWorldCapture(t, tp);
         }
 
         void SendSnap(int except = -1)
@@ -565,7 +565,7 @@ namespace SimFlake.Net
             float now = Time.unscaledTime, step = 1f / NetProtocol.SnapshotHz;
             if (now < nextOwnSnap) return;
             nextOwnSnap = Mathf.Max(nextOwnSnap + step, now - step);
-            double t = NetClock.LocalNow;
+            double t = NetClock.FrameNow;
             foreach (var e in ownActors.Entries)
                 if (NetActorsHost.WriteSnap(w, NetProtocol.OwnSnap, clientSeq, t, e)) SendSnap();
         }

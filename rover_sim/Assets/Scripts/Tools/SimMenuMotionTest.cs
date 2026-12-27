@@ -326,11 +326,34 @@ public partial class SimMenu
                 MotionDrive(i < 180 ? new Vector2(1.2f, 0) : i < 330 ? new Vector2(0, 1.4f) : Vector2.zero);
                 yield return new WaitForEndOfFrame();
                 if (i % 35 == 34) ScreenCapture.CaptureScreenshot(Path.Combine(dir, $"dust{level}_{i:000}.png"));
+                if (i == 300) DustSeenBy();
                 yield return null;
             }
             Debug.Log($"[motion] dust level {level}: {WheelDust.Puffs} puffs in 7 s, {WheelDust.Ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / Mathf.Max(1, WheelDust.Frames):0.0000} ms a frame");
         }
         WheelDust.Level = 1;
+    }
+
+    // The same picture with and without the dust, by the view camera and by another one standing in the same place (as a sensor camera would)
+    void DustSeenBy()
+    {
+        var view = ViewCamera(); var dust = GameObject.Find("Wheel dust")?.GetComponentInChildren<ParticleSystemRenderer>();
+        if (dust == null) { Debug.Log("[motion] dust: none to look at"); return; }
+        var rt = new RenderTexture(640, 360, 24); var tex = new Texture2D(640, 360, TextureFormat.RGB24, false);
+        var other = new GameObject("like a sensor camera").AddComponent<Camera>(); other.CopyFrom(view); other.enabled = false;
+        Color32[] Shot(Camera c)
+        {
+            var was = c.targetTexture; c.targetTexture = rt; c.Render(); c.targetTexture = was;
+            RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, 640, 360), 0, 0); RenderTexture.active = null; return tex.GetPixels32();
+        }
+        string Compare(Camera c)
+        {
+            dust.enabled = true; var a = Shot(c); dust.enabled = false; var b = Shot(c); dust.enabled = true;
+            int n = 0, most = 0; for (int i = 0; i < a.Length; i++) { int d = Mathf.Abs(a[i].r - b[i].r) + Mathf.Abs(a[i].g - b[i].g) + Mathf.Abs(a[i].b - b[i].b); if (d > 3) n++; most = Mathf.Max(most, d); }
+            return $"{n} pixels, most {most}";
+        }
+        Debug.Log($"[motion] dust ({dust.GetComponent<ParticleSystem>().particleCount} puffs) changes the view by {Compare(view)}; another camera in the same place by {Compare(other)}");
+        Destroy(other.gameObject); Destroy(rt); Destroy(tex);
     }
 
     // ------------------------------------------------------------------ sparks, smoke, dust

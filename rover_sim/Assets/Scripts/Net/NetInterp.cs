@@ -33,6 +33,27 @@ namespace SimFlake.Net
         public bool Valid => valid;
         public static double LocalNow => Time.realtimeSinceStartupAsDouble;
 
+        static double frameBase; static int baseFrame = -1, baseOff;
+        /// <summary>When this frame began, on <see cref="LocalNow"/>'s clock. What moves with the frames (an astronaut, the picture) is where it is at this
+        /// time, not at the time somewhere in the frame when a packet is written: stamped with that, a steady walk came out 7 % faster and slower by turns.</summary>
+        public static double FrameNow
+        {
+            get
+            {
+                if (baseFrame != Time.frameCount)
+                {
+                    // the two clocks differ by a constant: the least seen, as reading this one takes place some way into the frame
+                    double d = LocalNow - Time.unscaledTimeAsDouble;
+                    baseOff = d - frameBase > 0.5 ? baseOff + 1 : 0;                     // much more for many frames: that clock stood still (a pause)
+                    if (baseFrame < 0 || d < frameBase || baseOff > 20) { frameBase = d; baseOff = 0; }
+                    baseFrame = Time.frameCount;
+                }
+                return Time.unscaledTimeAsDouble + frameBase;
+            }
+        }
+        /// <summary>The time the physics is at (its last step, 0-5 ms before the frame): when the rover and loose things are where they are.</summary>
+        public static double PhysicsNow => FrameNow - (Time.timeScale > 0.01f ? Math.Min(0.05, Math.Max(0, Time.timeAsDouble - Time.fixedTimeAsDouble) / Time.timeScale) : 0);
+
         public void Reset() { valid = false; Delay = NetProtocol.InterpDelay; }
 
         public void Sample(double hostTime)
@@ -46,7 +67,7 @@ namespace SimFlake.Net
         }
 
         /// <summary>The host time the client should be showing now.</summary>
-        public double RenderTime => LocalNow + offset - Delay;
+        public double RenderTime => FrameNow + offset - Delay;
         /// <summary>The host time it is now, best guess.</summary>
         public double HostNow => LocalNow + offset;
     }
@@ -138,6 +159,17 @@ namespace SimFlake.Net
             if (i > 0 && snaps[i - 1].t == s.t) { pool.Push(s); return; }
             snaps.Insert(i, s);
             while (snaps.Count > 2 && snaps[0].t < s.t - 1.0) { pool.Push(snaps[0]); snaps.RemoveAt(0); }
+        }
+
+        /// <summary>The same snapshots for another list of transforms: entry i was entry <paramref name="from"/>[i].</summary>
+        public void Remap(int[] from)
+        {
+            foreach (var s in snaps)
+            {
+                var p = new Vector3[from.Length]; var r = new Quaternion[from.Length];
+                for (int i = 0; i < from.Length; i++) { p[i] = s.pos[from[i]]; r[i] = s.rot[from[i]]; }
+                s.pos = p; s.rot = r;
+            }
         }
 
         public void Clear() { foreach (var s in snaps) pool.Push(s); snaps.Clear(); LastState = -2; }
