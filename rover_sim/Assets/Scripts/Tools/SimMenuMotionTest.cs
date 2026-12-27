@@ -103,6 +103,7 @@ public partial class SimMenu
         if (Want("dust")) yield return MotionDust(dir);
         if (Want("net")) MotionNet();
         if (Want("fx")) yield return MotionFx(dir);
+        if (Want("wall")) yield return MotionWall(dir);
         if (Want("follow"))
         {
             SetFollow(true);
@@ -158,6 +159,49 @@ public partial class SimMenu
         Camera.onPostRender -= TracePost;
         Debug.Log("[motion] done");
         Application.Quit(0);
+    }
+
+    // the way from the free camera back to the rover: open, over a low wall, a wall too high to clear, too far. PASS / FAIL per case.
+    IEnumerator MotionWall(string dir)
+    {
+        bool allOk = true;
+        trace = new CamTrace(); traceOn = true;      // -batchmode: TraceLoop only renders the view while this is on
+        foreach (var (name, away, high) in new[] { ("open", 8f, 0f), ("low_wall", 8f, 2.2f), ("high_wall", 8f, 40f), ("far", 45f, 0f) })
+        {
+            SetFollow(true);
+            for (int i = 0; i < 60; i++) yield return null;
+            var cam = ViewCamera().transform; Vector3 home = cam.position, side = Vector3.ProjectOnPlane(cam.right, Vector3.up).normalized;
+            SetFollow(false); CameraFlight.Finish();
+            Vector3 from = home + side * away; ViewCamera().transform.position = from;
+            GameObject wall = null; Bounds box = default;
+            if (high > 0)
+            {
+                wall = GameObject.CreatePrimitive(PrimitiveType.Cube); wall.name = "Motion test wall";
+                wall.transform.SetPositionAndRotation(home + side * away * 0.5f + Vector3.up * (high * 0.5f - 1.5f), Quaternion.LookRotation(side));
+                wall.transform.localScale = new Vector3(high > 10 ? 80 : 6, high, 0.3f); box = new Bounds(Vector3.zero, Vector3.one);
+            }
+            for (int i = 0; i < 6; i++) yield return null;
+            SetFollow(true);
+            bool dissolved = false, inside = false; float settle = -1; Vector3 last = from; float step = 0; int start = Time.frameCount, seen = 0, lastFrame = start;
+            for (int i = 0; i < 60; i++)
+            {
+                if (i % 4 == 0 && i < 32) yield return Grab(dir, $"wall_{name}_{i:00}"); else yield return null;
+                yield return new WaitForEndOfFrame();
+                var f = CameraFlight.Instance;
+                if (f == null || !f.Drawn(out var q, out _)) continue;
+                if (f.Dissolve > 0.01f) dissolved = true; else if (seen > 1) step = Mathf.Max(step, (q - last).magnitude / Mathf.Max(1, Time.frameCount - lastFrame));
+                last = q; lastFrame = Time.frameCount; seen++;
+                if (wall != null && box.Contains(wall.transform.InverseTransformPoint(q))) inside = true;
+                if (settle < 0 && !CameraFlight.Flying && f.Dissolve <= 0.01f && seen > 2) settle = (Time.frameCount - start) * Time.captureDeltaTime;
+            }
+            bool wantDissolve = high > 10 || away > 30, ok = seen > 30 && !inside && dissolved == wantDissolve && settle >= 0 && settle < 0.7f && (last - ViewCamera().transform.position).magnitude < 0.05f;
+            allOk &= ok;
+            Debug.Log($"[motion] wall {name}: {(ok ? "PASS" : "FAIL")} dissolved {dissolved} (want {wantDissolve}), through the wall {inside}, over after {settle:0.00} s, {seen} pictures, largest step while flying {step * 100:0.0} cm");
+            if (wall != null) Destroy(wall);
+            yield return null;
+        }
+        traceOn = false;
+        Debug.Log("[motion] wall: " + (allOk ? "PASS" : "FAIL"));
     }
 
     void MotionDrive(Vector2 c) => Drive(c.x, c.y, false);
