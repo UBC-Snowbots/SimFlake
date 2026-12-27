@@ -81,6 +81,7 @@ public static class SimAudio
         if (!Enabled || hooked) return;
         hooked = true;
         Synth.Volume = Volume;
+        AstronautSound.BreathSource = a => (a.BreathPhase, a.Exertion);      // the breath you hear is the one that moves the chest
         DriveWheel.Stepped += OnWheel;
         ArmController.Stepped += OnArm;
         Footprints.Planted += OnFoot;

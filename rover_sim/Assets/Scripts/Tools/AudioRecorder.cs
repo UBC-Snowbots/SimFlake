@@ -412,7 +412,7 @@ public class ListenerCapture : MonoBehaviour
             if (l == null || l.GetComponent<ListenerCapture>() != null) return;
             if (current != null) current.Stop();   // keep what the previous scene's listener heard
             SimAudioOutput.Ensure(l.gameObject);   // before the capture: filters run in component order
-            var c = l.gameObject.AddComponent<ListenerCapture>();
+            var c = l.gameObject.AddComponent<ListenerCapture>(); c.silence = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "--astro-live") >= 0; Silent = c.silence;
             if (current != null) lock (current.l) { c.keepL.AddRange(current.keepL); c.keepL.AddRange(current.l); c.keepR.AddRange(current.keepR); c.keepR.AddRange(current.r); }
             current = c;
         }
@@ -428,13 +428,32 @@ public class ListenerCapture : MonoBehaviour
         };
     }
 
+    /// <summary>How much has been recorded so far (s): where in listen.wav now is.</summary>
+    public static double Seconds { get { if (current == null) return 0; lock (current.l) return (current.keepL.Count + current.l.Count) / (double)current.sr; } }
     readonly List<float> l = new List<float>(), r = new List<float>();
     volatile bool on = true;
     int sr, channels;
     void Awake() => sr = AudioSettings.outputSampleRate;
     public void Stop() => on = false;
 
+    /// <summary>Record only: nothing is passed on to the sound card (<c>--astro-live</c>; this is the listener's last filter).</summary>
+    public static bool Silent { get; private set; }
+    volatile bool silence;
+
     void OnAudioFilterRead(float[] data, int ch)
+    {
+        try { Record(data, ch); } finally { if (silence) { System.Array.Clear(data, 0, data.Length); Pace(data.Length / Mathf.Max(ch, 1)); } }
+    }
+
+    // without a sound card (ALSA's null device) nothing sets the pace: Unity would mix thirty seconds in one. Wait for the clock here.
+    static System.Diagnostics.Stopwatch clock; static double mixed;
+    void Pace(int n)
+    {
+        clock ??= System.Diagnostics.Stopwatch.StartNew(); mixed += n / (double)sr; double ahead = mixed - clock.Elapsed.TotalSeconds;
+        if (ahead > 0.004) System.Threading.Thread.Sleep((int)(Math.Min(ahead, 0.2) * 1000)); else if (ahead < -0.25) mixed = clock.Elapsed.TotalSeconds;
+    }
+
+    void Record(float[] data, int ch)
     {
         if (!on) return;
         channels = ch;
