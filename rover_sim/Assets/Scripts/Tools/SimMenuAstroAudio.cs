@@ -44,7 +44,7 @@ public partial class SimMenu
             }
         Debug.Log($"[AstroAudio] grounds: {string.Join(", ", spots.Select(s => $"{s.Key} at {s.Value.p:F0}"))}");
         // standing still first: breath, wind, nothing else
-        a.scriptMove = Vector2.zero; yield return Wait(1.5f); tape.Begin("rest"); yield return Wait(4f); var rest = tape.End();
+        a.scriptMove = Vector2.zero; yield return Wait(1.5f); tape.Begin("rest"); yield return Wait(8f); var rest = tape.End();
         Check(rest.Db(SimAudio.Part.Astronaut) > 15 && rest.Db(SimAudio.Part.Astronaut) < 40, $"breath at rest {rest.Db(SimAudio.Part.Astronaut):0.0} dB SPL");
         Check(rest.Db(SimAudio.Part.Footsteps) < 10, $"no footsteps standing still ({rest.Db(SimAudio.Part.Footsteps):0.0} dB)");
         var walkHz = new Dictionary<string, float>();
@@ -62,10 +62,13 @@ public partial class SimMenu
 
         tape.Begin("crouch"); a.scriptCrouch = true; a.scriptMove = Vector2.up; yield return Wait(2f); tape.End(); a.scriptCrouch = false; a.scriptMove = Vector2.zero;
         // out of breath: run on the spot's length back and forth, then stand and listen to it calm down
-        a.scriptMove = Vector2.up; a.scriptRun = true; for (int i = 0; i < 6; i++) { yield return Wait(1.6f); a.scriptYawRate = 180; yield return Wait(1f); a.scriptYawRate = 0; }
+        float ran = 0; Vector3 was = a.transform.position;
+        a.scriptMove = Vector2.up; a.scriptRun = true;
+        for (int i = 0; i < 12; i++) { yield return Wait(i % 2 == 0 ? 1.6f : 1f); a.scriptYawRate = i % 2 == 0 ? 180 : 0; ran += Vector3.Distance(was, a.transform.position); was = a.transform.position; }
+        float worked = a.Exertion;
         a.scriptMove = Vector2.zero; a.scriptRun = false; yield return Wait(0.6f);
         tape.Begin("out_of_breath"); yield return Wait(4f); var hard = tape.End();
-        Check(hard.Db(SimAudio.Part.Astronaut) > rest.Db(SimAudio.Part.Astronaut) + 6, $"after a sprint the breath is {hard.Db(SimAudio.Part.Astronaut):0.0} dB (rest {rest.Db(SimAudio.Part.Astronaut):0.0})");
+        Check(hard.Db(SimAudio.Part.Astronaut) > rest.Db(SimAudio.Part.Astronaut) + 6, $"after a sprint the breath is {hard.Db(SimAudio.Part.Astronaut):0.0} dB (rest {rest.Db(SimAudio.Part.Astronaut):0.0}), exertion {worked:0.00}, ran {ran:0} m");
         // things in the hand
         tape.Begin("items"); for (int i = 0; i < Mathf.Min(3, a.Hotbar.items.Count); i++) { a.Hotbar.Select(i); yield return Wait(0.7f); }
         int dev = a.Hotbar.items.FindIndex(it => it is CommandDeviceItem);
