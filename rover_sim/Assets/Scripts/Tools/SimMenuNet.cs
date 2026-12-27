@@ -42,6 +42,7 @@ public partial class SimMenu
     {
         SimFlake.Ros.RosConnection.ResetForSceneChange();
         SetOpen(false);
+        veil = 1;                                    // the new world fades in
         Toast("LOADING " + scene.ToUpperInvariant());
         followAfterLoad = true;
         SceneManager.LoadScene(scene);
@@ -112,7 +113,7 @@ public partial class SimMenu
             var r = new Rect(sp.x / uiScale - size.x / 2 - 6, (Screen.height - sp.y) / uiScale - size.y / 2, size.x + 12, size.y + 2);
             float a = Mathf.Clamp01(1.5f - dist / 50f);
             Fill(r, new Color(0.02f, 0.07f, 0.10f, 0.6f * a));
-            var old = GUI.color; GUI.color = new Color(1, 1, 1, a);
+            var old = GUI.color; GUI.color = new Color(1, 1, 1, a * old.a);
             GUI.Label(r, c, sNetTag);
             GUI.color = old;
         }
@@ -169,7 +170,7 @@ public partial class SimMenu
         Section("HOST");
         GUILayout.BeginHorizontal();
         if (full) { GUILayout.Label("UDP PORT", sLabel, GUILayout.Width(190)); netPort = GUILayout.TextField(netPort, 5, sNetField, GUILayout.Width(80), GUILayout.Height(28)); GUILayout.Space(10); }
-        if (GUILayout.Button(OnTitle ? "HOST (START A WORLD AFTER)" : "HOST THIS WORLD", sSegOff, GUILayout.Height(28)))
+        if (Btn(OnTitle ? "HOST (START A WORLD AFTER)" : "HOST THIS WORLD", sSegOff, GUILayout.Height(28)))
         {
             int p = int.TryParse(netPort, out int v) ? v : NetProtocol.DefaultPort;
             if (NetSession.Ensure().Host(p)) Toast("HOSTING ON PORT " + p);
@@ -188,14 +189,14 @@ public partial class SimMenu
             string other = !otherVersion ? "" : $"  <color=#ff6050>OTHER VERSION ({f.Version})</color>";
             // one row per host: it may answer on the LAN, ZeroTier and IPv6 at once; we join by the best of those
             string via = f.Kind != null ? $"  <color=#7a9499>({f.Kind}{(f.Via.Count > 1 ? $", +{f.Via.Count - 1} more" : "")})</color>" : "";
-            if (GUILayout.Button($"<b>{f.Host}</b>  ·  {world}  ·  {f.Players} IN  ·  {f.Address}:{f.Port}{via}{other}", sWorldOffNet(), GUILayout.Height(32)))
+            if (Btn($"<b>{f.Host}</b>  ·  {world}  ·  {f.Players} IN  ·  {f.Address}:{f.Port}{via}{other}", sWorldOffNet(), GUILayout.Height(32)))
                 s.Join($"{f.Address}:{f.Port}");
         }
         GUILayout.BeginHorizontal();
         GUILayout.Label("ADDRESS", sLabel, GUILayout.Width(full ? 190 : 120));
         netAddress = GUILayout.TextField(netAddress, 64, sNetField, GUILayout.Width(full ? 220 : 170), GUILayout.Height(28));
         GUILayout.Space(full ? 10 : 6);
-        if (GUILayout.Button("JOIN", sSegOff, GUILayout.Width(full ? 90 : 70), GUILayout.Height(28)) && netAddress.Trim() != "") s.Join(netAddress.Trim());
+        if (Btn("JOIN", sSegOff, GUILayout.Width(full ? 90 : 70), GUILayout.Height(28)) && netAddress.Trim() != "") s.Join(netAddress.Trim());
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
         if (full) Hint("A host name or IP, optionally with :port (default " + NetProtocol.DefaultPort + "). ZeroTier hosts may not show up in the list: type their ZeroTier IP.");
@@ -243,7 +244,7 @@ public partial class SimMenu
                 GUILayout.BeginHorizontal();
                 var link = s.LinkOf(id);
                 GUILayout.Label($"·  {name}" + (link == null && rtt >= 0 ? $"  <color=#7a9499>{rtt} ms</color>" : ""), sLabel, GUILayout.Width(full ? 220 : 160));
-                if (GUILayout.Button("KICK", sSegOff, GUILayout.Width(70), GUILayout.Height(24))) s.Kick(id);
+                if (Btn("KICK", sSegOff, GUILayout.Width(70), GUILayout.Height(24))) s.Kick(id);
                 GUILayout.Label("  " + NetSession.LinkText(link), sLabel);
                 GUILayout.FlexibleSpace();
                 GUILayout.EndHorizontal();
@@ -267,7 +268,7 @@ public partial class SimMenu
         }
         GUILayout.Space(8);
         GUILayout.BeginHorizontal();
-        if (GUILayout.Button(host ? "STOP HOSTING" : "LEAVE", sSegOff, GUILayout.Width(180), GUILayout.Height(30))) s.Leave(true);
+        if (Btn(host ? "STOP HOSTING" : "LEAVE", sSegOff, GUILayout.Width(180), GUILayout.Height(30))) s.Leave(true);
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
     }
@@ -380,7 +381,7 @@ public partial class SimMenu
             float h = sChat.CalcHeight(c, w);
             y -= h + 2;
             Fill(new Rect(x - 6, y - 1, w + 12, h + 2), new Color(0.02f, 0.07f, 0.10f, 0.6f * a));
-            var old = GUI.color; GUI.color = new Color(1, 1, 1, a);
+            var old = GUI.color; GUI.color = new Color(1, 1, 1, a * old.a);
             GUI.Label(new Rect(x, y, w, h), c, sChat);
             GUI.color = old;
             shown++;
@@ -404,7 +405,7 @@ public partial class SimMenu
         chatPanelText = GUILayout.TextField(chatPanelText, NetProtocol.ChatMax, sNetField, GUILayout.Width(OnTitle ? 300 : 420), GUILayout.Height(28));
         chatPanelFocused = GUI.GetNameOfFocusedControl() == "netchatpanel";
         GUILayout.Space(6);
-        if (GUILayout.Button("SEND", sSegOff, GUILayout.Width(80), GUILayout.Height(28))) send = true;
+        if (Btn("SEND", sSegOff, GUILayout.Width(80), GUILayout.Height(28))) send = true;
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
         if (send && chatPanelText.Trim() != "") { s.Say(chatPanelText); chatPanelText = ""; if (Event.current.type == EventType.KeyDown) Event.current.Use(); }

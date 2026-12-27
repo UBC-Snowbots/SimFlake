@@ -780,7 +780,7 @@ namespace SimFlake.Net
                     int tod = r.U8(), weather = r.U8();
                     var sky = FindObjectOfType<SkyEnvironment>();
                     if (sky != null && (tod != (int)sky.timeOfDay || weather != (int)sky.weather))
-                        sky.Set((SkyEnvironment.TimeOfDay)tod, (SkyEnvironment.Weather)weather);
+                        sky.Blend((SkyEnvironment.TimeOfDay)tod, (SkyEnvironment.Weather)weather, 1.2f);
                     return;
                 }
                 case NetProtocol.ActorSpawn:

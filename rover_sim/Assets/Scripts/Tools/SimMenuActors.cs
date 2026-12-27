@@ -108,6 +108,7 @@ public partial class SimMenu
     {
         var cam = following && followCam != null ? followCam : ViewCamera();
         if (cam == null) { Toast("NO VIEW CAMERA IN THIS SCENE"); return; }
+        CameraFlight.Begin();
         foreach (var b in cam.GetComponents<MonoBehaviour>())
             if (b is FollowCamera || b is FreeFlyCamera || b is CameraOrbit || b is RGBCameraObject) b.enabled = false;
         following = false; followCam = null;

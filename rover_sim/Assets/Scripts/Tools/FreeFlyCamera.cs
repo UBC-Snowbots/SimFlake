@@ -11,7 +11,11 @@ public class FreeFlyCamera : MonoBehaviour
     public float fastMultiplier = 5f;
     public float lookSensitivity = 3f;
 
+    [Tooltip("How quickly it gets up to speed and stops (1/s): a short glide instead of a jerk.")]
+    public float glide = 14f;
+
     float yaw, pitch;
+    Vector3 velocity, acceleration;
 
     // OnEnable (not Start): after the follow camera has moved the camera, pick up its new direction.
     void OnEnable()
@@ -19,11 +23,17 @@ public class FreeFlyCamera : MonoBehaviour
         var e = transform.eulerAngles;
         yaw = e.y;
         pitch = e.x > 180 ? e.x - 360 : e.x;
+        velocity = acceleration = Vector3.zero;
     }
 
     void Update()
     {
-        if (SimMenu.IsOpen) return;
+        float dt = Ease.Dt;
+        if (SimMenu.IsOpen)
+        {
+            if (velocity.sqrMagnitude > 1e-6f) Move(Vector3.zero, dt);     // glide to a stop behind the menu
+            return;
+        }
         if (Input.GetMouseButton(1))
         {
             yaw += Input.GetAxis("Mouse X") * lookSensitivity;
@@ -37,6 +47,13 @@ public class FreeFlyCamera : MonoBehaviour
             (Input.GetKey(KeyCode.E) ? 1 : 0) - (Input.GetKey(KeyCode.Q) ? 1 : 0),
             (Input.GetKey(KeyCode.W) ? 1 : 0) - (Input.GetKey(KeyCode.S) ? 1 : 0));
         float s = speed * (Input.GetKey(KeyCode.LeftShift) ? fastMultiplier : 1f);
-        transform.position += transform.rotation * move * (s * Time.deltaTime);
+        Move(transform.rotation * Vector3.ClampMagnitude(move, 1) * s, dt);
+    }
+
+    void Move(Vector3 want, float dt)
+    {
+        if (want == Vector3.zero && velocity.sqrMagnitude < 1e-5f) { velocity = acceleration = Vector3.zero; return; }
+        Ease.Spring(ref velocity, ref acceleration, want, glide, dt);
+        transform.position += velocity * dt;
     }
 }

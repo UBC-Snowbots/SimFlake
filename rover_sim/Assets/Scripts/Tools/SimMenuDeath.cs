@@ -33,6 +33,7 @@ public partial class SimMenu
         deathHead = findHead == null ? head : null;
         deathFindHead = findHead;
         cam.transform.SetPositionAndRotation(eye.position, eye.rotation);
+        CameraFlight.Cancel();
         foreach (var b in cam.GetComponents<MonoBehaviour>())
             if (b is FollowCamera || b is FreeFlyCamera || b is CameraOrbit) b.enabled = false;
         following = false;

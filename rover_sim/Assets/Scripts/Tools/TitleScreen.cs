@@ -170,7 +170,6 @@ public class TitleScreen : MonoBehaviour
     /// start-up (or --time-of-day), then kept for the session.</summary>
     public static int ChosenTime = -1;
     SkyEnvironment sky;
-    readonly List<Light> nightLights = new List<Light>();
 
     void Awake()
     {
@@ -188,6 +187,7 @@ public class TitleScreen : MonoBehaviour
         // Automated runs and --world skip the title: load a world now (by name, else the first one after the title).
         string world = Arg("--world") ?? Arg("--audio-scene");
         bool auto = Application.isBatchMode || Array.Exists(AutomationFlags, Flag);
+        if ((Arg("--motion-only") ?? "").Contains("title")) { world = null; auto = false; }     // the motion test looks at the title itself
         // a network client loads whatever world the host is in (SimFlake.Net.NetSession); in batchmode it needs no title either
         if (SimFlake.Net.NetSession.IsClient && Application.isBatchMode) return;
         if (!SimFlake.Net.NetSession.IsClient && (world != null || (auto && Arg("--title-shots") == null)))
@@ -211,12 +211,14 @@ public class TitleScreen : MonoBehaviour
         BuildComms(spot);
         BuildScenery(spot);
         BuildNightLights(spot);
-        ShowRover(ChosenRover);
+        PutOnSprings(spot);
+        ShowRover(ChosenRover, drop: false);
         if (viewCamera == null) viewCamera = Camera.main;
         if (viewCamera != null)
         {
             camPos0 = viewCamera.transform.position; camRot0 = viewCamera.transform.rotation;
             pivot = truck.TransformPoint(new Vector3(0, bed.floorY, bed.centreZ));
+            intro.Set(1);
         }
         sky = FindObjectOfType<SkyEnvironment>();
         if (ChosenTime < 0)
@@ -225,21 +227,49 @@ public class TitleScreen : MonoBehaviour
         SetTimeOfDay((SkyEnvironment.TimeOfDay)ChosenTime);
     }
 
-    /// <summary>Sets the title's time of day (sky, sun, and at night the truck's lamps and the camp lights).</summary>
-    public void SetTimeOfDay(SkyEnvironment.TimeOfDay t)
+    /// <summary>Sets the title's time of day (sky, sun, and at night the truck's lamps and the camp lights). <paramref name="smooth"/>: the
+    /// evening falls in a second and a half, and the lamps come on one after the other as it gets dark.</summary>
+    public void SetTimeOfDay(SkyEnvironment.TimeOfDay t, bool smooth = false)
     {
         ChosenTime = (int)t;
-        if (sky != null) sky.Set(t, sky.weather);
+        if (sky != null) { if (smooth) sky.Blend(t, sky.weather, SkyTime); else sky.Set(t, sky.weather); }
         bool night = t == SkyEnvironment.TimeOfDay.Night;
-        foreach (var l in nightLights) if (l != null) l.enabled = night;
-        foreach (var (name, glow) in NightEmission)
+        lampClock = smooth ? 0 : 99;
+        lampsOn = night;
+        UpdateLamps(0);
+    }
+
+    // ---- the lamps, each with its own moment: someone walks round the camp switching them on
+    const float SkyTime = 1.5f;
+    sealed class Lamp { public Light light; public float full, on; public string glow; public float level; }
+    readonly List<Lamp> lamps = new List<Lamp>();
+    float lampClock = 99; bool lampsOn, lampsMoving = true;
+
+    void UpdateLamps(float dt)
+    {
+        lampClock += dt;
+        if (!lampsMoving && lampClock > 10 && dt > 0) return;
+        lampsMoving = false;
+        foreach (var l in lamps)
         {
-            var m = M(name);
-            Color day = Color.black;
-            foreach (var sp in Specs) if (sp.name == name) day = sp.emission;
-            m.EnableKeyword("_EMISSION");
-            m.SetColor("_EmissionColor", night ? glow : day);
+            float want = lampsOn && lampClock >= l.on ? 1 : !lampsOn && lampClock >= 0.25f + 0.3f * (l.on - 0.6f) ? 0 : l.level;
+            // a filament takes ~0.15 s to get bright and a little longer to go dark
+            l.level = dt <= 0 || lampClock > 10 ? want : Mathf.MoveTowards(l.level, want, dt / (want > l.level ? 0.16f : 0.22f));
+            float b = l.level * l.level;
+            if (l.light != null) { l.light.enabled = l.level > 0; l.light.intensity = l.full * b; }
+            if (l.glow != null) Glow(l.glow, b);
+            if (l.level != (lampsOn ? 1 : 0)) lampsMoving = true;
         }
+    }
+
+    void Glow(string name, float k)
+    {
+        Color day = Color.black, night = Color.black;
+        foreach (var sp in Specs) if (sp.name == name) day = sp.emission;
+        foreach (var (n, glow) in NightEmission) if (n == name) night = glow;
+        var m = M(name);
+        m.EnableKeyword("_EMISSION");
+        m.SetColor("_EmissionColor", Color.Lerp(day, night, k));
     }
 
     // ---- night: headlights, the cab's cargo lamp and LED strips under the bed rails (so the rover in the bed shows), a
@@ -247,7 +277,8 @@ public class TitleScreen : MonoBehaviour
 
     void BuildNightLights(Transform spot)
     {
-        Light Lamp(Transform parent, string name, Vector3 pos, Vector3 aim, LightType type, Color color, float intensity, float range,
+        lamps.Add(new Lamp { glow = "Headlight", on = 0.62f }); lamps.Add(new Lamp { glow = "Taillight", on = 0.62f }); lamps.Add(new Lamp { glow = "LedStrip", on = 0.8f });
+        Light AddLamp(Transform parent, string name, Vector3 pos, Vector3 aim, LightType type, Color color, float intensity, float range,
                    float angle = 0, bool shadows = false)
         {
             var go = new GameObject(name);
@@ -260,7 +291,9 @@ public class TitleScreen : MonoBehaviour
             l.shadows = shadows ? LightShadows.Soft : LightShadows.None;
             l.renderMode = LightRenderMode.ForcePixel;
             l.enabled = false;
-            nightLights.Add(l);
+            // headlights first, then the bed, the work light, the lantern last
+            float on = name == "Headlight" ? 0.62f : name.StartsWith("Cargo") || name == "Bed light" ? 0.8f : name.StartsWith("Work") ? 0.98f : 1.12f;
+            lamps.Add(new Lamp { light = l, full = intensity, on = on });
             return l;
         }
         var lights = new GameObject("Night lights").transform;
@@ -269,15 +302,15 @@ public class TitleScreen : MonoBehaviour
 
         // headlights down the track ahead (they light the comms station)
         foreach (float x in new[] { -0.69f, 0.69f })
-            Lamp(lights, "Headlight", new Vector3(x, 0.93f, 5.05f), new Vector3(x * 0.15f, -0.12f, 1), LightType.Spot, warm, 2.6f, 35f, 70f, x < 0);
+            AddLamp(lights, "Headlight", new Vector3(x, 0.93f, 5.05f), new Vector3(x * 0.15f, -0.12f, 1), LightType.Spot, warm, 2.6f, 35f, 70f, x < 0);
         // cargo lamp under the third brake light, shining back into the bed
         PickupTruck.Box(lights, "Cargo lamp", new Vector3(0, 1.755f, 1.775f), new Vector3(0.18f, 0.025f, 0.035f), M("LedStrip"));
-        Lamp(lights, "Cargo lamp light", new Vector3(0, 1.72f, 1.70f), new Vector3(0, -1f, -0.7f), LightType.Spot, warm, 2.4f, 5f, 115f, true);
+        AddLamp(lights, "Cargo lamp light", new Vector3(0, 1.72f, 1.70f), new Vector3(0, -1f, -0.7f), LightType.Spot, warm, 2.4f, 5f, 115f, true);
         // LED strips under both bed rails, and the light they spread in the bed
         float rail = bed.width / 2 - 0.012f, top = PickupTruck.BedTopY - 0.045f;
         foreach (float sx in new[] { -1f, 1f })
             PickupTruck.Box(lights, "Bed LED strip", new Vector3(sx * rail, top, bed.centreZ), new Vector3(0.012f, 0.012f, bed.length - 0.1f), M("LedStrip"));
-        Lamp(lights, "Bed light", new Vector3(0, PickupTruck.BedTopY - 0.08f, bed.centreZ), Vector3.zero, LightType.Point, cool, 1.3f, 2.6f);
+        AddLamp(lights, "Bed light", new Vector3(0, PickupTruck.BedTopY - 0.08f, bed.centreZ), Vector3.zero, LightType.Point, cool, 1.3f, 2.6f);
 
         // work light on a stand behind the tailgate (right, by the cooler), aimed into the bed: lights the rover's face
         var stand = new GameObject("Work light").transform;
@@ -293,7 +326,7 @@ public class TitleScreen : MonoBehaviour
         PickupTruck.Box(head, "Housing", new Vector3(0, 0, -0.02f), new Vector3(0.24f, 0.18f, 0.07f), M("WorkLight"));
         PickupTruck.Box(head, "Lens", new Vector3(0, 0, 0.017f), new Vector3(0.2f, 0.14f, 0.005f), M("LedStrip"));
         PickupTruck.Box(head, "Bracket", new Vector3(0, -0.1f, -0.02f), new Vector3(0.03f, 0.06f, 0.03f), M("StandBlack"));
-        Lamp(head, "Work light beam", new Vector3(0, 0, 0.03f), Vector3.forward, LightType.Spot, cool, 2.2f, 9f, 60f, true);
+        AddLamp(head, "Work light beam", new Vector3(0, 0, 0.03f), Vector3.forward, LightType.Spot, cool, 2.2f, 9f, 60f, true);
 
         // lantern hanging under the canopy roof
         var canopy = spot.Find("Staging area/Pop-up canopy");
@@ -301,45 +334,174 @@ public class TitleScreen : MonoBehaviour
         {
             PickupTruck.Rod(canopy, "Lantern hook", new Vector3(0, 2.25f, 0), new Vector3(0, 2.1f, 0), 0.004f, M("CableBlack"));
             PickupTruck.Box(canopy, "Lantern", new Vector3(0, 2.03f, 0), new Vector3(0.1f, 0.14f, 0.1f), M("LedStrip"));
-            Lamp(canopy, "Lantern light", new Vector3(0, 1.9f, 0), Vector3.zero, LightType.Point, warm, 1.4f, 6f, 0, true);
+            AddLamp(canopy, "Lantern light", new Vector3(0, 1.9f, 0), Vector3.zero, LightType.Point, warm, 1.4f, 6f, 0, true);
         }
     }
 
     void Update()
     {
         if (viewCamera == null || truck == null) return;
-        float t = Time.unscaledTime;
         UpdateCertify();
         // once certified, a click on the accessory pokes it
         if (TruckCertified && PickupTruck.HitchToy != null && Time.frameCount != certifyFrame && Input.GetMouseButtonDown(0) && MouseOverToy)
             Poke();
         Jiggle(Mathf.Min(Time.unscaledDeltaTime, 0.05f));
         UpdateRoverPick();
-        // slow sway round the bed, and a little breathing up and down
-        var q = Quaternion.AngleAxis(swayDegrees * Mathf.Sin(t * 2 * Mathf.PI / swayPeriod), Vector3.up);
-        Vector3 pos = pivot + q * (camPos0 - pivot) + Vector3.up * 0.04f * Mathf.Sin(t * 2 * Mathf.PI / (swayPeriod * 0.61f));
+        float dt = Ease.Dt;
+        UpdateLamps(dt);
+        StepRover(dt);
+        PlaceCamera(dt);
+    }
+    float clock;
+
+    // ------------------------------------------------------------------ the camera
+
+    [Tooltip("The view leans this far after the mouse (deg sideways, up), like someone shifting their weight to look.")]
+    public Vector2 lean = new Vector2(0.9f, 0.45f);
+    Ease.Glide focus, intro;
+    Vector2 leanAt, leanVel;
+    Vector3 seen, seenVel; float seenDist, seenDistVel;       // the rover the close-up is of: eased when another one is put in the truck
+
+    /// <summary>Everything that moves here where it ends up, now (pictures for tests).</summary>
+    public void Settle()
+    {
+        focus.Set(FocusRover && display != null ? 1 : 0); intro.Set(0);
+        leanAt = leanVel = Vector2.zero; seenDist = 0;
+        lampClock = 99; lampsMoving = true; UpdateLamps(0);
+        if (sky != null) sky.FinishBlend();
+        drop = 0; dropVel = tilt = tiltVel = 0; landed = true; sag = sagVel = 0; PoseRover();
+        if (viewCamera != null && truck != null) PlaceCamera(0);
+    }
+
+    void PlaceCamera(float dt)
+    {
+        float t = clock += dt;
+        // the wide view: a slow sway round the bed, a little breathing up and down, leaning after the mouse
+        Vector2 m = testMouse ?? (Vector2)Input.mousePosition;
+        Vector2 want = Application.isFocused || testMouse.HasValue ? new Vector2(Mathf.Clamp(m.x / Mathf.Max(1, Screen.width) * 2 - 1, -1, 1), Mathf.Clamp(m.y / Mathf.Max(1, Screen.height) * 2 - 1, -1, 1)) : Vector2.zero;
+        Ease.Spring(ref leanAt.x, ref leanVel.x, want.x, 3f, dt); Ease.Spring(ref leanAt.y, ref leanVel.y, want.y, 3f, dt);
+        float sway = swayDegrees * Mathf.Sin(t * 2 * Mathf.PI / swayPeriod) - lean.x * leanAt.x;
+        var q = Quaternion.AngleAxis(sway, Vector3.up);
+        Vector3 pos = pivot + q * (camPos0 - pivot) + Vector3.up * (0.04f * Mathf.Sin(t * 2 * Mathf.PI / (swayPeriod * 0.61f)) + 0.05f * lean.y * leanAt.y);
         Quaternion rot = q * camRot0;
-        // the rover page: closer, the rover framed right of the menu panel
-        focus = Mathf.MoveTowards(focus, FocusRover && display != null ? 1f : 0f, Time.unscaledDeltaTime / 0.7f);
-        if (focus > 0 && display != null)
+        // start-up: the camera settles in from further back and higher up
+        intro.Step(0, 3.2f, dt);
+        if (intro.x > 0)
         {
-            var b = Bounds(display);
-            Vector3 away = Vector3.ProjectOnPlane(camPos0 - b.center, Vector3.up).normalized;
-            float dist = Mathf.Max(2.2f, b.size.magnitude * 1.6f);
-            Vector3 fp = b.center + Quaternion.AngleAxis(swayDegrees * 2 * Mathf.Sin(t * 2 * Mathf.PI / swayPeriod), Vector3.up) * away * dist + Vector3.up * dist * 0.45f;
-            Vector3 right = Vector3.Cross(Vector3.up, (b.center - fp).normalized);
-            Quaternion fr = Quaternion.LookRotation(b.center - right * dist * 0.28f - fp);    // the rover a little right of the middle
-            float k = Mathf.SmoothStep(0, 1, focus);
-            pos = Vector3.Lerp(pos, fp, k); rot = Quaternion.Slerp(rot, fr, k);
+            pos += (pos - pivot) * (0.28f * intro.x) + Vector3.up * (0.7f * intro.x);
+            rot = Quaternion.AngleAxis(-7f * intro.x, Vector3.up) * rot * Quaternion.Euler(5f * intro.x, 0, 0);
+        }
+
+        // the rover page: in close, the rover framed right of the menu panel. The camera goes round and down to it on an arc (bearing,
+        // height angle and distance from the rover each eased), and turns to it a little before it gets there.
+        focus.Step(FocusRover && display != null ? 1f : 0f, 9.5f, dt);
+        if (display != null)
+        {
+            float d1 = Mathf.Max(2.2f, displayBounds.size.magnitude * 1.6f);
+            if (seenDist <= 0 || focus.x <= 0) { seen = displayBounds.center; seenVel = Vector3.zero; seenDist = d1; seenDistVel = 0; }
+            Ease.Spring(ref seen, ref seenVel, displayBounds.center, 5f, dt);
+            Ease.Spring(ref seenDist, ref seenDistVel, d1, 5f, dt);
+        }
+        if (focus.x > 0 && display != null)
+        {
+            float dist = seenDist;
+            Vector3 away = Vector3.ProjectOnPlane(camPos0 - seen, Vector3.up).normalized;
+            Vector3 fp = seen + Quaternion.AngleAxis(sway * 2, Vector3.up) * away * dist + Vector3.up * dist * 0.45f;
+            Vector3 right = Vector3.Cross(Vector3.up, (seen - fp).normalized);
+            Vector3 aim1 = seen - right * dist * 0.28f;                                  // the rover a little right of the middle
+            Vector3 aim0 = pos + rot * Vector3.forward * Vector3.Dot(seen - pos, rot * Vector3.forward);
+            float k = focus.x;
+            Vector3 a = pos - seen, b = fp - seen;
+            float ra = a.magnitude, rb = b.magnitude;
+            float az = Mathf.LerpAngle(Mathf.Atan2(a.x, a.z) * Mathf.Rad2Deg, Mathf.Atan2(b.x, b.z) * Mathf.Rad2Deg, k);
+            float el = Mathf.Lerp(Mathf.Asin(a.y / ra), Mathf.Asin(b.y / rb), k), r = ra * Mathf.Pow(rb / ra, k);
+            pos = seen + Quaternion.Euler(0, az, 0) * new Vector3(0, Mathf.Sin(el), Mathf.Cos(el)) * r;
+            float turn = Mathf.Lerp(k, focus.Lead, 0.6f);
+            rot = Quaternion.LookRotation(Vector3.Lerp(aim0, aim1, turn) - pos);
         }
         viewCamera.transform.SetPositionAndRotation(pos, rot);
     }
+
+    // ------------------------------------------------------------------ the rover lands in the bed, the truck gives on its springs
+
+    // Half a car on its rear springs: ~900 kg on the rear axle (a mid-size pickup, bed nearly empty), 1.4 Hz, damping ratio 0.28 (ESTIMATES: typical ride
+    // numbers). The rover is dropped in from hand height and lands on one end first. Both only ever move by millimetres after that; at rest everything is
+    // where the builder put it (the springs' zero is with the rover aboard).
+    const float RearMass = 900f, RideHz = 1.4f, RideDamping = 0.28f, DropHeight = 0.14f, DropTilt = 3.5f, Wheelbase = 3.26f;
+    Transform sprung;                       // the truck without its wheels
+    Bounds displayBounds;                   // of the rover at rest
+    Vector3 restPos; Quaternion restRot;    // of the rover in the sprung frame
+    float displayMass, drop, dropVel, tilt, tiltVel, sag, sagVel; bool landed = true;
+
+    void PutOnSprings(Transform spot)
+    {
+        var t = spot.Find("Pickup truck");
+        if (t == null) return;
+        sprung = new GameObject("On its springs").transform;
+        sprung.SetParent(spot, false);
+        var kids = new List<Transform>();
+        foreach (Transform c in t) if (c.name != "Wheel") kids.Add(c);
+        var lights = spot.Find("Night lights");
+        if (lights != null) kids.Add(lights);
+        foreach (var c in kids) c.SetParent(sprung, false);
+    }
+
+    void StepRover(float dt)
+    {
+        if (sprung == null) return;
+        dt = Mathf.Min(dt, 0.05f);
+        if (landed && drop == 0 && tilt == 0 && Mathf.Abs(sag) < 2e-6f && Mathf.Abs(sagVel) < 2e-5f) { if (sag != 0) { sag = sagVel = 0; PoseRover(); } return; }
+        const int N = 4; float h = dt / N, w = 2 * Mathf.PI * RideHz;
+        for (int i = 0; i < N; i++)
+        {
+            float rest = landed ? 0 : displayMass * 9.81f / (RearMass * w * w);          // up a little while the bed is empty
+            sagVel += (-w * w * (sag - rest) - 2 * RideDamping * w * sagVel) * h;
+            sag += sagVel * h;
+            if (drop > 0 || dropVel != 0)
+            {
+                dropVel -= 9.81f * h; drop += dropVel * h;
+                if (drop <= 0)
+                {
+                    landed = true;
+                    sagVel -= displayMass * -dropVel * 0.55f / RearMass;                  // the end that touches first carries about half
+                    tiltVel -= 25f;
+                    drop = 0; dropVel = dropVel < -0.6f ? -dropVel * 0.16f : 0;           // rubber on a bed liner: hardly a bounce
+                }
+            }
+            if (landed && (tilt > 0 || tiltVel != 0))
+            {
+                tiltVel -= 900f * h; tilt += tiltVel * h;                                // rocks down onto its other wheels (g / half its length)
+                if (tilt <= 0)
+                {
+                    sagVel -= displayMass * Mathf.Min(1.2f, -tiltVel * Mathf.Deg2Rad * 0.5f) * 0.5f / RearMass;
+                    tilt = 0; tiltVel = tiltVel < -30f ? -tiltVel * 0.22f : 0;
+                }
+            }
+        }
+        PoseRover();
+    }
+
+    void PoseRover()
+    {
+        if (sprung == null) return;
+        // the body turns about the front axle
+        float zf = bed.centreZ + Wheelbase * 0.86f, a = Mathf.Atan2(sag, Wheelbase) * Mathf.Rad2Deg;
+        var turn = Quaternion.Euler(a, 0, 0);
+        sprung.localPosition = sag == 0 ? Vector3.zero : new Vector3(0, 0, zf) - turn * new Vector3(0, 0, zf);
+        sprung.localRotation = sag == 0 ? Quaternion.identity : turn;
+        if (display == null) return;
+        // tilted about the wheels at the tailgate, which touch first
+        var hinge = new Vector3(0, bed.floorY, hingeZ);
+        var r = Quaternion.Euler(-tilt, 0, 0);
+        display.localRotation = tilt == 0 ? restRot : r * restRot;
+        display.localPosition = (tilt == 0 ? restPos : hinge + r * (restPos - hinge)) + Vector3.up * drop;
+    }
+    float hingeZ;
 
     // ------------------------------------------------------------------ clicking the rover (its page in the menu)
 
     /// <summary>The menu's rover page is open: the camera goes in close to the rover.</summary>
     [NonSerialized] public bool FocusRover;
-    float focus;
     /// <summary>0..1: the "CONFIGURE ROVER" tip by the mouse while it is on the rover (the menu draws it).</summary>
     public float RoverHover { get; private set; }
     /// <summary>The rover in the truck was clicked (the menu opens its rover page).</summary>
@@ -355,19 +517,19 @@ public class TitleScreen : MonoBehaviour
             Vector2 mouse = testMouse ?? (Vector2)Input.mousePosition;
             if (SimMenu.MouseOverTitlePanel(mouse)) return false;
             // the rover's whole box (mast and arm included): easy to hit
-            return Bounds(display).IntersectRay(viewCamera.ScreenPointToRay(mouse));
+            return displayBounds.IntersectRay(viewCamera.ScreenPointToRay(mouse));
         }
     }
 
     void UpdateRoverPick()
     {
         bool over = !FocusRover && MouseOverRover;
-        RoverHover = Mathf.MoveTowards(RoverHover, over ? 1f : 0f, Time.unscaledDeltaTime / 0.15f);
+        RoverHover = Mathf.MoveTowards(RoverHover, over ? 1f : 0f, Ease.Dt / 0.15f);
         if (over && Input.GetMouseButtonDown(0)) ClickRover();
     }
 
     /// <summary>The middle of the rover shown in the bed (tests aim the mouse there).</summary>
-    public Vector3 RoverCentre { get { if (display == null) return Vector3.zero; var b = Bounds(display); return b.center - Vector3.up * b.size.y * 0.2f; } }
+    public Vector3 RoverCentre { get { if (display == null) return Vector3.zero; var b = displayBounds; return b.center - Vector3.up * b.size.y * 0.2f; } }
 
     /// <summary>As a click on the rover does (tests).</summary>
     public void ClickRover() { RoverHover = 0; RoverClicked?.Invoke(); }
@@ -513,7 +675,8 @@ public class TitleScreen : MonoBehaviour
     Vector3 Anchor(Transform toy, int i) => toy.localPosition + toy.localRotation * lobeRest[i];
 
     /// <summary>Put a still copy of catalog rover <paramref name="kind"/> in the truck bed (facing out over the tailgate).</summary>
-    public void ShowRover(int kind)
+    /// <param name="drop">Dropped in from hand height, the truck gives on its springs; else it simply stands there.</param>
+    public void ShowRover(int kind, bool drop = true)
     {
         var cat = RoverCatalog.Load();
         if (display != null) Destroy(display.gameObject);
@@ -547,8 +710,26 @@ public class TitleScreen : MonoBehaviour
         var floor = truck.TransformPoint(new Vector3(0, bed.floorY, bed.centreZ - bed.length / 2 + len / 2 + 0.06f));
         root.position += new Vector3(floor.x - b.center.x, floor.y + 0.003f - b.min.y, floor.z - b.center.z);
         if (arm != null) CopyMeshes(arm.transform, root);
+        float mass = 0;
+        foreach (var b0 in staging.GetComponentsInChildren<ArticulationBody>(true)) mass += b0.mass;
         Destroy(staging);
         display = root;
+        displayBounds = Bounds(root);
+        if (sprung == null) return;
+        // the springs' zero is with this rover aboard
+        const float w0 = 2 * Mathf.PI * RideHz;
+        float was = landed ? displayMass : 0;
+        sag += (mass - was) * 9.81f / (RearMass * w0 * w0);
+        displayMass = mass;
+        // rest pose in the frame of the truck's body, as it is without any sag
+        root.SetParent(sprung.parent, true);
+        restPos = root.localPosition; restRot = root.localRotation;
+        root.SetParent(sprung, false);
+        hingeZ = truck.InverseTransformPoint(displayBounds.center).z - Mathf.Abs(truck.InverseTransformVector(displayBounds.size).z) / 2;
+        landed = !drop;
+        this.drop = drop ? DropHeight : 0; dropVel = 0; tilt = drop ? DropTilt : 0; tiltVel = 0;
+        if (!drop) sag = sagVel = 0;
+        PoseRover();
     }
 
     /// <summary>Which configurations catalog rover <paramref name="kind"/> can carry (NONE always; the rover lab isn't modelled).</summary>

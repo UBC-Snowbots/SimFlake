@@ -27,7 +27,7 @@ public partial class SimMenu
         GUILayout.Label(off.Length == 0 ? (cb.joints.Any(j => j.integrity < 1f) ? "<color=#ffad2e>DAMAGED</color>" : "<color=#5ddcf2>INTACT</color>")
                                         : "<color=#ff6050>OFF</color>  " + string.Join(", ", off.Select(j => j.label)), sLabel, GUILayout.Height(28));
         GUILayout.Space(12);
-        if (GUILayout.Button("FIX CHASSIS", sSegOff, GUILayout.Width(140), GUILayout.Height(28))) { cb.Repair(); Toast("CHASSIS FIXED"); }
+        if (Btn("FIX CHASSIS", sSegOff, GUILayout.Width(140), GUILayout.Height(28))) { cb.Repair(); Toast("CHASSIS FIXED"); }
         EndRow();
 
         Row("WHEEL STRENGTH");
@@ -40,7 +40,7 @@ public partial class SimMenu
         if (!Mathf.Approximately(ChassisBreakage.WheelStrength, 1f))
         {
             GUILayout.Space(8);
-            if (GUILayout.Button("RESET", sSegOff, GUILayout.Width(80), GUILayout.Height(28))) ChassisBreakage.WheelStrength = 1f;
+            if (Btn("RESET", sSegOff, GUILayout.Width(80), GUILayout.Height(28))) ChassisBreakage.WheelStrength = 1f;
         }
         EndRow();
         Hint("Parts come off when the load through them is more than they hold: wheels off their motor shafts first, then the camera " +
@@ -55,9 +55,9 @@ public partial class SimMenu
         if (cb == null || cb.joints.Count == 0) return;
         Section("BREAKAGE");
         GUILayout.BeginHorizontal();
-        if (GUILayout.Button("FIX CHASSIS", sSegOff, GUILayout.Width(140), GUILayout.Height(28))) { cb.Repair(); Toast("CHASSIS FIXED"); }
+        if (Btn("FIX CHASSIS", sSegOff, GUILayout.Width(140), GUILayout.Height(28))) { cb.Repair(); Toast("CHASSIS FIXED"); }
         GUILayout.Space(8);
-        if (GUILayout.Button("RESET PEAKS", sSegOff, GUILayout.Width(140), GUILayout.Height(28))) cb.ResetPeaks();
+        if (Btn("RESET PEAKS", sSegOff, GUILayout.Width(140), GUILayout.Height(28))) cb.ResetPeaks();
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
         Hint($"Load through each part, % of what breaks it (now / peak since the start or RESET PEAKS). Wheels: force along the axle " +

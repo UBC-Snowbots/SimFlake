@@ -40,21 +40,7 @@ public partial class SimMenu
     }
 
     /// <summary>Segmented choice with some options greyed out.</summary>
-    int SegEnabled(int selected, string[] options, bool[] enabled)
-    {
-        int result = selected;
-        for (int i = 0; i < options.Length; i++)
-        {
-            bool was = GUI.enabled;
-            GUI.enabled = was && enabled[i];
-            var old = GUI.color;
-            if (!enabled[i]) GUI.color = new Color(1, 1, 1, 0.35f);
-            if (GUILayout.Button(options[i], i == selected ? sSegOn : sSegOff, GUILayout.Height(28), GUILayout.MinWidth(56))) result = i;
-            GUI.color = old;
-            GUI.enabled = was;
-        }
-        return result;
-    }
+    int SegEnabled(int selected, string[] options, bool[] enabled) => Seg(selected, options, enabled);
 
     // WORLD tab, under ROVER > MODEL.
     void DrawConfiguration()
@@ -89,7 +75,7 @@ public partial class SimMenu
         GUILayout.Label(broken.Length == 0 ? "<color=#5ddcf2>INTACT</color>"
                                            : "<color=#ff6050>BROKEN</color>  " + string.Join(", ", broken.Select(l => ArmBreakage.NiceName(l.name))), sLabel, GUILayout.Height(28));
         GUILayout.Space(12);
-        if (GUILayout.Button("FIX ARM", sSegOff, GUILayout.Width(120), GUILayout.Height(28))) { arm.Repair(); Toast("ARM FIXED"); }
+        if (Btn("FIX ARM", sSegOff, GUILayout.Width(120), GUILayout.Height(28))) { arm.Repair(); Toast("ARM FIXED"); }
         EndRow();
         Row("BREAKAGE");
         bool on = Seg(arm.breakable ? 1 : 0, new[] { "OFF", "ON" }) == 1;
@@ -114,9 +100,9 @@ public partial class SimMenu
 
         Section("STATUS");
         GUILayout.BeginHorizontal();
-        if (GUILayout.Button("FIX ARM", sSegOff, GUILayout.Width(120), GUILayout.Height(28))) { arm.Repair(); Toast("ARM FIXED"); }
+        if (Btn("FIX ARM", sSegOff, GUILayout.Width(120), GUILayout.Height(28))) { arm.Repair(); Toast("ARM FIXED"); }
         GUILayout.Space(8);
-        if (GUILayout.Button("RESET PEAKS", sSegOff, GUILayout.Width(140), GUILayout.Height(28))) arm.ResetPeaks();
+        if (Btn("RESET PEAKS", sSegOff, GUILayout.Width(140), GUILayout.Height(28))) arm.ResetPeaks();
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
         if (ac != null)

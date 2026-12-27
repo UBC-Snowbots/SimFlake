@@ -754,7 +754,7 @@ public partial class AstronautController : Actor
     // head, the helmet and its hose, the camera taped to the helmet), keeping their shadows.
     void PerCamera(Camera cam)
     {
-        bool fpView = IsControlled && view == ViewMode.FirstPerson && cam == View;
+        bool fpView = IsControlled && view == ViewMode.FirstPerson && cam == View && !CameraFlight.Outside;
         for (int i = 0; i < bodyRenderers.Length; i++)
         {
             var r = bodyRenderers[i];

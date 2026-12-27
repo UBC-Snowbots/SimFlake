@@ -253,7 +253,7 @@ public partial class SimMenu
         else
         {
             float step = k.isInt ? 1f : v == 0 ? 0.01f : Mathf.Abs(v) * 0.1f;
-            if (GUILayout.Button("−", sSegOff, GUILayout.Width(30), GUILayout.Height(26))) SetKnob(k, v - step);
+            if (Btn("−", sSegOff, GUILayout.Width(30), GUILayout.Height(26))) SetKnob(k, v - step);
             string name = "knob:" + k.key;
             bool focused = GUI.GetNameOfFocusedControl() == name;
             if (focused && editKey != k.key) { CommitEdit(); editKey = k.key; editText = Fmt(v, k.isInt); }
@@ -261,7 +261,7 @@ public partial class SimMenu
             string shown = focused && editKey == k.key ? editText : Fmt(v, k.isInt);
             string typed = GUILayout.TextField(shown, sField, GUILayout.Width(110), GUILayout.Height(26));
             if (focused && editKey == k.key) editText = typed;
-            if (GUILayout.Button("+", sSegOff, GUILayout.Width(30), GUILayout.Height(26))) SetKnob(k, v + step);
+            if (Btn("+", sSegOff, GUILayout.Width(30), GUILayout.Height(26))) SetKnob(k, v + step);
             if (k.slider && !float.IsInfinity(k.min) && !float.IsInfinity(k.max))
             {
                 GUILayout.Space(6);
@@ -273,7 +273,7 @@ public partial class SimMenu
         {
             GUILayout.Space(8);
             GUILayout.Label("was " + (k.options != null ? k.options[Mathf.Clamp((int)k.original, 0, k.options.Length - 1)] : k.isBool ? (k.original > 0.5f ? "ON" : "OFF") : Fmt(k.original, k.isInt)), sDim, GUILayout.Width(100));
-            if (GUILayout.Button("RESET", sSegOff, GUILayout.Height(26))) SetKnob(k, k.original);
+            if (Btn("RESET", sSegOff, GUILayout.Height(26))) SetKnob(k, k.original);
         }
         else if (k.note != null && !k.readOnly) { GUILayout.Space(8); GUILayout.Label(k.note, sDim, GUILayout.Height(26)); }
         GUILayout.FlexibleSpace();
@@ -314,8 +314,12 @@ public partial class SimMenu
 
         float tabW = 124;
         for (int i = 0; i < AdvTabs.Length; i++)
-            if (GUI.Button(new Rect(x0 + i * (tabW + 6), tabY, tabW, 32), AdvTabs[i], i == advTab ? sTabOn : sTabOff)) { advTab = i; scroll = Vector2.zero; GUI.FocusControl(null); }
-        if (GUI.Button(new Rect(panel.xMax - 208, tabY, 180, 32), "◂  MAIN MENU", sTabOff)) { advanced = false; scroll = Vector2.zero; GUI.FocusControl(null); }
+        {
+            tabRects[i] = new Rect(x0 + i * (tabW + 6), tabY, tabW, 32);
+            if (Btn(tabRects[i], AdvTabs[i], i == advTab && tabT >= 1 ? sTabOn : sTabOff)) { PickTab(i); GUI.FocusControl(null); }
+        }
+        TabHighlight(AdvTabs, advTab);
+        if (Btn(new Rect(panel.xMax - 208, tabY, 180, 32), "◂  MAIN MENU", sTabOff)) { SetAdvanced(false); GUI.FocusControl(null); return; }
         Fill(new Rect(panel.x + 12, tabY + 32, panel.width - 24, 2), Cyan);
 
         // Not-saved banner + which rover.
@@ -324,10 +328,11 @@ public partial class SimMenu
         Fill(new Rect(x0, y, 4, 46), Orange);
         GUI.Label(new Rect(x0 + 14, y + 3, w - 160, 22), "<b>NOTHING HERE IS SAVED.</b>  Quick tests only: every change is lost when Play stops or the sim closes.", sWarn);
         GUI.Label(new Rect(x0 + 14, y + 23, w - 160, 20), "To change a rover for good, edit its spec assets in the Unity editor (Assets/Robots/Drivetrain, Assets/Robots/Arm/Motors).", sDim);
-        if (GUI.Button(new Rect(x0 + w - 140, y + 9, 130, 28), "RESET ALL", sSegOff)) ResetAllKnobs();
+        if (Btn(new Rect(x0 + w - 140, y + 9, 130, 28), "RESET ALL", sSegOff)) ResetAllKnobs();
 
         var rover = rovers.Count > 0 && roverIndex < rovers.Count && rovers[roverIndex] != null ? rovers[roverIndex].root.gameObject : null;
         var content = new Rect(x0, y + 54, w, panel.yMax - (y + 54) - 80);
+        var slide = BeginShift((1 - Ease.Out(tabT)) * 28 * tabDir, 0, 1);
         GUILayout.BeginArea(content);
         scroll = GUILayout.BeginScrollView(scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar);
         switch (advTab)
@@ -341,6 +346,8 @@ public partial class SimMenu
         }
         GUILayout.EndScrollView();
         GUILayout.EndArea();
+        EndShift(slide);
+        Cover(new Rect(content.x - 10, content.y - 2, content.width + 20, content.height + 4), Ease.Out(tabT));
 
         // Hovered knob's explanation.
         string tip = GUI.tooltip;
@@ -518,7 +525,7 @@ public partial class SimMenu
             Fields(sw, only: new[] { "ruts", "stabilityFactor", "parallel" }, after: resoil);
             Fields(sw, only: new[] { "relief" }, notes: new Dictionary<string, string> { { "relief", "applies on CLEAR RUTS" } });
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("CLEAR RUTS + APPLY GROUND CHANGES", sSegOff, GUILayout.Height(30), GUILayout.Width(330)))
+            if (Btn("CLEAR RUTS + APPLY GROUND CHANGES", sSegOff, GUILayout.Height(30), GUILayout.Width(330)))
             {
                 foreach (var st in FindObjectsOfType<SoilTerrain>()) st.Reinit();
                 sw.ClearRuts();
@@ -554,7 +561,7 @@ public partial class SimMenu
             {
                 var g = grounds[j];
                 string label = g.name + (g == under ? "  ◆" : "") + (onSoil.Contains(g) ? "" : "  (PhysX)");
-                if (GUILayout.Button(label, j == groundPick ? sSegOn : sSegOff, GUILayout.Height(28), GUILayout.Width(235))) groundPick = j;
+                if (Btn(label, j == groundPick ? sSegOn : sSegOff, GUILayout.Height(28), GUILayout.Width(235))) groundPick = j;
             }
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();

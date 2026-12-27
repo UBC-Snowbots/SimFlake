@@ -74,17 +74,23 @@ public partial class SimMenu
 
     // ---------------------------------------------------------------- preview
 
+    float previewSpin = 14f, previewSpinRate, previewYawLast; Vector3 previewCamVel;
     void UpdateCharacterPreview()
     {
         bool show = CharacterTabShown;
         if (show && previewRoot == null) BuildPreview();
         if (previewCam != null) previewCam.enabled = show;
         if (!show || previewLook == null) return;
-        if (!previewDrag) previewYaw += 14f * Time.unscaledDeltaTime;
+        // a turntable with some weight: let go of it and it runs on, then settles to its slow turn
+        float dt = Ease.Dt;
+        if (previewDrag) { previewSpin = Mathf.Lerp(previewSpin, Mathf.Clamp((previewYaw - previewYawLast) / dt, -540, 540), 1 - Mathf.Exp(-20f * dt)); previewSpinRate = 0; }
+        else { Ease.Spring(ref previewSpin, ref previewSpinRate, 14f, 3f, dt); previewYaw += previewSpin * dt; }
+        previewYawLast = previewYaw;
         previewLook.transform.localRotation = Quaternion.Euler(0, previewYaw, 0);
         // full body or head and shoulders, eased
         Vector3 want = previewHead ? new Vector3(0, 1.62f, 2.1f) : new Vector3(0, 1.25f, 4.7f);
-        previewCamPos = previewCamPos == Vector3.zero ? want : Vector3.Lerp(previewCamPos, want, 1 - Mathf.Exp(-10f * Time.unscaledDeltaTime));
+        if (previewCamPos == Vector3.zero) { previewCamPos = want; previewCamVel = Vector3.zero; }
+        else Ease.Spring(ref previewCamPos, ref previewCamVel, want, 13f, dt);
         float k = Mathf.InverseLerp(4.7f, 2.1f, previewCamPos.z);
         Vector3 look = Vector3.Lerp(new Vector3(0, 0.98f, 0), new Vector3(0, 1.5f, 0), k);
         previewCam.transform.localPosition = previewCamPos;
@@ -273,8 +279,8 @@ public partial class SimMenu
         int v = Seg(previewHead ? 1 : 0, new[] { "FULL BODY", "HEAD" });
         previewHead = v == 1;
         GUILayout.FlexibleSpace();
-        if (GUILayout.Button("RANDOM", sSegOff, GUILayout.Height(28), GUILayout.Width(90)) && lib != null) { Randomise(lib); changed = true; }
-        if (GUILayout.Button("RESET", sSegOff, GUILayout.Height(28), GUILayout.Width(80)))
+        if (Btn("RANDOM", sSegOff, GUILayout.Height(28), GUILayout.Width(90)) && lib != null) { Randomise(lib); changed = true; }
+        if (Btn("RESET", sSegOff, GUILayout.Height(28), GUILayout.Width(80)))
         {
             charEdit = charDefault.Copy();
             changed = true;
@@ -311,7 +317,7 @@ public partial class SimMenu
                      && GUI.GetNameOfFocusedControl() == "charSaveName";
         string clean = LocalSaves.CleanName(saveName);
         bool exists = clean.Length > 0 && LocalSaves.Exists(LocalSaves.Characters, clean);
-        if ((GUILayout.Button(exists ? "OVERWRITE" : "SAVE", sSegOff, GUILayout.Width(120), GUILayout.Height(28)) || enter) && clean.Length > 0)
+        if ((Btn(exists ? "OVERWRITE" : "SAVE", sSegOff, GUILayout.Width(120), GUILayout.Height(28)) || enter) && clean.Length > 0)
         {
             if (enter) Event.current.Use();
             bool ok = LocalSaves.Save(LocalSaves.Characters, clean, charEdit.Copy());
@@ -332,7 +338,7 @@ public partial class SimMenu
             GUILayout.Label((worn ? "● " : "  ") + info.name, sSaveName, GUILayout.Width(Mathf.Max(140, w - 500)), GUILayout.Height(28));
             GUILayout.Label(data == null ? "UNREADABLE" : $"{(data.bodyType ?? "").ToUpperInvariant()} · {info.SavedUtc.ToLocalTime():yyyy-MM-dd HH:mm}",
                             sDim, GUILayout.Width(230), GUILayout.Height(28));
-            if (GUILayout.Button("LOAD", sSegOff, GUILayout.Width(90), GUILayout.Height(28)) && data != null)
+            if (Btn("LOAD", sSegOff, GUILayout.Width(90), GUILayout.Height(28)) && data != null)
             {
                 charEdit = data.Copy();
                 saveName = info.name;
@@ -340,7 +346,7 @@ public partial class SimMenu
                 Toast($"LOADED \"{info.name.ToUpperInvariant()}\"");
             }
             bool armed = deleteArmed == info.name && Time.unscaledTime < deleteArmedUntil;
-            if (GUILayout.Button(armed ? "SURE?" : "DELETE", armed ? sSegOn : sSegOff, GUILayout.Width(90), GUILayout.Height(28)))
+            if (Btn(armed ? "SURE?" : "DELETE", armed ? sSegOn : sSegOff, GUILayout.Width(90), GUILayout.Height(28)))
             {
                 if (armed)
                 {
@@ -385,10 +391,10 @@ public partial class SimMenu
     int Stepper(int cur, List<string> options, string unknown)
     {
         int n = cur;
-        if (GUILayout.Button("◂", sSegOff, GUILayout.Width(34), GUILayout.Height(28))) n = cur < 0 ? options.Count - 1 : (cur + options.Count - 1) % options.Count;
+        if (Btn("◂", sSegOff, GUILayout.Width(34), GUILayout.Height(28))) n = cur < 0 ? options.Count - 1 : (cur + options.Count - 1) % options.Count;
         string text = cur < 0 ? unknown : options[cur] == "" ? "NONE" : Pretty(options[cur]);
         GUILayout.Label(text, sStepper, GUILayout.Width(170), GUILayout.Height(28));
-        if (GUILayout.Button("▸", sSegOff, GUILayout.Width(34), GUILayout.Height(28))) n = cur < 0 ? 0 : (cur + 1) % options.Count;
+        if (Btn("▸", sSegOff, GUILayout.Width(34), GUILayout.Height(28))) n = cur < 0 ? 0 : (cur + 1) % options.Count;
         GUILayout.Space(10);
         GUILayout.Label(cur < 0 ? "" : $"{cur + 1} / {options.Count}", sDim, GUILayout.Width(60), GUILayout.Height(28));
         return n;

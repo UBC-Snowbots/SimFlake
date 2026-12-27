@@ -50,7 +50,7 @@ public partial class SimMenu
                                            : (rd.PowerLost ? "<color=#ff6050>POWER LOST</color>  " : "<color=#ff6050>BROKEN</color>  ") + string.Join(", ", broken),
                         sLabel, GUILayout.Height(28));
         GUILayout.Space(12);
-        if (GUILayout.Button("REPAIR ROVER", sSegOff, GUILayout.Width(150), GUILayout.Height(28))) { rd.RepairAll(); Toast("ROVER REPAIRED"); }
+        if (Btn("REPAIR ROVER", sSegOff, GUILayout.Width(150), GUILayout.Height(28))) { rd.RepairAll(); Toast("ROVER REPAIRED"); }
         EndRow();
         Row("SHOT MOTORS");
         int fm = Seg((int)RobotDamage.ShotMotorFailure, new[] { "OPEN", "SHORTED", "SEIZED" });

@@ -64,8 +64,7 @@ public partial class SimMenu
         var tasks = TaskSite.TasksOf(SceneName(titleWorld));
         TaskSite.Pending = tasks.Length > 0 ? tasks[Mathf.Clamp(titleTask, 0, tasks.Length - 1)].id : null;
         if (TitleScreen.ChosenTime >= 0) SkyEnvironment.Pending = (SkyEnvironment.TimeOfDay)TitleScreen.ChosenTime;
-        LoadWorld(titleWorld);
-        followAfterLoad = true;          // start behind the rover
+        LoadWorld(titleWorld);           // starts behind the rover
     }
 
     /// <summary>The world's rover was replaced or re-equipped after a start from the title (<see cref="PendingRoverSwap"/>): look
@@ -111,7 +110,7 @@ public partial class SimMenu
         var c = new GUIContent(ts.CertifyDone ? "TRUCK CERTIFIED." : "CERTIFY TRUCK?");
         var size = sCertify.CalcSize(c);
         var old = GUI.color;
-        GUI.color = new Color(1, 1, 1, a);
+        GUI.color = new Color(1, 1, 1, a * old.a);
         GUI.Label(new Rect(pos.x + 18, pos.y - size.y - 10 + (1 - a) * 10, size.x, size.y), c, sCertify);
         GUI.color = old;
     }
@@ -139,8 +138,8 @@ public partial class SimMenu
                 GUILayout.Label($"<color=#ffad2e>SimFlake {u.Latest} is out</color>  <color=#7a9499>(you have {version})</color>", sLabel);
                 GUILayout.BeginHorizontal();
                 bool can = u.CanInstall(out string why);
-                if (Updater.IsRelease && can && GUILayout.Button("UPDATE AND RESTART", sSegOff, GUILayout.Width(220), GUILayout.Height(30))) u.Install();
-                if (GUILayout.Button("WHAT'S NEW", sSegOff, GUILayout.Width(130), GUILayout.Height(30))) Application.OpenURL(u.NotesUrl);
+                if (Updater.IsRelease && can && Btn("UPDATE AND RESTART", sSegOff, GUILayout.Width(220), GUILayout.Height(30))) u.Install();
+                if (Btn("WHAT'S NEW", sSegOff, GUILayout.Width(130), GUILayout.Height(30))) Application.OpenURL(u.NotesUrl);
                 GUILayout.FlexibleSpace();
                 GUILayout.EndHorizontal();
                 if (!Updater.IsRelease) Hint("A development build doesn't update itself: use the SimFlake launcher from the releases page (WHAT'S NEW).");
@@ -163,7 +162,7 @@ public partial class SimMenu
                 if (u.Latest == "") return;            // couldn't ask GitHub (offline): say nothing
                 Section("UPDATE");
                 GUILayout.Label($"<color=#ff6050>Update failed: {u.Error}</color>", sDim);
-                if (GUILayout.Button("OPEN THE RELEASES PAGE", sSegOff, GUILayout.Width(240), GUILayout.Height(28))) Application.OpenURL(u.NotesUrl);
+                if (Btn("OPEN THE RELEASES PAGE", sSegOff, GUILayout.Width(240), GUILayout.Height(28))) Application.OpenURL(u.NotesUrl);
                 break;
         }
     }
@@ -173,6 +172,9 @@ public partial class SimMenu
         if (sBig == null) BuildTitleStyles();
         float w = Mathf.Min(500, viewW * 0.42f), h = viewH - 64;
         var panel = new Rect(32, 32, w, h);
+        // start-up: the panel comes in from the left, its parts one after the other
+        float slideIn = Part(introT, 0, 0.6f);
+        var intro = BeginShift((slideIn - 1) * 70, 0, slideIn);
         titlePanel = new Rect(panel.x * uiScale, panel.y * uiScale, panel.width * uiScale, panel.height * uiScale);
         GUI.Box(panel, GUIContent.none, sPanel);
         var inner = new Rect(panel.x + 4, panel.y + 4, panel.width - 8, panel.height - 8);
@@ -186,34 +188,45 @@ public partial class SimMenu
         bool blink = Mathf.Repeat(Time.unscaledTime, 1.2f) < 0.8f;
         GUI.Label(new Rect(x0, panel.y + 132, cw, 22), $"<color=#{(blink ? "ffad2e" : "3a2a10")}>●</color>  STAGING AREA  ·  WAITING FOR TASK SETUP", sHead);
 
+        EndShift(intro);
+        float parts = Part(introT, 0.25f, 0.85f);
+        intro = BeginShift((parts - 1) * 50, 0, 1);
+
         // the page: the main one (world, rover, time, multiplayer) or the rover's (clicking the rover in the truck opens it)
         var worlds = TitleWorlds();
         var cat = RoverCatalog.Load();
         float startY = panel.yMax - 118;
         var area = new Rect(x0, panel.y + 168, cw, startY - (panel.y + 168) - 10);
         if (TitleScreen.Instance != null) TitleScreen.Instance.FocusRover = titlePage == TitlePage.Rover;
+        float pageIn = Ease.Out(pageT);
+        var turn = BeginShift((1 - pageIn) * 44 * pageDir, 0, 1);
         GUILayout.BeginArea(area);
         titleScroll = GUILayout.BeginScrollView(titleScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar);
         if (titlePage == TitlePage.Rover) DrawTitleRoverPage(cw, cat);
         else DrawTitleMainPage(cw, worlds, cat);
         GUILayout.EndScrollView();
         GUILayout.EndArea();
+        EndShift(turn);
+        EndShift(intro);
+        Cover(new Rect(panel.x + 6, area.y, panel.width - 12, area.height), Mathf.Min(pageIn, parts));
+        parts = Part(introT, 0.4f, 1f);
+        intro = BeginShift(0, (1 - parts) * 24, parts);
 
         // start / quit
         Fill(new Rect(x0, startY - 6, cw, 1), CyanDim);
         if (SimFlake.Net.NetSession.IsClient) GUI.Label(new Rect(x0, startY + 4, cw, 54), "WAITING FOR THE HOST TO START", sHead);
-        else if (GUI.Button(new Rect(x0, startY + 4, cw, 54), SimFlake.Net.NetSession.IsHost ? "START FOR EVERYONE  ▸" : "START  ▸", sStart)) StartFromTitle();
-        if (GUI.Button(new Rect(x0, startY + 66, 120, 30), "QUIT", sSegOff)) Application.Quit();
+        else if (Btn(new Rect(x0, startY + 4, cw, 54), SimFlake.Net.NetSession.IsHost ? "START FOR EVERYONE  ▸" : "START  ▸", sStart)) StartFromTitle();
+        if (Btn(new Rect(x0, startY + 66, 120, 30), "QUIT", sSegOff)) Application.Quit();
         if (titlePage == TitlePage.Rover)
         {
-            if (GUI.Button(new Rect(x0 + 130, startY + 66, 170, 30), "◂  BACK", sSegOff)) CloseTitlePages();
+            if (Btn(new Rect(x0 + 130, startY + 66, 170, 30), "◂  BACK", sSegOff)) CloseTitlePages();
             GUI.Label(new Rect(x0 + 312, startY + 66, cw - 312, 30), "ESC goes back", sDim);
         }
         else
         {
             string mp = SimFlake.Net.NetSession.IsHost ? "HOSTING" : SimFlake.Net.NetSession.IsClient ? "JOINED" : "MULTIPLAYER";
             bool mpOpen = titleMultiplayer || SimFlake.Net.NetSession.CurrentRole != SimFlake.Net.NetSession.Role.Off;
-            if (GUI.Button(new Rect(x0 + 130, startY + 66, 170, 30), mp + (mpOpen ? "  ▴" : "  ▾"), mpOpen ? sSegOn : sSegOff))
+            if (Btn(new Rect(x0 + 130, startY + 66, 170, 30), mp + (mpOpen ? "  ▴" : "  ▾"), mpOpen ? sSegOn : sSegOff))
             {
                 titleMultiplayer = !mpOpen;
                 if (titleMultiplayer) titleScroll.y = 1e6f;
@@ -221,8 +234,17 @@ public partial class SimMenu
             GUI.Label(new Rect(x0 + 312, startY + 66, cw - 312, 30), "ENTER starts", sDim);
         }
 
-        if (worldPicker) DrawWorldPicker(panel, worlds);
-        else titleOverlay = Rect.zero;
+        EndShift(intro);
+
+        if (worldPicker || pickT > 0 && (Event.current.type == EventType.Repaint || Event.current.type == EventType.Layout))
+        {
+            // the window comes out from behind the panel
+            float k = Ease.Out(pickT);
+            var s = BeginShift((k - 1) * 46, 0, Part(pickT, 0, 0.5f));
+            DrawWorldPicker(panel, worlds, Ease.InOut((pickT - 0.3f) / 0.7f));
+            EndShift(s);
+        }
+        if (!worldPicker) titleOverlay = Rect.zero;
         DrawRoverTip();
     }
 
@@ -238,11 +260,15 @@ public partial class SimMenu
     bool CloseTitlePages()
     {
         if (worldPicker) { worldPicker = false; return true; }
-        if (titlePage != TitlePage.Main) { titlePage = TitlePage.Main; titleScroll = Vector2.zero; return true; }
+        if (titlePage != TitlePage.Main) { titlePage = TitlePage.Main; titleScroll = Vector2.zero; pageT = 0; pageDir = -1; return true; }
         return false;
     }
 
-    void OpenRoverPage() { worldPicker = false; titlePage = TitlePage.Rover; titleScroll = Vector2.zero; }
+    void OpenRoverPage()
+    {
+        if (titlePage != TitlePage.Rover) { pageT = 0; pageDir = 1; }
+        worldPicker = false; titlePage = TitlePage.Rover; titleScroll = Vector2.zero;
+    }
 
     string ChosenRoverLabel(RoverCatalog cat) => cat != null && TitleScreen.ChosenRover >= 0 && TitleScreen.ChosenRover < cat.rovers.Count ? cat.rovers[TitleScreen.ChosenRover].label : "NONE";
 
@@ -254,9 +280,9 @@ public partial class SimMenu
         else
         {
             string blurb = WorldBlurb(SceneName(titleWorld));
-            string text = $"<b>{Pretty(SceneName(titleWorld))}</b>   <color=#7a9499>{(worldPicker ? "▴" : "▾")}</color>" +
-                          (blurb != "" ? $"\n<size=12><color=#7a9499>{blurb}</color></size>" : "");
-            if (GUILayout.Button(text, worldPicker ? sWorldOn : sWorldOff, GUILayout.Height(blurb != "" ? 58 : 34), GUILayout.Width(cw - 24))) worldPicker = !worldPicker;
+            string text = $"<b>{Pretty(SceneName(titleWorld))}</b>   <color=#{(worldPicker ? "1a1206" : "7a9499")}>{(worldPicker ? "▴" : "▾")}</color>" +
+                          (blurb != "" ? $"\n<size=12><color=#{(worldPicker ? "1a1206" : "7a9499")}>{blurb}</color></size>" : "");
+            if (Btn(text, worldPicker ? sWorldOn : sWorldOff, GUILayout.Height(blurb != "" ? 58 : 34), GUILayout.Width(cw - 24))) worldPicker = !worldPicker;
         }
         var tasks = worlds.Count > 0 ? TaskSite.TasksOf(SceneName(titleWorld)) : new (string id, string label, string blurb)[0];
         if (tasks.Length > 0)
@@ -274,7 +300,7 @@ public partial class SimMenu
             Section("ROVER");
             string carries = TitleScreen.ChosenConfig == RoverPayload.Configuration.None ? "nothing on the deck" : RoverPayload.Labels[(int)TitleScreen.ChosenConfig];
             string text = $"<b>{ChosenRoverLabel(cat)}</b>   <color=#7a9499>·  {carries}   ▸</color>\n<size=12><color=#7a9499>Click the rover in the truck (or here) to set it up.</color></size>";
-            if (GUILayout.Button(text, sWorldOff, GUILayout.Height(58), GUILayout.Width(cw - 24))) OpenRoverPage();
+            if (Btn(text, sWorldOff, GUILayout.Height(58), GUILayout.Width(cw - 24))) OpenRoverPage();
         }
         if (TitleScreen.Instance != null && TitleScreen.ChosenTime >= 0)
         {
@@ -283,7 +309,7 @@ public partial class SimMenu
             int t = Seg(TitleScreen.ChosenTime, TimeLabels);
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
-            if (t != TitleScreen.ChosenTime) TitleScreen.Instance.SetTimeOfDay((SkyEnvironment.TimeOfDay)t);
+            if (t != TitleScreen.ChosenTime) TitleScreen.Instance.SetTimeOfDay((SkyEnvironment.TimeOfDay)t, true);
         }
         if (titleMultiplayer || SimFlake.Net.NetSession.CurrentRole != SimFlake.Net.NetSession.Role.Off) DrawTitleNetwork();
     }
@@ -298,7 +324,7 @@ public partial class SimMenu
             bool on = i == TitleScreen.ChosenRover;
             string blurb = RoverBlurb(cat.rovers[i].label);
             string text = $"<b>{cat.rovers[i].label}</b>" + (blurb != "" ? $"\n<size=12><color=#{(on ? "1a1206" : "7a9499")}>{blurb}</color></size>" : "");
-            if (GUILayout.Button(text, on ? sWorldOn : sWorldOff, GUILayout.Height(58), GUILayout.Width(cw - 24)) && !on && TitleScreen.Instance != null)
+            if (Btn(text, on ? sWorldOn : sWorldOff, GUILayout.Height(58), GUILayout.Width(cw - 24)) && !on && TitleScreen.Instance != null)
             {
                 if (!TitleScreen.Supports(i, TitleScreen.ChosenConfig)) TitleScreen.ChosenConfig = RoverPayload.Configuration.None;
                 TitleScreen.Instance.ShowRover(i);
@@ -325,15 +351,16 @@ public partial class SimMenu
     }
 
     /// <summary>The world list, a window beside the panel: click one to pick it.</summary>
-    void DrawWorldPicker(Rect panel, List<int> worlds)
+    void DrawWorldPicker(Rect panel, List<int> worlds, float seen)
     {
         float w = Mathf.Min(460, viewW - panel.xMax - 48);
         if (w < 260) w = 260;
         var win = new Rect(panel.xMax + 16, panel.y + 160, w, Mathf.Min(viewH - panel.y - 192, 70 + worlds.Count * 62));
         titleOverlay = new Rect(win.x * uiScale, win.y * uiScale, win.width * uiScale, win.height * uiScale);
         GUI.Box(win, GUIContent.none, sPanel);
+        if (seen <= 0 && Event.current.type == EventType.Repaint) return;
         GUI.Label(new Rect(win.x + 18, win.y + 12, win.width - 120, 24), "SELECT WORLD", sHead);
-        if (GUI.Button(new Rect(win.xMax - 98, win.y + 10, 80, 26), "CLOSE", sSegOff)) worldPicker = false;
+        if (Btn(new Rect(win.xMax - 98, win.y + 10, 80, 26), "CLOSE", sSegOff)) worldPicker = false;
         GUILayout.BeginArea(new Rect(win.x + 14, win.y + 46, win.width - 28, win.height - 58));
         worldPickerScroll = GUILayout.BeginScrollView(worldPickerScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar);
         foreach (int i in worlds)
@@ -341,11 +368,12 @@ public partial class SimMenu
             string blurb = WorldBlurb(SceneName(i));
             bool on = i == titleWorld;
             string text = $"<b>{Pretty(SceneName(i))}</b>" + (blurb != "" ? $"\n<size=12><color=#{(on ? "1a1206" : "7a9499")}>{blurb}</color></size>" : "");
-            if (GUILayout.Button(text, on ? sWorldOn : sWorldOff, GUILayout.Height(blurb != "" ? 56 : 32), GUILayout.Width(win.width - 52))) { if (titleWorld != i) titleTask = -1; titleWorld = i; worldPicker = false; }
+            if (Btn(text, on ? sWorldOn : sWorldOff, GUILayout.Height(blurb != "" ? 56 : 32), GUILayout.Width(win.width - 52))) { if (titleWorld != i) titleTask = -1; titleWorld = i; worldPicker = false; }
             GUILayout.Space(2);
         }
         GUILayout.EndScrollView();
         GUILayout.EndArea();
+        Cover(win, seen, true);
     }
 
     /// <summary>"CONFIGURE ROVER" by the mouse while it is on the rover in the truck.</summary>
@@ -364,8 +392,9 @@ public partial class SimMenu
         var c = new GUIContent("CONFIGURE ROVER  ▸");
         var size = sCertify.CalcSize(c);
         var old = GUI.color;
-        GUI.color = new Color(1, 1, 1, ts.RoverHover);
-        GUI.Label(new Rect(pos.x + 18, pos.y - size.y - 6, size.x, size.y), c, sCertify);
+        float a = Ease.InOut(ts.RoverHover);
+        GUI.color = new Color(1, 1, 1, a * old.a);
+        GUI.Label(new Rect(pos.x + 18 - (1 - a) * 8, pos.y - size.y - 6 + (1 - a) * 6, size.x, size.y), c, sCertify);
         GUI.color = old;
     }
 
@@ -462,6 +491,7 @@ public partial class SimMenu
             Debug.Log($"[TitleShots] certify tooltip alpha after 4 s hover {alpha:F2}, certified {TitleScreen.TruckCertified}, accessory {(PickupTruck.HitchToy != null)}");
         }
         StartFromTitle();
+        while (loading) yield return null;
         for (int i = 0; i < 400; i++) yield return null;
         FindRovers();
         string rover = rovers.Count > 0 && cat != null ? $"{rovers[0].root.name} (catalog {cat.IndexOf(rovers[0].root.gameObject)})" : "none";

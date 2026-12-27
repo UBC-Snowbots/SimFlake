@@ -71,7 +71,7 @@ public partial class SimMenu
                 GUILayout.BeginHorizontal();
                 GUILayout.Label("/cmd_vel does nothing until wheel_speed_node runs.", sWarn, GUILayout.Height(28));
                 GUILayout.Space(10);
-                if (GUILayout.Button("START wheel_speed_node", sSegOff, GUILayout.Width(230), GUILayout.Height(28)))
+                if (Btn("START wheel_speed_node", sSegOff, GUILayout.Width(230), GUILayout.Height(28)))
                     rosActions.Add(() => { RosNodeRunner.Run("wheel_speed_node", WheelSpeedCmd); logNode = RosNodeRunner.Nodes.Count - 1; });
                 GUILayout.FlexibleSpace();
                 GUILayout.EndHorizontal();
@@ -110,7 +110,7 @@ public partial class SimMenu
         GUILayout.Space(10);
         bool enter = Event.current.type == EventType.KeyDown && (Event.current.keyCode == KeyCode.Return || Event.current.keyCode == KeyCode.KeypadEnter)
                      && GUIUtility.keyboardControl != 0;
-        if ((GUILayout.Button("RUN", sSegOff, GUILayout.Width(110), GUILayout.Height(28)) || enter) && customCmd.Trim().Length > 0)
+        if ((Btn("RUN", sSegOff, GUILayout.Width(110), GUILayout.Height(28)) || enter) && customCmd.Trim().Length > 0)
         {
             string c = customCmd.Trim();
             PlayerPrefs.SetString(CustomPref, c); PlayerPrefs.Save();
@@ -141,7 +141,7 @@ public partial class SimMenu
         var n = FindNode(command);
         bool running = n != null && rosRunning.Contains(n);
         GUILayout.BeginHorizontal(GUILayout.MinHeight(32));
-        if (GUILayout.Button(running ? "STOP" : "START", running ? sSegOn : sSegOff, GUILayout.Width(90), GUILayout.Height(28)))
+        if (Btn(running ? "STOP" : "START", running ? sSegOn : sSegOff, GUILayout.Width(90), GUILayout.Height(28)))
         {
             if (running) rosActions.Add(() => RosNodeRunner.Stop(n));
             else rosActions.Add(() => logNode = IndexOf(RosNodeRunner.Run(label, command)));
@@ -150,8 +150,8 @@ public partial class SimMenu
         string state = running ? (n.stopping ? "<color=#ffa040>STOPPING</color>" : "<color=#5ddcf2>RUNNING</color>")
                      : n == null ? "" : n.exitCode == int.MinValue ? "" : $"<color=#ff6050>EXITED ({n.exitCode})</color>";
         GUILayout.Label($"<b>{label}</b>  {state}", sLabel, GUILayout.Width(330), GUILayout.Height(28));
-        if (n != null && GUILayout.Button("LOG", sSegOff, GUILayout.Width(60), GUILayout.Height(28))) logNode = IndexOf(n);
-        if (n != null && blurb == null && GUILayout.Button("REMOVE", sSegOff, GUILayout.Width(90), GUILayout.Height(28)))
+        if (n != null && Btn("LOG", sSegOff, GUILayout.Width(60), GUILayout.Height(28))) logNode = IndexOf(n);
+        if (n != null && blurb == null && Btn("REMOVE", sSegOff, GUILayout.Width(90), GUILayout.Height(28)))
             rosActions.Add(() => { RosNodeRunner.Stop(n); RosNodeRunner.Forget(n); });
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();

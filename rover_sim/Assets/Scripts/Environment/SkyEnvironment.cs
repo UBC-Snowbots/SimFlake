@@ -131,11 +131,109 @@ public class SkyEnvironment : MonoBehaviour
     /// <summary>Sets time of day and weather and applies them.</summary>
     public void Set(TimeOfDay t, Weather w) { timeOfDay = t; weather = w; Apply(); }
 
+    /// <summary>Everything the scene shows for a time of day and weather, clouds worked in: what a change goes through.</summary>
+    struct Shown
+    {
+        public Color zenith, horizon, below, sunColor, disc, landTint, cloudLit, cloudShadow;
+        public float sunGlow, sunSize, stars, glow, cover, overcast;
+        public Color light; public float intensity, shadow, elevation, bearing;
+        public Color ambientSky, ambientEquator, ambientGround, fog; public float fogDensity, reflections;
+        public bool night;
+    }
+
+    Shown Resolve(TimeOfDay time, bool cloudy)
+    {
+        var look = Get(time);
+        return new Shown
+        {
+            zenith = cloudy ? Grey(look.zenith, 0.6f, 1.1f) : look.zenith,
+            horizon = cloudy ? Grey(look.horizon, 0.6f, 0.95f) : look.horizon,
+            below = look.below, sunColor = look.sunColor, disc = look.disc,
+            sunGlow = look.sunGlow, sunSize = look.sunSize, stars = look.stars,
+            glow = look.alpenglow * (cloudy ? 0.3f : 1f),
+            landTint = cloudy ? Grey(look.landTint, 0.3f, 0.85f) : look.landTint,
+            cloudLit = cloudy ? Grey(look.cloudLit, 0.6f, 0.85f) : look.cloudLit,
+            cloudShadow = cloudy ? Grey(look.cloudShadow, 0.5f, 0.8f) : look.cloudShadow,
+            cover = cloudy ? 0.85f : 0.15f, overcast = cloudy ? 0.75f : 0f,
+            light = cloudy ? Grey(look.lightColor, 0.5f) : look.lightColor,
+            intensity = look.lightIntensity * (cloudy ? 0.45f : 1f),
+            shadow = cloudy ? 0.35f : 0.85f, elevation = look.elevation, bearing = look.bearing,
+            // Overcast light is flatter: less sun, a little more (grey) sky.
+            ambientSky = cloudy ? Grey(look.ambientSky, 0.6f, 1.1f) : look.ambientSky,
+            ambientEquator = cloudy ? Grey(look.ambientEquator, 0.6f, 1.05f) : look.ambientEquator,
+            ambientGround = cloudy ? Grey(look.ambientGround, 0.5f) : look.ambientGround,
+            fogDensity = baseFogDensity * (cloudy ? 1.8f : 1f),
+            fog = cloudy ? Grey(look.fog, 0.6f, 0.9f) : look.fog,
+            reflections = time == TimeOfDay.Night ? 0.3f : 0.6f, night = time == TimeOfDay.Night,
+        };
+    }
+
+    // ---- a change of time or weather while someone watches: a second or so instead of a cut (Blend)
+    Shown shown, from; float blendT = 1, blendTime = 1; int blendFrames;
+
+    /// <summary>Like <see cref="Set"/>, but the light, sky and haze go over to the new ones in this many seconds: the sun moves along the sky,
+    /// into and out of the night it sets (or the moon does) and the other one rises. Can be changed again half way.
+    /// <see cref="timeOfDay"/> and <see cref="weather"/> are the new ones at once.</summary>
+    public void Blend(TimeOfDay t, Weather w, float seconds)
+    {
+        if (!Application.isPlaying || seconds <= 0 || !isActiveAndEnabled) { Set(t, w); return; }
+        timeOfDay = t; weather = w;
+        from = shown; blendT = 0; blendTime = seconds; blendFrames = 0;
+    }
+
+    /// <summary>The end of a <see cref="Blend"/> now.</summary>
+    public void FinishBlend() { if (blendT < 1) Apply(); }
+
+    void Update()
+    {
+        if (blendT >= 1 || !Application.isPlaying) return;
+        blendT += Ease.Dt / blendTime;
+        if (blendT >= 1) { Apply(); return; }
+        var to = Resolve(timeOfDay, weather == Weather.Cloudy);
+        Show(Mix(from, to, blendT));
+        // the sky in the shiny things: a few times on the way (six small cube faces)
+        if (++blendFrames % 8 == 0) UpdateReflections();
+    }
+
+    static Shown Mix(in Shown a, in Shown b, float t)
+    {
+        float k = Ease.InOut(t);
+        Color C(Color x, Color y) => Color.Lerp(x, y, k);
+        float F(float x, float y) => Mathf.Lerp(x, y, k);
+        var m = new Shown
+        {
+            zenith = C(a.zenith, b.zenith), horizon = C(a.horizon, b.horizon), below = C(a.below, b.below), sunColor = C(a.sunColor, b.sunColor),
+            disc = C(a.disc, b.disc), landTint = C(a.landTint, b.landTint), cloudLit = C(a.cloudLit, b.cloudLit), cloudShadow = C(a.cloudShadow, b.cloudShadow),
+            sunGlow = F(a.sunGlow, b.sunGlow), sunSize = F(a.sunSize, b.sunSize), stars = a.stars < b.stars ? F(a.stars, b.stars) * k : F(a.stars, b.stars) * (1 - k),
+            glow = F(a.glow, b.glow), cover = F(a.cover, b.cover), overcast = F(a.overcast, b.overcast),
+            light = C(a.light, b.light), intensity = F(a.intensity, b.intensity), shadow = F(a.shadow, b.shadow),
+            elevation = F(a.elevation, b.elevation), bearing = F(a.bearing, b.bearing),
+            ambientSky = C(a.ambientSky, b.ambientSky), ambientEquator = C(a.ambientEquator, b.ambientEquator), ambientGround = C(a.ambientGround, b.ambientGround),
+            fog = C(a.fog, b.fog), fogDensity = F(a.fogDensity, b.fogDensity), reflections = F(a.reflections, b.reflections), night = b.night,
+        };
+        if (a.night != b.night)
+        {
+            // sun and moon share one light: the old one sets, the light goes round below the horizon, the new one rises
+            const float Low = -5f;
+            m.elevation = t < 0.4f ? Mathf.Lerp(a.elevation, Low, Ease.InOut(t / 0.4f)) : t < 0.5f ? Low : Mathf.Lerp(Low, b.elevation, Ease.Out((t - 0.5f) / 0.5f));
+            m.bearing = Mathf.Lerp(a.bearing, b.bearing, Ease.InOut((t - 0.4f) / 0.1f));
+            m.light = t < 0.45f ? a.light : b.light;
+            m.intensity = t < 0.45f ? a.intensity * (1 - Ease.InOut(t / 0.38f)) : b.intensity * Ease.InOut((t - 0.55f) / 0.45f);
+            m.disc = t < 0.45f ? a.disc : b.disc; m.sunSize = t < 0.45f ? a.sunSize : b.sunSize;
+        }
+        return m;
+    }
+
     public void Apply()
     {
-        var look = Get(timeOfDay);
-        bool cloudy = weather == Weather.Cloudy;
+        blendT = 1;
+        Show(Resolve(timeOfDay, weather == Weather.Cloudy));
+        UpdateReflections();
+    }
 
+    void Show(in Shown v)
+    {
+        shown = v;
         // --- sky material
         if (skyMaterial)
         {
@@ -145,20 +243,20 @@ public class SkyEnvironment : MonoBehaviour
                 instance = new Material(skyMaterial) { name = skyMaterial.name + " (time of day)", hideFlags = HideFlags.DontSave };
             }
             else instance.CopyPropertiesFromMaterial(skyMaterial);
-            instance.SetColor("_ZenithColor", cloudy ? Grey(look.zenith, 0.6f, 1.1f) : look.zenith);
-            instance.SetColor("_HorizonColor", cloudy ? Grey(look.horizon, 0.6f, 0.95f) : look.horizon);
-            instance.SetColor("_GroundColor", look.below);
-            instance.SetColor("_SunColor", look.sunColor);
-            instance.SetColor("_DiscColor", look.disc);
-            instance.SetFloat("_SunGlow", look.sunGlow);
-            instance.SetFloat("_SunSize", look.sunSize);
-            instance.SetFloat("_StarIntensity", look.stars);
-            instance.SetFloat("_GlowAmount", look.alpenglow * (cloudy ? 0.3f : 1f));
-            instance.SetColor("_LandTint", cloudy ? Grey(look.landTint, 0.3f, 0.85f) : look.landTint);
-            instance.SetColor("_CloudLit", cloudy ? Grey(look.cloudLit, 0.6f, 0.85f) : look.cloudLit);
-            instance.SetColor("_CloudShadow", cloudy ? Grey(look.cloudShadow, 0.5f, 0.8f) : look.cloudShadow);
-            instance.SetFloat("_CloudCover", cloudy ? 0.85f : 0.15f);
-            instance.SetFloat("_Overcast", cloudy ? 0.75f : 0f);
+            instance.SetColor("_ZenithColor", v.zenith);
+            instance.SetColor("_HorizonColor", v.horizon);
+            instance.SetColor("_GroundColor", v.below);
+            instance.SetColor("_SunColor", v.sunColor);
+            instance.SetColor("_DiscColor", v.disc);
+            instance.SetFloat("_SunGlow", v.sunGlow);
+            instance.SetFloat("_SunSize", v.sunSize);
+            instance.SetFloat("_StarIntensity", v.stars);
+            instance.SetFloat("_GlowAmount", v.glow);
+            instance.SetColor("_LandTint", v.landTint);
+            instance.SetColor("_CloudLit", v.cloudLit);
+            instance.SetColor("_CloudShadow", v.cloudShadow);
+            instance.SetFloat("_CloudCover", v.cover);
+            instance.SetFloat("_Overcast", v.overcast);
             RenderSettings.skybox = instance;
         }
 
@@ -167,27 +265,25 @@ public class SkyEnvironment : MonoBehaviour
         if (!sun) foreach (var l in FindObjectsOfType<Light>()) if (l.type == LightType.Directional) { sun = l; break; }
         if (sun)
         {
-            float el = look.elevation * Mathf.Deg2Rad, br = look.bearing * Mathf.Deg2Rad;
+            float el = v.elevation * Mathf.Deg2Rad, br = v.bearing * Mathf.Deg2Rad;
             var toSun = new Vector3(Mathf.Cos(el) * Mathf.Sin(br), Mathf.Sin(el), Mathf.Cos(el) * Mathf.Cos(br));
             sun.transform.rotation = Quaternion.LookRotation(-toSun);
-            sun.color = cloudy ? Grey(look.lightColor, 0.5f) : look.lightColor;
-            sun.intensity = look.lightIntensity * (cloudy ? 0.45f : 1f);
+            sun.color = v.light;
+            sun.intensity = v.intensity;
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = cloudy ? 0.35f : 0.85f;
+            sun.shadowStrength = v.shadow;
             RenderSettings.sun = sun;
         }
 
-        // --- ambient light and haze. Overcast light is flatter: less sun, a little more (grey) sky.
+        // --- ambient light and haze
         RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = cloudy ? Grey(look.ambientSky, 0.6f, 1.1f) : look.ambientSky;
-        RenderSettings.ambientEquatorColor = cloudy ? Grey(look.ambientEquator, 0.6f, 1.05f) : look.ambientEquator;
-        RenderSettings.ambientGroundColor = cloudy ? Grey(look.ambientGround, 0.5f) : look.ambientGround;
+        RenderSettings.ambientSkyColor = v.ambientSky;
+        RenderSettings.ambientEquatorColor = v.ambientEquator;
+        RenderSettings.ambientGroundColor = v.ambientGround;
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.ExponentialSquared;
-        RenderSettings.fogDensity = baseFogDensity * (cloudy ? 1.8f : 1f);
-        RenderSettings.fogColor = cloudy ? Grey(look.fog, 0.6f, 0.9f) : look.fog;
-
-        UpdateReflections();
+        RenderSettings.fogDensity = v.fogDensity;
+        RenderSettings.fogColor = v.fog;
     }
 
     /// <summary>Renders the sky into the reflection cubemap so shiny things reflect the current sky.</summary>
@@ -204,6 +300,6 @@ public class SkyEnvironment : MonoBehaviour
         if (!ok) return; // no GPU (batchmode -nographics): keep whatever reflections the scene had
         RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
         RenderSettings.customReflection = reflection;
-        RenderSettings.reflectionIntensity = timeOfDay == TimeOfDay.Night ? 0.3f : 0.6f;
+        RenderSettings.reflectionIntensity = shown.reflections;
     }
 }

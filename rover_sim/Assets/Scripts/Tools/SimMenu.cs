@@ -43,7 +43,7 @@ public partial class SimMenu : MonoBehaviour
     {
         string shots = Arg("--sim-menu-shots"), actorShots = Arg("--actor-shots"), gunShots = Arg("--shotgun-shots"), titleShots = Arg("--title-shots"), charShots = Arg("--character-shots"), parkourShots = Arg("--parkour-shots"), itemShots = Arg("--item-shots"), hammerShots = Arg("--hammer-item-shots"), animShots = Arg("--gun-anim-shots"), pistolShots = Arg("--pistol-shots"), pistolAnim = Arg("--pistol-anim"), netShot = Arg("--net-menu-shot"), ragdollShots = Arg("--ragdoll-shots"), gunRun = Arg("--gun-run-shots");
         bool netTestMenu = Array.IndexOf(Environment.GetCommandLineArgs(), "--net-test-menu") >= 0;   // the net test's death view without a window
-        if ((Application.isBatchMode && !netTestMenu && shots == null && actorShots == null && gunShots == null && titleShots == null && charShots == null && parkourShots == null && itemShots == null && hammerShots == null && animShots == null && pistolShots == null && pistolAnim == null && netShot == null && ragdollShots == null && gunRun == null) || Instance != null) return;
+        if ((Application.isBatchMode && !netTestMenu && shots == null && actorShots == null && gunShots == null && titleShots == null && charShots == null && parkourShots == null && itemShots == null && hammerShots == null && animShots == null && pistolShots == null && pistolAnim == null && netShot == null && ragdollShots == null && gunRun == null && Arg("--motion-test") == null) || Instance != null) return;
         var go = new GameObject("SimFlake Menu");
         DontDestroyOnLoad(go);
         var menu = go.AddComponent<SimMenu>();
@@ -61,6 +61,7 @@ public partial class SimMenu : MonoBehaviour
         else if (netShot != null) menu.StartCoroutine(menu.NetMenuShot(netShot));
         else if (ragdollShots != null) menu.StartCoroutine(menu.RagdollShots(ragdollShots));
         else if (gunRun != null) menu.StartCoroutine(menu.GunRunShots(gunRun));
+        if (Arg("--motion-test") != null) menu.StartCoroutine(menu.MotionTest(Arg("--motion-test")));
     }
 
     static string Arg(string n) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
@@ -130,6 +131,7 @@ public partial class SimMenu : MonoBehaviour
         {
             int next = (SceneManager.GetActiveScene().buildIndex + 1) % SceneManager.sceneCountInBuildSettings;
             LoadWorld(next);
+            while (loading) yield return null;
             for (int i = 0; i < 300; i++) yield return null;
             yield return Grab(dir, "world_" + SceneName(next).ToLowerInvariant());
         }
@@ -154,6 +156,7 @@ public partial class SimMenu : MonoBehaviour
             Debug.Log($"[SimMenu] picture {name} (camera only: batchmode has no IMGUI)");
             yield break;
         }
+        if (!filming) SettleUi();
         shotPath = System.IO.Path.Combine(dir, name + ".png");
         while (shotPath != null) yield return null;
     }
@@ -183,7 +186,6 @@ public partial class SimMenu : MonoBehaviour
     int tab;
     static readonly string[] Tabs = { "CONTROLS", "CAMERA", "SOIL", "ROVER AND WORLD", "ROS", "AUDIO", "CHARACTER", "NETWORK" };
     Vector2 scroll;
-    string toast; float toastUntil;
 
     bool following;
     Camera followCam;
@@ -205,6 +207,7 @@ public partial class SimMenu : MonoBehaviour
         if (Instance != null && Instance != this) { Destroy(gameObject); return; }
         Instance = this;
         gameObject.AddComponent<CameraFeeds>();
+        gameObject.AddComponent<CameraFlight>();
         FixDownscaledFullscreen();
         SceneManager.sceneLoaded += OnSceneLoaded;
         RoverSwap.Snapshot();
@@ -238,6 +241,7 @@ public partial class SimMenu : MonoBehaviour
 
     void OnSceneLoaded(Scene s, LoadSceneMode m)
     {
+        CameraFlight.Cancel(); openT = open ? 1 : 0;
         following = false; followCam = null; rovers.Clear(); terrainOriginals.Clear(); terrainDetail = -1; pendingSwap = -1;
         ForgetSceneKnobs();
         RoverSwap.Snapshot();
@@ -276,7 +280,7 @@ public partial class SimMenu : MonoBehaviour
         int w = Seg((int)sky.weather, WeatherNames);
         EndRow();
         if (t != (int)sky.timeOfDay || w != (int)sky.weather)
-            sky.Set((SkyEnvironment.TimeOfDay)t, (SkyEnvironment.Weather)w);
+            sky.Blend((SkyEnvironment.TimeOfDay)t, (SkyEnvironment.Weather)w, 1.2f);
         Hint("Moves the sun (or moon) and changes sky, ambient light, fog and reflections. Rover cameras see it too. " +
              "Players also take --time-of-day and --weather on the command line.");
     }
@@ -287,13 +291,11 @@ public partial class SimMenu : MonoBehaviour
 
     void LoadWorld(int buildIndex)
     {
-        // Drop the old scene's ROS subscriptions and camera sockets (rosbridge keeps running), then load. The physics rate
-        // (PhysicsRate) carries over.
-        SimFlake.Ros.RosConnection.ResetForSceneChange();
-        followAfterLoad = following;
+        // The old scene's ROS subscriptions and camera sockets are dropped (rosbridge keeps running), then the new one loads, behind a
+        // cover. The physics rate (PhysicsRate) carries over.
+        if (loading) return;
         SetOpen(false);
-        Toast("LOADING " + SceneName(buildIndex).ToUpperInvariant());
-        SceneManager.LoadScene(buildIndex);
+        StartCoroutine(LoadBehindVeil(buildIndex, following || OnTitle));
     }
 
     // ---------------------------------------------------------------- keyboard drive
@@ -395,7 +397,7 @@ public partial class SimMenu : MonoBehaviour
             {
                 GUILayout.BeginHorizontal(GUILayout.MinHeight(34));
                 bool here = i == current && (tasks.Length == 0 || string.Equals(TaskSite.Current, tasks[k].id, System.StringComparison.OrdinalIgnoreCase));
-                if (GUILayout.Button(here ? "CURRENT" : "LOAD", here ? sSegOn : sSegOff, GUILayout.Width(110), GUILayout.Height(30)) && !here)
+                if (Btn(here ? "CURRENT" : "LOAD", here ? sSegOn : sSegOff, GUILayout.Width(110), GUILayout.Height(30)) && !here)
                 {
                     if (tasks.Length > 0) TaskSite.Pending = tasks[k].id;
                     LoadWorld(i);
@@ -430,7 +432,9 @@ public partial class SimMenu : MonoBehaviour
     void Update()
     {
         fps = Mathf.Lerp(fps, 1f / Mathf.Max(Time.unscaledDeltaTime, 1e-4f), 0.05f);
+        MotionUpdate();
         UpdateCharacterPreview();
+        if (loading) return;                                     // the cover of the loading screen is up: no keys
         if (OnTitle) { if (open) SetOpen(false); TitleUpdate(); return; }      // the title page instead of the Esc menu
 
         if (pendingSwap >= 0) { int k = pendingSwap; pendingSwap = -1; SwapRover(k); }
@@ -445,10 +449,10 @@ public partial class SimMenu : MonoBehaviour
         else if (open)
         {
             int n = advanced ? AdvTabs.Length : Tabs.Length;
-            ref int t = ref (advanced ? ref advTab : ref tab);
-            if (Input.GetKeyDown(KeyCode.Q)) { t = (t + n - 1) % n; scroll = Vector2.zero; }
-            if (Input.GetKeyDown(KeyCode.E)) { t = (t + 1) % n; scroll = Vector2.zero; }
-            for (int i = 0; i < n; i++) if (Input.GetKeyDown(KeyCode.Alpha1 + i)) { t = i; scroll = Vector2.zero; }
+            int t = advanced ? advTab : tab;
+            if (Input.GetKeyDown(KeyCode.Q)) PickTab((t + n - 1) % n);
+            if (Input.GetKeyDown(KeyCode.E)) PickTab((t + 1) % n);
+            for (int i = 0; i < n; i++) if (Input.GetKeyDown(KeyCode.Alpha1 + i)) PickTab(i);
         }
         else if (!chatOpen)
         {
@@ -473,6 +477,7 @@ public partial class SimMenu : MonoBehaviour
 
     void SetOpen(bool o)
     {
+        if (open && !o) GUIUtility.keyboardControl = 0;
         open = o;
         if (open)
         {
@@ -492,8 +497,6 @@ public partial class SimMenu : MonoBehaviour
         if (CameraFeeds.Instance != null) CameraFeeds.Instance.Refresh();
         FindRovers();
     }
-
-    void Toast(string msg) { toast = msg; toastUntil = Time.unscaledTime + 3f; }
 
     // ---------------------------------------------------------------- cameras
 
@@ -531,6 +534,7 @@ public partial class SimMenu : MonoBehaviour
         {
             FindRovers();
             if (rovers.Count == 0) { Toast("NO ROVER TO FOLLOW"); return; }
+            CameraFlight.Begin();
             // Anything else steering this camera stands down while following.
             foreach (var b in cam.GetComponents<MonoBehaviour>())
                 if (b is FreeFlyCamera || b is CameraOrbit || b is RGBCameraObject) b.enabled = false;
@@ -781,10 +785,20 @@ public partial class SimMenu : MonoBehaviour
 
     void OnGUI()
     {
+        if (!guiMeter) { DrawGui(); return; }
+        long b0 = GC.GetTotalMemory(false), t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        DrawGui();
+        guiTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0; guiBytes += Math.Max(0, GC.GetTotalMemory(false) - b0);
+    }
+
+    void DrawGui()
+    {
         bool shot = shotPath != null && Event.current.type == EventType.Repaint;
         if (shot) BeginShot();
-        bool showToast = toast != null && Time.unscaledTime < toastUntil;
+        bool showToast = toasts.Count > 0;
+        bool menu = open || openT > 0 && !OnTitle && (Event.current.type == EventType.Repaint || Event.current.type == EventType.Layout);   // closing: only drawn
         var feed = CameraFeeds.Shown;
+        if (shot && CameraFlight.Instance != null) CameraFlight.Instance.DrawOld();
         if (shot && feed != null) CameraFeeds.Instance.DrawImage();   // the picture's texture: the feed is drawn by its own OnGUI otherwise
         bool feedCaption = feed != null && !open && !OnTitle && !shotsHideHud;
         bool actorHud = !open && Actor.Current != null && !shotsHideHud && feed == null;   // HUD and name tags belong to the game view
@@ -795,7 +809,7 @@ public partial class SimMenu : MonoBehaviour
         bool itemMenu = itemMenuOpen && !open && !title;
         if (!open && !title && SimFlake.Net.NetSession.CurrentRole != SimFlake.Net.NetSession.Role.Off) NetChatEvents();
         chat = !open && !title && NetChatWanted;
-        if (!open && !showToast && !actorHud && !title && !tags && !chat && !hurt && !itemMenu && !feedCaption) { if (shot) EndShot(); return; }
+        if (!menu && veil <= 0 && !showToast && !actorHud && !title && !tags && !chat && !hurt && !itemMenu && !feedCaption) { if (shot) EndShot(); return; }
         if (!themeReady) BuildTheme();
 
         GUI.depth = -100;
@@ -807,24 +821,26 @@ public partial class SimMenu : MonoBehaviour
         if (feedCaption) DrawFeedCaption(feed);
         if (hurt) DrawHurt();
         if (title) { DrawTitle(); DrawCertifyTip(); }
-        else if (open) DrawMenu();
+        else if (menu) DrawMenu();
         if (tags && !title) DrawNameTags();
-        if (actorHud && !title) DrawActorHud();
+        if (actorHud && !title)
+        {
+            float h = Ease.Out(hudT);
+            var s = BeginShift(0, (1 - h) * 16, h);
+            DrawActorHud();
+            EndShift(s);
+        }
         if (chat) DrawChatOverlay();
         if (itemMenu) DrawItemMenu();
-        if (showToast)
-        {
-            var c = new GUIContent(toast);
-            var size = sToast.CalcSize(c);
-            GUI.Label(new Rect((viewW - size.x) / 2, open ? 24 : viewH * 0.12f, size.x, size.y), c, sToast);
-        }
+        if (showToast) DrawToasts();
+        DrawVeil();
         GUI.matrix = oldMatrix;
         if (shot) EndShot();
     }
 
     void Fill(Rect r, Color c)
     {
-        var old = GUI.color; GUI.color = c;
+        var old = GUI.color; c.a *= old.a; GUI.color = c;          // fades with whatever it is part of
         GUI.DrawTexture(r, texWhite);
         GUI.color = old;
     }
@@ -832,11 +848,22 @@ public partial class SimMenu : MonoBehaviour
     void DrawMenu()
     {
         // Dim the world behind, with faint scanlines.
-        Fill(new Rect(0, 0, viewW, viewH), new Color(0, 0.02f, 0.03f, 0.55f));
+        float shade = Part(openT, 0, 0.8f), rise = Part(openT, 0, 0.9f);
+        Fill(new Rect(0, 0, viewW, viewH), new Color(0, 0.02f, 0.03f, 0.55f * shade));
+        var moving = BeginShift(0, (1 - rise) * (open ? 22 : 12), Part(openT, 0, 0.45f));
+        DrawPanel(Ease.InOut((openT - 0.35f) / 0.65f));
+        EndShift(moving);
+    }
 
+    /// <summary>What is under the mouse reacts (not while the menu fades out).</summary>
+    bool Usable => open || OnTitle && !loading;
+
+    void DrawPanel(float seen)
+    {
         float w = Mathf.Min(1060, viewW - 40), h = Mathf.Min(720, viewH - 40);
         var panel = new Rect((viewW - w) / 2, (viewH - h) / 2, w, h);
         GUI.Box(panel, GUIContent.none, sPanel);
+        if (seen <= 0 && Event.current.type == EventType.Repaint) return;
         var inner = new Rect(panel.x + 4, panel.y + 4, panel.width - 8, panel.height - 8);
         GUI.DrawTextureWithTexCoords(inner, texGrid, new Rect(0, 0, inner.width / 32f, inner.height / 32f));
 
@@ -855,7 +882,7 @@ public partial class SimMenu : MonoBehaviour
 
         // Tabs.
         float tabY = panel.y + 78;
-        if (advanced) { DrawAdvanced(panel, x0, tabY); DrawFooter(panel, x0); return; }
+        if (advanced) { DrawAdvanced(panel, x0, tabY); DrawFooter(panel, x0); Cover(panel, seen, true); return; }
         float tabX = x0, advW = 150;
         // tabs share the row left of ADVANCED: padding shrinks when there are many
         float textW = 0, avail = panel.xMax - 28 - advW - 12 - x0 - 6 * (Tabs.Length - 1);
@@ -865,14 +892,17 @@ public partial class SimMenu : MonoBehaviour
         {
             float tw = sTabOff.CalcSize(new GUIContent(Tabs[i])).x;
             float tabW = tw + pad;
-            if (GUI.Button(new Rect(tabX, tabY, tabW, 32), Tabs[i], i == tab ? sTabOn : sTabOff)) { tab = i; scroll = Vector2.zero; }
+            tabRects[i] = new Rect(tabX, tabY, tabW, 32);
+            if (Btn(tabRects[i], Tabs[i], i == tab && tabT >= 1 ? sTabOn : sTabOff)) PickTab(i);
             tabX += tabW + 6;
         }
-        if (GUI.Button(new Rect(panel.xMax - 28 - advW, tabY, advW, 32), "ADVANCED  ▸", sTabOff)) { advanced = true; scroll = Vector2.zero; FindRovers(); }
+        TabHighlight(Tabs, tab);
+        if (Btn(new Rect(panel.xMax - 28 - advW, tabY, advW, 32), "ADVANCED  ▸", sTabOff)) SetAdvanced(true);
         Fill(new Rect(panel.x + 12, tabY + 32, panel.width - 24, 2), Cyan);
 
         // Content.
         var content = new Rect(x0, tabY + 46, panel.width - 56, panel.yMax - (tabY + 46) - 46);
+        var slide = BeginShift((1 - Ease.Out(tabT)) * 28 * tabDir, 0, 1);
         GUILayout.BeginArea(content);
         scroll = GUILayout.BeginScrollView(scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar);
         switch (tab)
@@ -888,7 +918,19 @@ public partial class SimMenu : MonoBehaviour
         }
         GUILayout.EndScrollView();
         GUILayout.EndArea();
+        EndShift(slide);
+        Cover(new Rect(content.x - 10, content.y - 6, content.width + 20, content.height + 10), Ease.Out(tabT));
         DrawFooter(panel, x0);
+        Cover(panel, seen, true);
+    }
+
+    readonly Rect[] tabRects = new Rect[16];
+    // the lit tab slides over from the last one
+    void TabHighlight(string[] names, int now)
+    {
+        if (tabT >= 1 || Event.current.type != EventType.Repaint) return;
+        int from = tabFrom >= 0 && tabFrom < names.Length ? tabFrom : now;
+        Highlight(Slide(tabRects[from], tabRects[now], tabT), sTabOn, names, tabRects);
     }
 
     void DrawFooter(Rect panel, float x0)
@@ -973,7 +1015,7 @@ public partial class SimMenu : MonoBehaviour
                 {
                     GUILayout.BeginHorizontal();
                     var old = GUI.color;
-                    if (!k.available) GUI.color = new Color(1, 1, 1, 0.35f);
+                    if (!k.available) GUI.color = new Color(1, 1, 1, 0.35f * old.a);
                     GUILayout.Label(k.keys, sKey, GUILayout.Width(118), GUILayout.Height(24));
                     GUILayout.Space(10);
                     GUILayout.Label(k.action + (k.available ? "" : "  <size=12>(not in this scene)</size>"), sLabel, GUILayout.Width(colW - 130));
@@ -1214,7 +1256,7 @@ public partial class SimMenu : MonoBehaviour
         EndRow();
         Hint("Off: the soil still gives way under the wheels but springs back (no tracks left behind).");
         Row("");
-        if (GUILayout.Button("CLEAR RUTS", sSegOff, GUILayout.Width(140), GUILayout.Height(28))) { soil.ClearRuts(); Toast("RUTS CLEARED"); }
+        if (Btn("CLEAR RUTS", sSegOff, GUILayout.Width(140), GUILayout.Height(28))) { soil.ClearRuts(); Toast("RUTS CLEARED"); }
         EndRow();
 
         GUILayout.Space(6);
@@ -1314,14 +1356,6 @@ public partial class SimMenu : MonoBehaviour
 
     void Hint(string text) => GUILayout.Label(text, sDim);
 
-    int Seg(int selected, string[] options)
-    {
-        int result = selected;
-        for (int i = 0; i < options.Length; i++)
-            if (GUILayout.Button(options[i], i == selected ? sSegOn : sSegOff, GUILayout.Height(28), GUILayout.MinWidth(56))) result = i;
-        return result;
-    }
-
     // Small typed "MAX" box in front of a slider: returns the new maximum once the text parses to more than min.
     readonly Dictionary<string, string> maxEdits = new Dictionary<string, string>();
     GUIStyle sMaxField;
@@ -1345,7 +1379,11 @@ public partial class SimMenu : MonoBehaviour
 
     float Slider(float value, float min, float max, string format, float width = 320)
     {
+        int id = GUIUtility.GetControlID(SliderHint, FocusType.Passive), hot0 = GUIUtility.hotControl;
         float v = GUILayout.HorizontalSlider(value, min, max, sSlider, sThumb, GUILayout.Width(width));
+        var st = (SliderState)GUIUtility.GetStateObject(typeof(SliderState), id);
+        if (hot0 == 0 && GUIUtility.hotControl != 0) st.mine = true; else if (GUIUtility.hotControl == 0) st.mine = false;
+        SliderGlow(id, GUILayoutUtility.GetLastRect(), Mathf.Clamp01(Mathf.InverseLerp(min, max, v)), st.mine);
         GUILayout.Space(12);
         GUILayout.Label(string.Format(format, v), sHead, GUILayout.Width(100), GUILayout.Height(28));
         return v;
