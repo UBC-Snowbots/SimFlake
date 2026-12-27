@@ -46,7 +46,7 @@ namespace SimFlake.Audio
             Vector3 p = pos, d = p - e.pos; float r = d.magnitude;
             if (float.IsNaN(r)) return;
             float near = inside ? 1 : 1f / Math.Max(r, 0.3f);
-            if (!ringing && loud * Math.Max(near, roomGain) < 1.2e-5f) { if (++silent > 4 * sr / Synth.Block * 0.7f) { placed = false; if (capture != null) for (int i = 0; i < n; i++) capture.Add(0); return; } }   // under hearing: let the line run dry, then rest
+            if (!ringing && loud * Math.Max(near, roomGain) < 1.2e-5f) { if (++silent * Synth.Block > Math.Max(Math.Max(del[0], del[1]), Math.Max(del[2], del[3])) + 0.03f * sr) { placed = false; if (capture != null) for (int i = 0; i < n; i++) capture.Add(0); return; } }   // under hearing: let the line run dry, then rest
             else silent = 0;
             synth.Render(block, n, sr, stems, stemAt, near);
             if (capture != null) for (int i = 0; i < n; i++) capture.Add(block[i] * near);
