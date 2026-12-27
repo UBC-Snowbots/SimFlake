@@ -10,7 +10,7 @@ using UnityEngine;
 /// <summary>
 /// Records what the sound model makes while the scene's rover runs a fixed drive (idle, slow, stop, point turn, fast,
 /// brake, reverse) and, if the scene has an arm, an arm routine. Two ways:
-///   <c>--audio-record &lt;dir&gt;</c> (works in -batchmode, also -nographics): renders every <see cref="SoundEmitter"/>'s synth
+///   <c>--audio-record &lt;dir&gt;</c> (works in -batchmode, also -nographics): renders every <see cref="SoundSource"/>'s synth
 ///     offline in simulation time to a virtual microphone beside the rover (1/r, simple stereo pan). Writes mix.wav,
 ///     one wav per part (stem_*.wav), segments.csv (times, physics numbers, level per part) and log lines [AudioRecorder].
 ///   <c>--audio-capture &lt;dir&gt;</c> (a normal windowed run): the real Unity audio path. Puts the main camera at the same
@@ -54,8 +54,6 @@ public class AudioRecorder : MonoBehaviour
     // offline buffers
     readonly List<float> left = new List<float>(), right = new List<float>();
     readonly List<float>[] stems = new List<float>[SimAudio.PartCount];
-    float[] mono = new float[0];
-    float[][] stemBuf;
     double rendered;
 
     // per-segment stats
@@ -84,7 +82,6 @@ public class AudioRecorder : MonoBehaviour
         if (Arg("--audio-mic-at") is string ma) { var q = ma.Split(',').Select(x => float.Parse(x, CultureInfo.InvariantCulture)).ToArray(); micAt = new Vector3(q[0], q[1], q[2]); }
         if (Environment.GetCommandLineArgs().Contains("--audio-trace")) trace = new StringBuilder("segment,t,load_physx,load_soil,torque,speed,current,v_long,v_lat,v_surf,hx,hy,hz,collider,ground_loss_W,rolling_resistance_N,slip_loss_W,traction,Taxle\n");
         for (int i = 0; i < stems.Length; i++) stems[i] = new List<float>();
-        stemBuf = new float[SimAudio.PartCount][];
 
         mc = FindObjectOfType<MotorController>();
         arm = FindObjectOfType<ArmController>();
@@ -222,32 +219,9 @@ public class AudioRecorder : MonoBehaviour
         int n = (int)(target - rendered);
         if (n <= 0) return;
         rendered += n;
-        if (mono.Length < n) mono = new float[n];
-        for (int k = 0; k < stemBuf.Length; k++) if (stemBuf[k] == null || stemBuf[k].Length < n) stemBuf[k] = new float[n];
         var l = new float[n]; var r = new float[n];
         var st = new float[SimAudio.PartCount][];
         for (int k = 0; k < st.Length; k++) st[k] = new float[n];
-        foreach (var e in SoundEmitter.All)
-        {
-            for (int k = 0; k < stemBuf.Length; k++) Array.Clear(stemBuf[k], 0, n);
-            renderWatch.Start();
-            e.RenderOffline(mono, n, SR, stemBuf);
-            renderWatch.Stop();
-            Vector3 d = e.transform.position - micPos;
-            float dist = Mathf.Max(d.magnitude, 1f), g = 1f / dist;
-            float pan = Mathf.Clamp(Vector3.Dot(d.normalized, micRight), -1, 1);
-            float gl = g * Mathf.Cos((pan + 1) * Mathf.PI / 4), gr = g * Mathf.Sin((pan + 1) * Mathf.PI / 4);
-            for (int i = 0; i < n; i++) { l[i] += mono[i] * gl * 1.4142f; r[i] += mono[i] * gr * 1.4142f; }
-            for (int k = 0; k < st.Length; k++) { var s = stemBuf[k]; var o = st[k]; for (int i = 0; i < n; i++) o[i] += s[i] * g; }
-            if (passive != null)
-            {
-                string kind = e.GetType().Name;
-                if (!passive.TryGetValue(kind, out var src)) { src = new List<float>(); passive[kind] = src; }
-                while (src.Count < left.Count) src.Add(0);      // (a source that started late: silence before it)
-                if (src.Count == left.Count) for (int i = 0; i < n; i++) src.Add(mono[i] * g);
-                else for (int i = 0; i < n; i++) src[left.Count + i] += mono[i] * g;      // another of the same kind, this chunk
-            }
-        }
         // the new sources: the same mixer the player hears, its ears at the microphone
         SimAudio.Sync(1000);
         var ear = SimAudio.Mixer.ear; ear.pos = micPos; ear.right = micRight; ear.helmet = 0;
@@ -322,7 +296,7 @@ public class AudioRecorder : MonoBehaviour
         foreach (var s in segments)
         {
             int k = Mathf.Max(s.steps, 1);
-            string Db(double sq) => s.n > 0 ? Fmt(ProcSynth.Spl((float)Math.Sqrt(sq / s.n))) : "";
+            string Db(double sq) => s.n > 0 ? Fmt(SimFlake.Audio.Voice.Spl((float)Math.Sqrt(sq / s.n))) : "";
             csv.Append($"{s.name},{Fmt(s.t0)},{Fmt(s.t1)},{Fmt(s.v)},{Fmt(s.w)},{s.ground},{Fmt((float)(s.rpm / k))},{Fmt((float)(s.current / k))},{Fmt((float)(s.torque / k))},{Fmt((float)(s.speed / k))}," +
                        $"{(s.soundW0 / k):0.###e0},{(s.soundW1 / k):0.###e0},{(s.soundW2 / k):0.###e0},{(s.soundW3 / k):0.###e0},{Db(s.sqMix)}");
             for (int p = 0; p < SimAudio.PartCount; p++) csv.Append(",").Append(Db(s.sq[p]));
@@ -351,7 +325,7 @@ public class AudioRecorder : MonoBehaviour
                 WriteWav(Path.Combine(dir, "stem_" + ((SimAudio.Part)p).ToString().ToLowerInvariant() + ".wav"), stems[p], null, fs);
             // raw pressure (Pa) for analysis
             using (var f = new BinaryWriter(File.Create(Path.Combine(dir, "mix_pa.f32")))) for (int i = 0; i < left.Count; i++) f.Write(0.5f * (left[i] + right[i]));
-            Debug.Log($"[AudioRecorder] {left.Count / (float)SR:0.0} s rendered, {SoundEmitter.All.Count + SoundSource.All.Count} sources, full scale {SimAudio.FullScalePa} Pa, " +
+            Debug.Log($"[AudioRecorder] {left.Count / (float)SR:0.0} s rendered, {SoundSource.All.Count} sources, full scale {SimAudio.FullScalePa} Pa, " +
                       $"synth cost {renderWatch.Elapsed.TotalMilliseconds / (left.Count / (double)SR):0.0} ms per second of sound (all sources, with stems)");
         }
         else if (capture != null)
@@ -369,7 +343,7 @@ public class AudioRecorder : MonoBehaviour
             while (kv.Value.Count < left.Count) kv.Value.Add(0);
             WriteWav(Path.Combine(dir, "src_" + kv.Key + ".wav"), kv.Value, null, fs);
             double sq = 0; foreach (var x in kv.Value) sq += x * x;
-            Debug.Log($"[AudioRecorder] source {kv.Key}: {ProcSynth.Spl((float)Math.Sqrt(sq / Math.Max(1, kv.Value.Count))):0.0} dB SPL at the mic over the run");
+            Debug.Log($"[AudioRecorder] source {kv.Key}: {SimFlake.Audio.Voice.Spl((float)Math.Sqrt(sq / Math.Max(1, kv.Value.Count))):0.0} dB SPL at the mic over the run");
         }
         if (armTrace != null) File.WriteAllText(Path.Combine(dir, "arm_trace.csv"), armTrace.ToString());
         // raw pressure per kind, for analysis (Pa at the mic)

@@ -5,7 +5,7 @@ using UnityEngine;
 
 /// <summary>
 /// The sim's sound: every sound is synthesised from the physics state, there are no audio assets.
-/// Sources (each a <see cref="SoundEmitter"/> with its own <see cref="ProcSynth"/>, 3D positioned, 1/r rolloff):
+/// Sources (each a <see cref="SoundSource"/>: a <see cref="Synth"/> of a few voices at a place; <see cref="Mixer"/> puts them at your two ears):
 ///   - <see cref="WheelSound"/> per <see cref="DriveWheel"/>: motor, PWM, gearhead, tyre on the ground, slip, wheel impacts;
 ///   - <see cref="StructureSound"/> per rover: body hits, suspension knocks, loose parts rattling;
 ///   - <see cref="ArmSound"/> per arm axis: stepper whine, gearbox, lost steps, breakage;
@@ -300,44 +300,8 @@ public static class SimAudio
 
     // ---- helpers shared by the *Sound classes ----
 
-    /// <summary>Planetary gearhead: mesh whine partials. Fills <paramref name="t"/> (6 tones per stage, the last stage last).</summary>
-    public static void GearTones(ProcSynth.Tone[] t, float motorRad, float ratio, int stages, int sunTeeth, int planets, float soundWatts)
-    {
-        int S = stages > 0 ? stages : GearStages(ratio);
-        float iS = Mathf.Pow(Mathf.Max(ratio, 1.01f), 1f / S);
-        float wIn = Mathf.Abs(motorRad);
-        float perStage = soundWatts / S;
-        for (int s = 0; s < t.Length / 6; s++)
-        {
-            int k = s * 6;
-            if (s >= S) { for (int j = 0; j < 6; j++) t[k + j].amp = 0; continue; }
-            float fMesh = sunTeeth * wIn * (1f - 1f / iS) / (2 * Mathf.PI);
-            float fMod = planets * wIn / iS / (2 * Mathf.PI);
-            Set(t[k], fMesh, perStage * 0.45f);
-            Set(t[k + 1], 2 * fMesh, perStage * 0.2f);
-            Set(t[k + 2], 3 * fMesh, perStage * 0.08f);
-            Set(t[k + 3], fMesh - fMod, perStage * 0.09f);
-            Set(t[k + 4], fMesh + fMod, perStage * 0.09f);
-            Set(t[k + 5], 2 * fMesh + fMod, perStage * 0.04f);
-            wIn /= iS;
-        }
-    }
-
     public static int GearStages(float ratio) => Mathf.Clamp(Mathf.CeilToInt(Mathf.Log(Mathf.Max(ratio, 1.01f)) / Mathf.Log(6f) - 0.05f), 1, 5);
 
-    public static void Set(ProcSynth.Tone t, float hz, float watts) { t.freq = hz; t.amp = hz > 15f ? ProcSynth.ToneAmp(watts) : 0; }
-    public static void Set(ProcSynth.Band b, float hz, float watts) { b.freq = hz; b.rms = ProcSynth.NoiseRms(watts); }
-    /// <summary>Regular hits on a ring carrying <paramref name="watts"/> in all.</summary>
-    public static void Pulse(ProcSynth.Ring r, float hz, float watts) { r.pulseHz = hz; r.pulseAmp = hz > 1f && watts > 0 ? r.AmpForEnergy(watts / hz) : 0; }
-    /// <summary>Random hits on a ring, <paramref name="rate"/> per second, carrying <paramref name="watts"/> in all. At least
-    /// 30 a second: a parked wheel still settles a little (some loss, almost no grains crossed), and that power must not
-    /// come out as a few huge clicks.</summary>
-    public static void Grains(ProcSynth.Ring r, float rate, float watts)
-    {
-        if (watts <= 0 || rate <= 0) { r.rate = 0; r.grainAmp = 0; return; }
-        rate = Mathf.Max(rate, 30f);
-        r.rate = rate; r.grainAmp = r.AmpForEnergy(watts / rate);
-    }
     public static float Finite(float v) => float.IsNaN(v) || float.IsInfinity(v) ? 0 : v;
 }
 
@@ -376,10 +340,9 @@ public class SimAudioDriver : MonoBehaviour
             // stopped: the mixer fades out and stands still (at pitch 0 a noise would turn into a rumble and a ringing body would click)
             SimAudio.Mixer.paused = Time.timeScale <= 0 || SimAudio.Muted;
             if (Time.timeScale > 0) Synth.PitchScale = Mathf.Max(pitch, 0.03f);
-            ProcSynth.PitchScale = Time.timeScale <= 0 ? 0 : pitch;
             Synth.StepDelay = 0;
         }
-        else ProcSynth.PitchScale = Synth.PitchScale = 1;
+        else Synth.PitchScale = 1;
         if (Time.unscaledTime > sweepT)
         {
             sweepT = Time.unscaledTime + 2f;

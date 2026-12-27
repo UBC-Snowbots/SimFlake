@@ -212,16 +212,4 @@ public class WheelSound : SoundSource
                     $"{N(s.sink)} {N(s.patch)} {N(g.grain)} {N(g.clod)} {N(g.rollNoise * 1e6f)} {N(g.slipNoise * 1e6f)} {N(g.grip)} {(g.deformable ? 1 : 0)}");
     }
     void TraceEvent(string what, float a, float b) => Tracer?.WriteLine($"{what} {index} {N(Time.fixedTime)} {N(a)} {N(b)}");
-
-    // ---------------------------------------------------------------- for the other sounds (feet, gripper)
-
-    public static float Blur(float rate) => GrainPitch.Blur(rate);
-    public static float GrainHz(float d) => GrainPitch.GrainHz(d);
-    public static float RubberClickHz(float d, float shoreA, float vn) => GrainPitch.RubberClickHz(d, shoreA, vn);
-    /// <summary>Old engine (<see cref="ProcSynth"/>) grain click: one cycle, three spread modes.</summary>
-    public static void SetGrainModes(ProcSynth.Ring ring, float f)
-    {
-        float tau = 1.2f / f;
-        ring.freq[0] = f; ring.decay[0] = tau; ring.freq[1] = f * 1.9f; ring.decay[1] = tau / 1.9f; ring.freq[2] = f * 0.52f; ring.decay[2] = tau / 0.52f;
-    }
 }
