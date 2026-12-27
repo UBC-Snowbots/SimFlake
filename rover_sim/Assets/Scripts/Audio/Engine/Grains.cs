@@ -74,7 +74,8 @@ namespace SimFlake.Audio
 
     /// <summary>
     /// Bursts of air or soil: noise that swells and dies away, its pitch sliding from f0 to f1 (a boot's hush, a breath, a valve, the
-    /// roar after a shot). cfg: Q. Events: <see cref="Blow"/>.
+    /// roar after a shot). cfg: Q, squash (0 = noise as it comes, peaks 4 x its RMS; 2-4 = pressed flat like something far too loud for the ear:
+    /// the same peak carries up to 8 dB more). Events: <see cref="Blow"/>.
     /// </summary>
     public sealed class Puff : Voice
     {
@@ -108,12 +109,14 @@ namespace SimFlake.Audio
                 float g = (float)Math.Tan(Math.PI * f / sr), k1 = 1f / (1f + g * (g + kq)), k2 = g * k1, k3 = g * k2, al = 1f - (float)Math.Exp(-2 * Math.PI * Math.Min(2.2f * f, 0.45f * sr) / sr);
                 // noise bandwidth of the band-pass + low-pass: RMS ~ sqrt(pi/2 f/Q 2/sr / 3) (x 0.735 for the low-pass, measured)
                 float norm = 1f / (0.735f * (float)Math.Sqrt(Math.PI * f / qf / sr / 3)), A = q.amp * norm * vol, i1 = q.s1, i2 = q.s2, l = q.l;
+                float sq = cfg.Length > 1 ? cfg[1] : 0, As = sq > 0 ? q.amp * vol * (float)Math.Sqrt(1 + 1.5f * (float)Math.Pow(sq, -1.45)) : 0;      // (RMS of tanh(sq x noise), fitted for 1..4 within 2 %)
                 for (int i = 0; i < n; i++)
                 {
                     float t = q.t + i / sr; if (t < 0) continue;
                     if ((i & 15) == 0 || t < 0.002f) env = (1f - (float)Math.Exp(-t / q.att)) * (float)Math.Exp(-t / q.dec);
                     float v3 = s.RandPm() - i2, v1 = k1 * i1 + k2 * v3, v2 = i2 + k2 * i1 + k3 * v3; i1 = 2 * v1 - i1; i2 = 2 * v2 - i2; l += (v1 * kq - l) * al;
-                    o[i] += l * A * env;
+                    if (sq > 0) { float x = l * norm * sq; o[i] += As * env * (x > 3 ? 1 : x < -3 ? -1 : x * (27 + x * x) / (27 + 9 * x * x)); }
+                    else o[i] += l * A * env;
                 }
                 q.s1 = i1; q.s2 = i2; q.l = l; q.t += dt;
                 if (q.t > 7 * q.dec + 3 * q.att) ps[j] = ps[--np];

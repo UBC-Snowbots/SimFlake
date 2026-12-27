@@ -132,7 +132,7 @@ namespace SimFlake.Audio
         /// <summary>A body struck by a regular train of <paramref name="perRev"/> different members (lugs, bars) per turn.</summary>
         public Body AddTrainBody(int part, float click, int perRev, float pattern, params float[] modes) => Add(new Body(part, Body.Cfg(click, perRev, pattern, modes)));
         public Grains AddGrains(int part, float spreadOctaves, float cycles) => Add(new Grains(part, new[] { spreadOctaves, cycles }));
-        public Puff AddPuff(int part, float q) => Add(new Puff(part, new[] { q }));
+        public Puff AddPuff(int part, float q, float squash = 0) => Add(new Puff(part, squash > 0 ? new[] { q, squash } : new[] { q }));
         public Blast AddBlast(int part) => Add(new Blast(part, new float[0]));
         /// <summary>Let a share of a voice shake a body of this synth.</summary>
         public T Through<T>(T v, Body b, float wet) where T : Voice { v.into = voices.IndexOf(b); v.wet = wet; return v; }
