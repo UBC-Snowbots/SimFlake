@@ -3,8 +3,7 @@ using UnityEngine;
 
 /// <summary>
 /// Effects for gunfire and damage, all made in code: particle systems (sparks, smoke, fire, dust: DamageParticles.cs; muzzle flash here), pellet
-/// marks (small dark quads stuck to what was hit) and the sounds (gunshot, metal tink, the pop of a part dying),
-/// synthesised once into AudioClips. Materials: Resources/Effects/ParticleAdditive + ParticleAlpha (legacy particle
+/// marks (small dark quads stuck to what was hit); the sounds that go with them are GunSounds'. Materials: Resources/Effects/ParticleAdditive + ParticleAlpha (legacy particle
 /// shaders; being in Resources keeps the shaders in player builds), the soft round texture is generated here.
 /// </summary>
 public static partial class DamageEffects
@@ -227,90 +226,11 @@ public static partial class DamageEffects
         foreach (Transform c in t) if (c != null && c.name == "Pellet mark") Object.Destroy(c.gameObject);
     }
 
-    // ------------------------------------------------------------------ sounds (synthesised once)
+    // ------------------------------------------------------------------ sounds (GunSounds.cs)
 
-    static AudioClip shotClip, tinkClip, popClip;
-    const int Rate = 48000;
-
-    static float Gain => Application.isBatchMode || SimAudio.Muted ? 0 : SimAudio.Master;
-
-    /// <summary>Play a one-shot clip at a point (3D, real distance rolloff).</summary>
-    public static void Play(AudioClip clip, Vector3 p, float volume, float pitch = 1f, float minDistance = 2f)
-    {
-        float g = Gain * volume;
-        if (clip == null || g <= 0) return;
-        var go = new GameObject("One-shot " + clip.name);
-        go.transform.position = p;
-        var src = go.AddComponent<AudioSource>();
-        src.clip = clip; src.volume = Mathf.Clamp01(g); src.pitch = pitch;
-        src.spatialBlend = 1f; src.rolloffMode = AudioRolloffMode.Logarithmic; src.minDistance = minDistance; src.maxDistance = 800f;
-        src.dopplerLevel = 0;
-        src.Play();
-        Object.Destroy(go, clip.length / Mathf.Max(pitch, 0.1f) + 0.2f);
-    }
-
-    static AudioClip Make(string name, float seconds, System.Func<int, float, System.Random, float> f)
-    {
-        int n = Mathf.CeilToInt(seconds * Rate);
-        var data = new float[n];
-        var rng = new System.Random(name.GetHashCode());
-        float peak = 1e-6f;
-        for (int i = 0; i < n; i++) { data[i] = f(i, i / (float)Rate, rng); peak = Mathf.Max(peak, Mathf.Abs(data[i])); }
-        for (int i = 0; i < n; i++) data[i] *= 0.95f / peak;
-        var c = AudioClip.Create(name, n, 1, Rate, false);
-        c.SetData(data, 0);
-        return c;
-    }
-
-    static float N(System.Random r) => (float)(r.NextDouble() * 2 - 1);
-
-    /// <summary>12-gauge report: a sharp crack (the muzzle blast N-wave), a low boom, a rough decaying roar and a late
-    /// slap back off the terrain.</summary>
-    public static AudioClip ShotClip
-    {
-        get
-        {
-            if (shotClip != null) return shotClip;
-            float lp1 = 0, lp2 = 0, lpEcho = 0;
-            shotClip = Make("shotgun", 1.6f, (i, t, r) =>
-            {
-                float crack = t < 0.0025f ? (t < 0.00125f ? 1f : -1f) * (1 - t / 0.0025f) : 0;
-                float n = N(r);
-                lp1 += (n - lp1) * 0.35f;                  // ~3 kHz
-                lp2 += (n - lp2) * 0.04f;                  // ~300 Hz
-                float roar = lp1 * Mathf.Exp(-t / 0.05f) * 0.9f + lp2 * Mathf.Exp(-t / 0.25f) * 2.2f;
-                float boom = Mathf.Sin(2 * Mathf.PI * (75f - 20f * t) * t) * Mathf.Exp(-t / 0.12f) * 0.8f;
-                float te = t - 0.35f;
-                lpEcho += (n - lpEcho) * 0.02f;
-                float echo = te > 0 ? lpEcho * Mathf.Exp(-te / 0.3f) * 1.6f * Mathf.Min(1, te / 0.03f) : 0;
-                return crack * 1.2f + roar + boom + echo;
-            });
-            return shotClip;
-        }
-    }
-
-    static AudioClip TinkClip => tinkClip != null ? tinkClip : tinkClip = Make("tink", 0.12f, (i, t, r) =>
-        (Mathf.Sin(2 * Mathf.PI * 3100 * t) + 0.6f * Mathf.Sin(2 * Mathf.PI * 4870 * t) + 0.3f * N(r) * Mathf.Exp(-t / 0.003f)) * Mathf.Exp(-t / 0.025f));
-
-    static AudioClip PopClip
-    {
-        get
-        {
-            if (popClip != null) return popClip;
-            float lp = 0;
-            popClip = Make("pop", 0.9f, (i, t, r) =>
-            {
-                float n = N(r); lp += (n - lp) * 0.08f;
-                float crackle = r.NextDouble() < 0.004 * Mathf.Exp(-t / 0.4f) ? N(r) * 3f : 0;   // electrical crackle
-                return lp * 3f * Mathf.Exp(-t / 0.08f) + crackle + n * 0.3f * Mathf.Exp(-t / 0.3f);
-            });
-            return popClip;
-        }
-    }
-
-    public static void Tink(Vector3 p) => Play(TinkClip, p, 0.35f, Random.Range(0.75f, 1.3f), 1f);
-    public static void Pop(Vector3 p) => Play(PopClip, p, 0.8f, Random.Range(0.9f, 1.1f), 1.5f);
-    public static void Shot(Vector3 p) => Play(ShotClip, p, 1f, Random.Range(0.96f, 1.04f), 4f);
+    public static void Tink(Vector3 p) => GunSounds.Tink(p);
+    public static void Pop(Vector3 p) => GunSounds.Pop(p);
+    public static void Shot(Vector3 p) => GunSounds.ShotgunShot(p);
     /// <summary>Hammer falling on an empty chamber.</summary>
-    public static void Click(Vector3 p) => Play(TinkClip, p, 0.22f, Random.Range(1.9f, 2.1f), 1f);
+    public static void Click(Vector3 p) => GunSounds.DryFire(p);
 }

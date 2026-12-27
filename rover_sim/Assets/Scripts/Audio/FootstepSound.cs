@@ -1,91 +1,59 @@
+using SimFlake.Audio;
 using UnityEngine;
-using static SimAudio;
 
 /// <summary>
-/// An actor's footsteps (part Footsteps), from <see cref="Footprints"/> plant events. The source moves to each foot.
-///   - heel strike: ½ m_foot v² of the foot coming down (walking ~0.4 m/s, a jump's landing speed); less on soft soil;
-///   - the ground under the boot: work pressing the print (load x depth / (n + 1)) plus a little sole scuff, times the
-///     ground's rollingNoise, over the ~80 ms of the step. Like under a tyre: grains pressed by the rubber sole are dull
-///     clicks at the Hertz contact pitch, and many of them blur into a hush (sand is all hush); on gravel and talus
-///     stones also knock each other.
+/// An actor's footsteps (part Footsteps), one source per boot, from <see cref="Footprints"/> plant events: made on every machine from its
+/// own events (other players' prints arrive as events too). What a step is made of: <see cref="BootRecipe"/>. How it is walked comes from the
+/// steps themselves (distance and time since the last one), so it is the same for our astronaut and for a puppet of someone else's:
+/// slow and soft crouching, a heavier and shorter contact running, both feet at once landing a jump.
 /// </summary>
-public class FootstepSound : SoundEmitter
+public class FootstepSound : SoundSource
 {
-    /// <summary>Fraction of the heel's impact energy that becomes sound (a padded boot sole: far less than a wheel hub).</summary>
-    public const float HeelEfficiency = 1e-5f;
-    /// <summary>A boot presses the ground slowly (~0.1 s) compared with tread lugs slapping it: this scales the ground's
-    /// rollingNoise for the work under the boot. Set so steps come out at about 50-65 dB at 1 m (walking on sand to gravel).</summary>
-    public const float PressScale = 0.1f;
-    const float FootMass = 1.5f;   // kg: boot + foot + a share of the leg (estimate)
-    ProcSynth.Ring heel, grains, stones;
-    ProcSynth.Band hush;
-    float lastD = -1, hushJ;
-    const float HushTau = 0.05f;   // s, how fast the burst of a step dies away
+    public override bool Local => true;
+    BootRecipe boot; FootstepSound other; internal Footprints owner;
+    Vector3 lastAt; float lastT = -10f, pace = 0.9f; bool next;
+    /// <summary>For tests: what the last step was.</summary>
+    public BootRecipe.Kind LastKind { get; private set; } public float LastSpeed { get; private set; } public float LastStance { get; private set; }
 
     protected override void Awake()
     {
         base.Awake();
-        int f = (int)Part.Footsteps;
-        heel = synth.AddRing(f, 110, 0.03f, 1, 620, 0.012f, 0.5f, 2200, 0.004f, 0.3f);
-        grains = synth.AddRing(f, 3000, 0.0004f, 1, 5500, 0.0002f, 0.6f, 1650, 0.0007f, 0.4f);
-        stones = synth.AddRing(f, 3000, 0.0004f, 1, 5500, 0.0002f, 0.6f, 1650, 0.0007f, 0.4f);
-        hush = synth.AddBand(f, 800, 0.6f);
+        boot = new BootRecipe(synth, (int)SimAudio.Part.Footsteps, 0.97f + 0.06f * Random.value);
     }
 
-    /// <param name="heelSpeed">m/s the foot comes down at (walking ~0.4, landing a jump more)</param>
+    // not a child of the actor (a puppet's scripts get frozen with it): goes when the actor does
+    void LateUpdate() { if (owner == null) Destroy(gameObject); }
+
+    /// <summary>What the ground does under a boot.</summary>
+    public static BootRecipe.Kind KindOf(GroundSpec g) =>
+        g == null ? BootRecipe.Kind.Crust : g.grainSize <= 0 ? BootRecipe.Kind.Rock : g.grainSize < 0.001f ? BootRecipe.Kind.Sand
+        : g.grainSize < 0.0025f ? BootRecipe.Kind.Clay : g.grainSize < 0.006f ? BootRecipe.Kind.Crust : BootRecipe.Kind.Gravel;
+
+    /// <summary>A foot came down. The two boots take turns.</summary>
+    /// <param name="heelSpeed">m/s: a few tenths walking, a jump's landing speed</param>
     public void Step(Vector3 point, float load, float depth, float heelSpeed)
     {
-        transform.position = point;
-        GroundSpec g = GroundAt(point);
-        float d = g != null ? g.grainSize : 0.004f, eta = g != null ? g.rollingNoise : 5e-6f, n = g != null ? g.n : 1f;
-        bool soft = g != null && g.deformable && depth > 0.002f;
-        // grains under a rubber sole (Shore ~60) coming down at the heel speed: dull clicks, like under a tyre
-        bool sand = d > 0 && d < 0.001f;
-        float fClick = WheelSound.RubberClickHz(d > 0 ? d : 0.002f, 60f, Mathf.Clamp(heelSpeed, 0.1f, 5f) * 0.3f);
-        if (d != lastD) { WheelSound.SetGrainModes(grains, fClick); WheelSound.SetGrainModes(stones, WheelSound.GrainHz(d > 0 ? d : 0.003f)); lastD = d; }
-        float fh = sand ? 600f : fClick * 0.8f;
-        hush.freq = fh; hush.lowpass = fh * 1.5f;
-
-        float v = Mathf.Clamp(heelSpeed, 0.1f, 5f);
-        heel.HitEnergy(0.5f * FootMass * v * v * HeelEfficiency * (soft ? 0.15f : 1f));
-
-        // the work pressing the print (Bekker: load x depth / (n + 1)) + a sole scuff (~2 cm slide at friction 0.6)
-        float work = load * Mathf.Max(depth, 0) / (n + 1f) + 0.6f * load * 0.02f;
-        float e = work * eta * PressScale;
-        float dd = d > 0 ? d : 0.002f;
-        // grains under the sole (31 x 12 cm print), a twentieth of them click, over ~80 ms
-        float count = 0.31f * 0.12f / (dd * dd) * 0.05f, rate = count / 0.08f;
-        float knock = Mathf.Clamp01((dd - 0.004f) / 0.02f) * 0.5f, blur = sand ? 1 : WheelSound.Blur(rate);
-        hushJ += e * (1 - knock) * blur;
-        Clicks(grains, e * (1 - knock) * (1 - blur), count);
-        Clicks(stones, e * knock, count * 0.5f);
+        if (other == null) { other = Create<FootstepSound>(null, point, "Sound (other boot)"); other.owner = owner; }
+        float now = Time.time, dt = now - lastT, dist = Vector3.Distance(point, lastAt);
+        bool landing = heelSpeed > 1.2f;
+        // the first step from standing: an easy one. Turning on the spot or shuffling: small and slow
+        // (half of it the pace so far: the quick shuffle that starts a walk is no run, and two feet down within a quarter second say nothing)
+        pace = dt > 1.3f ? 0.9f : dt > 0.26f ? 0.5f * (pace + Mathf.Clamp(dist / dt, 0.3f, 6f)) : pace; float run = Mathf.InverseLerp(1.7f, 3f, pace);
+        float v = landing ? heelSpeed : Mathf.Lerp(Mathf.Min(heelSpeed, 1.1f), Mathf.Lerp(0.2f, 1.15f, Mathf.InverseLerp(0.4f, 3.6f, pace)), 0.75f);
+        float stance = landing ? 0.5f : Mathf.Clamp(Mathf.Lerp(1.2f, 0.72f, run) * Mathf.Clamp(dt, 0.25f, 0.9f), 0.2f, 1f);
+        if (dt < 1.3f && !landing) load *= Mathf.Lerp(1f, 1.5f, run * Mathf.InverseLerp(2100f, 1100f, load));                   // running on a walker's load
+        lastAt = point; lastT = now; next = !next;
+        // landing, both feet report at once; no one lands on both at the same instant (two equal hits would add up to one twice as loud)
+        float keep = Synth.StepDelay; if (landing && dt < 0.02f) Synth.StepDelay += 0.014f + 0.03f * Random.value;
+        (next ? this : other).Plant(point, load, depth, v, stance, landing);
+        Synth.StepDelay = keep;
     }
 
-    static void Clicks(ProcSynth.Ring r, float joules, float count)
+    void Plant(Vector3 point, float load, float depth, float v, float stance, bool landing)
     {
-        int n = Mathf.Clamp(Mathf.RoundToInt(count), 0, 60);
-        if (n == 0 || joules <= 0) return;
-        for (int i = 0; i < n; i++) r.HitEnergy(joules / n * (0.5f + Random.value), 0.08f * Random.value * Random.value);
-    }
-
-    void FixedUpdate()
-    {
-        // the hush of a step: power hushJ / tau decaying with tau (radiates hushJ in all)
-        float dt = Time.fixedDeltaTime;
-        hush.rms = hushJ > 1e-12f ? ProcSynth.NoiseRms(hushJ / HushTau) : 0;
-        hushJ *= Mathf.Exp(-dt / HushTau);
-    }
-
-    static GroundSpec GroundAt(Vector3 p)
-    {
-        var w = SoilWorld.Instance;
-        if (w != null && w.Active)
-        {
-            var b = w.FindBase(p.x, p.z);
-            if (b != null) return b.SpecAt(p.x, p.z);
-        }
-        if (Physics.Raycast(p + Vector3.up * 0.3f, Vector3.down, out var hit, 1f, ~0, QueryTriggerInteraction.Ignore))
-            return GroundSpecTable.Lookup(hit.collider.sharedMaterial);
-        return null;
+        transform.position = point; Emitter.pos = point + Vector3.up * 0.03f; Emitter.groundY = point.y;
+        GroundSpec g = SimAudio.GroundAt(point);
+        LastKind = KindOf(g); LastSpeed = v; LastStance = stance;
+        boot.Step(LastKind, g != null ? g.grainSize : 0.003f, depth, load, v, stance, landing);
     }
 }

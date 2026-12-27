@@ -21,19 +21,12 @@ public partial class SimMenu
         bool mute = Seg(SimAudio.Muted ? 1 : 0, new[] { "OFF", "ON" }) == 1;
         if (mute != SimAudio.Muted) SimAudio.Muted = mute;
         EndRow();
-        Hint("Every sound is generated from the simulation: motor current and speed, gear ratios and teeth, tread, ground, slip and " +
-             "impacts set pitch and level. 100 % on every part = as loud as the physics makes it (at the right balance between parts).");
+        Hint("Every sound is made from the simulation as it happens, there are no recordings: motor current, gear teeth, tread, ground, slip, impacts, " +
+             "how you walk. 100 % on every part = the balance the physics gives (only shots are pressed down to what speakers can play).");
 
-        Section("PARTS OF THE SOUND");
-        for (int i = 0; i < SimAudio.PartCount; i++)
-        {
-            var p = (SimAudio.Part)i;
-            Row(SimAudio.PartNames[i], 230);
-            SimAudio.SetVolume(p, Slider(SimAudio.GetVolume(p), 0f, 4f, "{0:P0}", 380));
-            EndRow();
-            Hint(SimAudio.PartHints[i]);
-            GUILayout.Space(2);
-        }
+        Parts("ROVER AND ARM", RoverParts);
+        Parts("ASTRONAUT", AstronautParts);
+        Parts("WORLD", WorldParts);
         GUILayout.Space(6);
         Row("");
         if (GUILayout.Button("RESET ALL TO 100 %", sSegOff, GUILayout.Width(220), GUILayout.Height(28))) { SimAudio.ResetVolumes(); Toast("AUDIO VOLUMES RESET"); }
@@ -44,7 +37,26 @@ public partial class SimMenu
                         "(follows the simulation speed)", sLabel);
         float red = SimAudioOutput.ReductionDb;
         GUILayout.Label(red < -0.1f ? $"LIMITER: {red:0.0} dB (the mix is over full scale: turn MASTER down)" : "LIMITER: idle (no clipping)", sLabel);
-        Hint("Sources: one per wheel (motor, gearhead, tyre), one per rover frame, one per arm axis, one per astronaut. " +
-             "They are heard from the view camera, quieter with distance (1/r).");
+        GUILayout.Label($"SOUND ENGINE: {SimAudio.Mixer.CostMs:0} ms of CPU per second" + (SimAudio.Mixer.roomRt60 > 0.05f ? $"  ·  indoors, reverberation {SimAudio.Mixer.roomRt60:0.0} s" : "  ·  outdoors"), sLabel);
+        Hint("You hear with the view camera's two ears: quieter with distance (1/r), later (343 m/s), a reflection off the ground, the hall round you, " +
+             "duller inside the helmet (first person). Paused = silent.");
+    }
+
+    static readonly SimAudio.Part[] RoverParts = { SimAudio.Part.Motors, SimAudio.Part.Gearboxes, SimAudio.Part.Tyres, SimAudio.Part.Slip, SimAudio.Part.Impacts, SimAudio.Part.Arm };
+    static readonly SimAudio.Part[] AstronautParts = { SimAudio.Part.Footsteps, SimAudio.Part.Astronaut, SimAudio.Part.Guns };
+    static readonly SimAudio.Part[] WorldParts = { SimAudio.Part.Props, SimAudio.Part.Wind };
+
+    void Parts(string title, SimAudio.Part[] parts)
+    {
+        Section(title);
+        foreach (var p in parts)
+        {
+            if (p == SimAudio.Part.Guns && !ActorItem.AnySecretCarried) continue;          // the guns are a secret until someone carries one
+            Row(SimAudio.PartNames[(int)p], 230);
+            SimAudio.SetVolume(p, Slider(SimAudio.GetVolume(p), 0f, 4f, "{0:P0}", 380));
+            EndRow();
+            Hint(SimAudio.PartHints[(int)p]);
+            GUILayout.Space(2);
+        }
     }
 }

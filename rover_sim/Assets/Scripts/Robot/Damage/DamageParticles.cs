@@ -125,7 +125,7 @@ public static partial class DamageEffects
     public static void Sparks(Vector3 p, Vector3 dir, int count)
     {
         EmitSparks(p, dir, count, 5f, 55);
-        Tink(p);
+        if (GunSounds.Shooting) GunSounds.PelletHit(p, SimFlake.Audio.ImpactRecipe.On.Metal); else Tink(p);
     }
 
     // ------------------------------------------------------------------ dust
@@ -173,6 +173,7 @@ public static partial class DamageEffects
     /// <summary>Dust thrown up where a pellet hits the ground: a quick jet of fines that stops and hangs, and grit that flies on.</summary>
     public static void Dust(Vector3 p, Vector3 normal, Color c)
     {
+        if (GunSounds.Shooting) GunSounds.PelletHit(p, c.r > 0.8f ? SimFlake.Audio.ImpactRecipe.On.Suit : GunSounds.GroundOf(p));       // (suit fabric is the light one)
         bool made = dustPool == null, grit = c.r < 0.8f;       // no grit off a suit's cloth (its colour comes in near white)
         var ps = Pool(ref dustPool, "Dust", SmokeMat, 500);
         if (made) HangingLook(ps, 4.5f, 0.12f, Fade(Color.white, Color.white, Color.white, 0, 0, 0.04f, 0.85f, 0.3f, 0.5f, 0.65f, 0.2f, 1, 0), 1f);

@@ -9,7 +9,8 @@ using UnityEngine;
 ///   - <see cref="WheelSound"/> per <see cref="DriveWheel"/>: motor, PWM, gearhead, tyre on the ground, slip, wheel impacts;
 ///   - <see cref="StructureSound"/> per rover: body hits, suspension knocks, loose parts rattling;
 ///   - <see cref="ArmSound"/> per arm axis: stepper whine, gearbox, lost steps, breakage;
-///   - <see cref="FootstepSound"/> per actor: heel strike and crunch from <see cref="Footprints"/> plant events.
+///   - <see cref="FootstepSound"/> per actor: heel, roll and toe-off of each boot from <see cref="Footprints"/> plant events;
+///   - <see cref="AstronautSound"/> per actor: breath, suit, things in the hand, falling; <see cref="GunSounds"/>; <see cref="WindSound"/>.
 /// Levels are physical: each mechanism's power loss (copper loss, friction, gear loss, rolling and slip power, impact
 /// energy) times an acoustic efficiency from the spec assets gives sound power, which gives pressure at 1 m.
 /// <see cref="FullScalePa"/> maps pressure to the digital level, the AUDIO tab's volumes scale each part.
@@ -30,11 +31,11 @@ public static class SimAudio
         "Tyres sliding: skid-steer scrub, squeal on rock, soil shearing under spinning wheels. From the friction power.",
         "Wheels landing and hitting stones, the body hitting things, suspension at its stops, loose parts rattling over bumps.",
         "Each arm stepper sings at its step rate, gearbox whine, knocks when it loses steps, a crash when a link breaks; the gripper scraping and pressing through soil.",
-        "The astronaut's boots: heel strike, crunch or hiss from the ground under them.",
+        "Boots on the ground: heel, roll and toe-off of every step. Sand hushes, gravel shifts, slabs knock; from the load, speed and depth of the print.",
         "Things in the world: keyboard switches clicking, bottoming out and springing back (from each key's physics); the rock pick hammer clanging, thudding and scraping.",
-        "The astronaut's own sounds: breathing inside the helmet, the suit and pack moving, hands on things, the command device.",
-        "Shots, actions, reloads, cases landing.",
-        "Wind over the open ground and past the helmet.",
+        "Breathing in the helmet (first person; harder after running), the suit and pack rubbing as the limbs move, hands on things, the command device, falling over.",
+        "Shots with the echo of the land or the hall, actions and reloads, cases landing, pellets hitting. A real shot is 70 dB over anything here: its peak is pressed down, its length and tail kept.",
+        "A light desert wind in your ears, in gusts; more when you move, none indoors.",
     };
 
     static readonly float[] volumes = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
@@ -73,8 +74,8 @@ public static class SimAudio
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Boot()
     {
-        Offline = Arg("--audio-record") != null || Arg("--keyboard-test") != null || Arg("--hammer-test") != null;
-        Live = !Application.isBatchMode && !HasArg("--no-audio") && AudioSettings.outputSampleRate > 0;
+        Offline = Arg("--audio-record") != null || Arg("--keyboard-test") != null || Arg("--hammer-test") != null || Arg("--astro-audio") != null;
+        Live = (!Application.isBatchMode || HasArg("--astro-live")) && !HasArg("--no-audio") && AudioSettings.outputSampleRate > 0;
         if (Offline) Live = false;   // the recorder owns the synths
         SampleRate = Live ? AudioSettings.outputSampleRate : 48000;
         if (!Enabled || hooked) return;
@@ -133,7 +134,7 @@ public static class SimAudio
     {
         if (!feet.TryGetValue(f, out var s) || s == null)
         {
-            s = SoundEmitter.Create<FootstepSound>(f.transform, point, "Sound (footsteps)");
+            s = SoundSource.Create<FootstepSound>(null, point, "Sound (footsteps)"); s.owner = f;
             feet[f] = s;
         }
         s.Step(point, load, depth, heelSpeed);
@@ -175,7 +176,7 @@ public static class SimAudio
     /// <summary>Forget sources whose objects are gone (scene change, rover swap).</summary>
     internal static void Sweep()
     {
-        Prune(wheels); Prune(structures); Prune(arms); Prune(feet); Prune(keyboards); Prune(hammers);
+        Prune(wheels); Prune(structures); Prune(arms); Prune(feet); Prune(keyboards); Prune(hammers); Prune(astronauts);
     }
 
     static readonly List<object> dead = new List<object>();
@@ -210,6 +211,24 @@ public static class SimAudio
         return p[i].Synth;
     }
 
+    static readonly Dictionary<Synth, object> recipes = new Dictionary<Synth, object>();
+    /// <summary>The same for a recipe: an object that builds its voices in its constructor and has a method per sound.</summary>
+    public static T OneShot<T>(string kind, Vector3 at, Func<Synth, T> make, int copies = 4) where T : class
+    {
+        var s = OneShot(kind, at, y => { recipes[y] = make(y); }, copies);
+        return s != null ? (T)recipes[s] : null;
+    }
+
+    static readonly Dictionary<Footprints, AstronautSound> astronauts = new Dictionary<Footprints, AstronautSound>();
+    static WindSound wind;
+    /// <summary>Every couple of seconds: sounds that belong to people and the air, not to an event.</summary>
+    internal static void Surroundings(bool withWind)
+    {
+        foreach (var f in UnityEngine.Object.FindObjectsOfType<Footprints>())
+            if (!astronauts.TryGetValue(f, out var s) || s == null) astronauts[f] = AstronautSound.For(f);
+        if (withWind && wind == null) { var go = new GameObject("Sound (wind)"); UnityEngine.Object.DontDestroyOnLoad(go); wind = go.AddComponent<WindSound>(); }
+    }
+
     // ---- surroundings ----
 
     static readonly RaycastHit[] rays = new RaycastHit[12];
@@ -222,7 +241,7 @@ public static class SimAudio
             if (Still(rays[i].collider) && !(rays[i].point.y < best)) best = rays[i].point.y;
         return best;
     }
-    static bool Still(Collider c) => c.attachedRigidbody == null && c.attachedArticulationBody == null && !(c is CharacterController);
+    internal static bool Still(Collider c) => c.attachedRigidbody == null && c.attachedArticulationBody == null && !(c is CharacterController);
 
     /// <summary>The ground's spec under a point (soil terrain, else the collider's material), or null.</summary>
     public static GroundSpec GroundAt(Vector3 p)
@@ -249,7 +268,15 @@ public static class SimAudio
             if (!s.Emitter.inside) s.Emitter.groundY = GroundY(s.transform.position);
         }
     }
-    static int groundTurn; static float clientAt = -9;
+    static int groundTurn; static float roomT = -1, clientAt = -9;
+
+    /// <summary>Main thread, every frame: the listener's head is at <paramref name="t"/>; twice a second also the room and ground it is in.</summary>
+    internal static void HearFrom(Transform t, float helmet)
+    {
+        var e = Mixer.ear; e.pos = t.position; e.right = t.right; e.helmet = helmet;
+        if (Time.unscaledTime > roomT || roomT > Time.unscaledTime + 1) { roomT = Time.unscaledTime + 0.5f; SenseRoom(t.position); e.hard = Hardness(GroundAt(t.position)); }
+        Mixer.ear = e;
+    }
 
     static readonly Vector3[] roomDirs =
     {
@@ -317,7 +344,7 @@ public static class SimAudio
 [DefaultExecutionOrder(-1000)]
 public class SimAudioDriver : MonoBehaviour
 {
-    float pitch = 1, sweepT, roomT;
+    float pitch = 1, sweepT;
     AudioListener ears;
     int stepFrame = -1; float stepT0;
 
@@ -334,12 +361,8 @@ public class SimAudioDriver : MonoBehaviour
         if (SimAudio.Offline || !SimAudio.Live) return;
         SimAudio.Sync();
         if (ears == null || !ears.isActiveAndEnabled) return;
-        var t = ears.transform; var e = SimAudio.Mixer.ear;
-        e.pos = t.position; e.right = t.right;
         var a = Actor.Current as AstronautController;
-        e.helmet = a != null && a.view == AstronautController.ViewMode.FirstPerson && a.TryGetComponent(out CharacterLook look) && look.fishbowlHelmet ? 0.6f : 0;
-        if (Time.unscaledTime > roomT) { roomT = Time.unscaledTime + 0.5f; SimAudio.SenseRoom(t.position); e.hard = SimAudio.Hardness(SimAudio.GroundAt(t.position)); }
-        SimAudio.Mixer.ear = e;
+        SimAudio.HearFrom(ears.transform, a != null && a.view == AstronautController.ViewMode.FirstPerson && a.TryGetComponent(out CharacterLook look) && look.fishbowlHelmet ? 0.6f : 0);
     }
 
     void Update()
@@ -348,8 +371,11 @@ public class SimAudioDriver : MonoBehaviour
         {
             // slow motion (time scale, or a sim that can't keep up) lowers the pitch like a slowed-down recording
             float r = Time.unscaledDeltaTime > 1e-5f ? Time.deltaTime / Time.unscaledDeltaTime : Time.timeScale;
-            pitch = Mathf.Lerp(pitch, Mathf.Clamp(r, 0, 4), 0.2f);
-            ProcSynth.PitchScale = Synth.PitchScale = Time.timeScale <= 0 ? 0 : pitch;
+            if (Time.timeScale > 0) pitch = Mathf.Lerp(pitch, Mathf.Clamp(r, 0, 4), 0.2f);
+            // stopped: the mixer fades out and stands still (at pitch 0 a noise would turn into a rumble and a ringing body would click)
+            SimAudio.Mixer.paused = Time.timeScale <= 0 || SimAudio.Muted;
+            if (Time.timeScale > 0) Synth.PitchScale = Mathf.Max(pitch, 0.03f);
+            ProcSynth.PitchScale = Time.timeScale <= 0 ? 0 : pitch;
             Synth.StepDelay = 0;
         }
         else ProcSynth.PitchScale = Synth.PitchScale = 1;
@@ -357,6 +383,7 @@ public class SimAudioDriver : MonoBehaviour
         {
             sweepT = Time.unscaledTime + 2f;
             SimAudio.Sweep();
+            SimAudio.Surroundings(SimAudio.Live);
             if (SimAudio.Live)
             {
                 var l = FindObjectOfType<AudioListener>();
