@@ -173,7 +173,9 @@ namespace SimFlake.Audio
                         if (v.into >= 0 && v.wet > 0 && v.into < voices.Count && voices[v.into] is Body b)
                         {
                             float g = (float)Math.Sqrt(v.wet); dry = (float)Math.Sqrt(1 - v.wet);
-                            b.Feed(tmp, n, g);
+                            // (a silent voice must not keep the body busy)
+                            bool any = false; for (int i = 0; i < n && !any; i++) any = tmp[i] != 0;
+                            if (any) b.Feed(tmp, n, g);
                         }
                         for (int i = 0; i < n; i++) o[i] += tmp[i] * dry;
                         if (stems != null) { var st = stems[v.part]; float g = dry * stemGain; for (int i = 0; i < n; i++) st[stemAt + i] += tmp[i] * g; }

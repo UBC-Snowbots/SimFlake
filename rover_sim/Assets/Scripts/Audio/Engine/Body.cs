@@ -27,7 +27,7 @@ namespace SimFlake.Audio
         readonly Knock[] knocks = new Knock[24]; int nKnocks;
         readonly int[] hitAt = new int[MaxHits]; readonly float[][] hitAmp = new float[MaxHits][]; int nHits;
         readonly float[] pattern, offset; double trainT; int member;
-        float energy; readonly float lowest = float.MaxValue; float h1, h2;
+        readonly float[] drive = new float[Synth.Block]; float energy; readonly float lowest = float.MaxValue; float h1, h2;
 
         internal static float[] Cfg(float click, int perRev, float differ, float[] modes)
         {
@@ -142,14 +142,14 @@ namespace SimFlake.Audio
                 if (!hit && !feed && Math.Abs(z1) + Math.Abs(z2) < 1e-8f) { y1[i] = y2[i] = 0; continue; }
                 double th = 2 * Math.PI * fi / sr, r = Math.Exp(-1.0 / (Math.Max(tau[i] * damp, 1e-4f) * sr));
                 float a1 = (float)(2 * r * Math.Cos(th)), a2 = (float)(-r * r), b = (float)Math.Sin(th);
-                float bf = feed ? b * g[i] * feedNorm : 0;
-                for (int k = 0; k < n; k++)
+                if (feed || hit)
                 {
-                    float y = a1 * z1 + a2 * z2;
-                    if (feed) y += bf * input[k];
-                    if (hit) for (int h = 0; h < nHits; h++) if (hitAt[h] == k) y += b * hitAmp[h][i];
-                    z2 = z1; z1 = y; o[k] += y;
+                    float bf = feed ? b * g[i] * feedNorm : 0; var x = drive;
+                    if (feed) for (int k = 0; k < n; k++) x[k] = bf * input[k]; else Array.Clear(x, 0, n);
+                    if (hit) for (int h = 0; h < nHits; h++) x[hitAt[h]] += b * hitAmp[h][i];
+                    for (int k = 0; k < n; k++) { float y = a1 * z1 + a2 * z2 + x[k]; z2 = z1; z1 = y; o[k] += y; }
                 }
+                else for (int k = 0; k < n; k++) { float y = a1 * z1 + a2 * z2; z2 = z1; z1 = y; o[k] += y; }
                 if (float.IsNaN(z1)) z1 = z2 = 0;
                 y1[i] = z1; y2[i] = z2; float q = Math.Abs(z1) + Math.Abs(z2); if (q > peak) peak = q;
             }
