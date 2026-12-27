@@ -456,6 +456,7 @@ public class DriveWheel : MonoBehaviour
         Soil = default; Contact = default; physxContact = default;
         connected = false;
         foreach (var s in GetComponentsInChildren<SoundEmitter>(true)) s.gameObject.SetActive(false);
+        foreach (var s in GetComponentsInChildren<SoundSource>(true)) s.gameObject.SetActive(false);
         enabled = false;
     }
 
@@ -471,6 +472,7 @@ public class DriveWheel : MonoBehaviour
         rayKind.Clear();
         connected = false;           // reconnects to the soil (ignores its terrains again) on the next step
         foreach (var s in GetComponentsInChildren<SoundEmitter>(true)) s.gameObject.SetActive(true);
+        foreach (var s in GetComponentsInChildren<SoundSource>(true)) s.gameObject.SetActive(true);
         enabled = true;
     }
 

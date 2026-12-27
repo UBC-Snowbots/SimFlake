@@ -40,9 +40,9 @@ public partial class SimMenu
         EndRow();
 
         Section("STATUS");
-        GUILayout.Label($"{SoundEmitter.All.Count} sound sources  ·  {AudioSettings.outputSampleRate / 1000f:0.#} kHz  ·  pitch x{ProcSynth.PitchScale:0.00} " +
+        GUILayout.Label($"{SoundEmitter.All.Count + SoundSource.All.Count} sound sources  ·  {AudioSettings.outputSampleRate / 1000f:0.#} kHz  ·  pitch x{ProcSynth.PitchScale:0.00} " +
                         "(follows the simulation speed)", sLabel);
-        float red = SimAudioLimiter.ReductionDb;
+        float red = SimAudioOutput.ReductionDb;
         GUILayout.Label(red < -0.1f ? $"LIMITER: {red:0.0} dB (the mix is over full scale: turn MASTER down)" : "LIMITER: idle (no clipping)", sLabel);
         Hint("Sources: one per wheel (motor, gearhead, tyre), one per rover frame, one per arm axis, one per astronaut. " +
              "They are heard from the view camera, quieter with distance (1/r).");

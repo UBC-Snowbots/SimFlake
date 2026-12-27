@@ -70,7 +70,7 @@ namespace SimFlake.Net
         {
             bodiesHost.Clear(); stonesHost.Clear(); soilHost.Clear(); soundHost.Clear(); roverHost.ClearDebris();
             bodiesClient.Clear(); stonesClient.Clear(); soundClient.Clear(); rover.ClearDebris(); NetSoilClient.Reset();
-            ProcSynth.RecordHits = false;
+            SimFlake.Audio.Synth.RecordEvents = false;
             CombatReset();
             stoneField = null; remoteDriving = false; sentSettings = -1;
             foreach (var p in peers.Values) { p.Finger.Drop(); p.Holds = null; }
@@ -116,7 +116,7 @@ namespace SimFlake.Net
             bodiesHost.Scan(RoverRoot);
             soilHost.Hook();
             stoneField = FindObjectOfType<StoneField>();
-            ProcSynth.RecordHits = true;
+            SimFlake.Audio.Synth.RecordEvents = true;
             Debug.Log($"[Net] world sync: {bodiesHost.Count} bodies, soil {(soilHost.Cell > 0 ? $"{soilHost.Cell * 100:0.##} cm cells" : "off")}, stones {(stoneField != null ? "on" : "none")}");
         }
 

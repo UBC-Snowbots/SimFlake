@@ -73,7 +73,7 @@ public abstract class SoundEmitter : MonoBehaviour
         float g = gain;
         // no clipping here: this is the level at 1 m, before Unity's distance rolloff (Unity mixes in float, values
         // over 1 are fine). Clipping it here squashed every loud wheel even from 10 m away. The whole mix goes through
-        // SimAudioLimiter on the listener instead. The clamp only catches a runaway (NaN, a resonator gone unstable).
+        // SimAudioOutput on the listener instead. The clamp only catches a runaway (NaN, a resonator gone unstable).
         for (int i = 0, j = 0; i < n; i++)
         {
             float v = mono[i] * g;

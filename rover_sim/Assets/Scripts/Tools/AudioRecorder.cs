@@ -70,6 +70,7 @@ public class AudioRecorder : MonoBehaviour
     StringBuilder trace;   // --audio-trace: wheel 0 every step
     Dictionary<string, List<float>> passive;   // --audio-record-passive: each kind of source on its own
     StringBuilder armTrace; int traceN;
+    int earT;
     readonly System.Diagnostics.Stopwatch renderWatch = new System.Diagnostics.Stopwatch();
     Segment seg;
 
@@ -241,6 +242,27 @@ public class AudioRecorder : MonoBehaviour
                 else for (int i = 0; i < n; i++) src[left.Count + i] += mono[i] * g;      // another of the same kind, this chunk
             }
         }
+        // the new sources: the same mixer the player hears, its ears at the microphone
+        SimAudio.Sync(1000);
+        var ear = SimAudio.Mixer.ear; ear.pos = micPos; ear.right = micRight; ear.helmet = 0;
+        if (earT++ % 50 == 0) { ear.hard = SimAudio.Hardness(SimAudio.GroundAt(micPos)); SimAudio.SenseRoom(micPos); }
+        SimAudio.Mixer.ear = ear;
+        if (passive != null)
+            foreach (var e in SoundSource.All) if (e.Emitter.capture == null) e.Emitter.capture = new List<float>();
+        var nl = new float[n]; var nr = new float[n]; var ns = new float[SimAudio.PartCount][];
+        for (int k = 0; k < ns.Length; k++) ns[k] = new float[n];
+        renderWatch.Start(); SimAudio.Mixer.Render(nl, nr, n, SR, ns); renderWatch.Stop();
+        for (int i = 0; i < n; i++) { l[i] += nl[i]; r[i] += nr[i]; }
+        for (int k = 0; k < ns.Length; k++) for (int i = 0; i < n; i++) st[k][i] += ns[k][i];
+        if (passive != null)
+            foreach (var e in SoundSource.All)
+            {
+                var c = e.Emitter.capture; string kind = e.GetType().Name + (e is OneShotSource ? "_" + e.name.Replace("Sound (", "").TrimEnd(')').Replace(' ', '_') : "");
+                if (!passive.TryGetValue(kind, out var src)) passive[kind] = src = new List<float>();
+                while (src.Count < left.Count) src.Add(0);
+                for (int i = 0; i < n; i++) { float v = i < c.Count ? c[i] : 0; if (left.Count + i < src.Count) src[left.Count + i] += v; else src.Add(v); }
+                c.Clear();
+            }
         if (armTrace != null)
         {
             float shear = 0, press = 0, sw = 0, stepW = 0, force = 0;
@@ -323,7 +345,7 @@ public class AudioRecorder : MonoBehaviour
                 WriteWav(Path.Combine(dir, "stem_" + ((SimAudio.Part)p).ToString().ToLowerInvariant() + ".wav"), stems[p], null, fs);
             // raw pressure (Pa) for analysis
             using (var f = new BinaryWriter(File.Create(Path.Combine(dir, "mix_pa.f32")))) for (int i = 0; i < left.Count; i++) f.Write(0.5f * (left[i] + right[i]));
-            Debug.Log($"[AudioRecorder] {left.Count / (float)SR:0.0} s rendered, {SoundEmitter.All.Count} sources, full scale {SimAudio.FullScalePa} Pa, " +
+            Debug.Log($"[AudioRecorder] {left.Count / (float)SR:0.0} s rendered, {SoundEmitter.All.Count + SoundSource.All.Count} sources, full scale {SimAudio.FullScalePa} Pa, " +
                       $"synth cost {renderWatch.Elapsed.TotalMilliseconds / (left.Count / (double)SR):0.0} ms per second of sound (all sources, with stems)");
         }
         else if (capture != null)
@@ -383,7 +405,7 @@ public class ListenerCapture : MonoBehaviour
             var l = FindObjectOfType<AudioListener>();
             if (l == null || l.GetComponent<ListenerCapture>() != null) return;
             if (current != null) current.Stop();   // keep what the previous scene's listener heard
-            SimAudioLimiter.Ensure(l.gameObject);   // before the capture: filters run in component order
+            SimAudioOutput.Ensure(l.gameObject);   // before the capture: filters run in component order
             var c = l.gameObject.AddComponent<ListenerCapture>();
             if (current != null) lock (current.l) { c.keepL.AddRange(current.keepL); c.keepL.AddRange(current.l); c.keepR.AddRange(current.keepR); c.keepR.AddRange(current.r); }
             current = c;

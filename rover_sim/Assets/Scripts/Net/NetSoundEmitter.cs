@@ -3,6 +3,6 @@
 /// a synth with the same voices whose targets come from the host (<see cref="SimFlake.Net.NetSoundClient"/>). No logic of
 /// its own: the physics that drives the real one runs on the host.
 /// </summary>
-public class NetSoundEmitter : SoundEmitter
+public class NetSoundEmitter : SoundSource
 {
 }

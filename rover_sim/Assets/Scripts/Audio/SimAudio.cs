@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using SimFlake.Audio;
 using UnityEngine;
 
 /// <summary>
@@ -18,9 +19,9 @@ using UnityEngine;
 /// </summary>
 public static class SimAudio
 {
-    public enum Part { Motors, Gearboxes, Tyres, Slip, Impacts, Arm, Footsteps, Props }
-    public const int PartCount = 8;
-    public static readonly string[] PartNames = { "DRIVE MOTORS", "GEARHEADS", "TYRES ON GROUND", "SLIP AND SCRUB", "IMPACTS AND RATTLE", "ARM STEPPERS", "FOOTSTEPS", "PROPS" };
+    public enum Part { Motors, Gearboxes, Tyres, Slip, Impacts, Arm, Footsteps, Props, Astronaut, Guns, Wind }
+    public const int PartCount = 11;
+    public static readonly string[] PartNames = { "DRIVE MOTORS", "GEARHEADS", "TYRES ON GROUND", "SLIP AND SCRUB", "IMPACTS AND RATTLE", "ARM STEPPERS", "FOOTSTEPS", "PROPS", "ASTRONAUT", "GUNS", "WIND" };
     public static readonly string[] PartHints =
     {
         "Magnetic whine from the motor current (six-step commutation or commutator ripple), PWM whine, bearings and brushes.",
@@ -31,9 +32,12 @@ public static class SimAudio
         "Each arm stepper sings at its step rate, gearbox whine, knocks when it loses steps, a crash when a link breaks; the gripper scraping and pressing through soil.",
         "The astronaut's boots: heel strike, crunch or hiss from the ground under them.",
         "Things in the world: keyboard switches clicking, bottoming out and springing back (from each key's physics); the rock pick hammer clanging, thudding and scraping.",
+        "The astronaut's own sounds: breathing inside the helmet, the suit and pack moving, hands on things, the command device.",
+        "Shots, actions, reloads, cases landing.",
+        "Wind over the open ground and past the helmet.",
     };
 
-    static readonly float[] volumes = { 1, 1, 1, 1, 1, 1, 1, 1 };
+    static readonly float[] volumes = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
     public static float Master = 1f;
     public static bool Muted;
     /// <summary>Sound pressure (Pa) that is digital full scale. 0.4 Pa = 86 dB SPL: a 70 dB rover at 1 m is about -16 dBFS.</summary>
@@ -51,6 +55,9 @@ public static class SimAudio
     public static bool Offline { get; set; }
     public static bool Enabled => Live || Offline;
     public static int SampleRate { get; private set; } = 48000;
+
+    /// <summary>Every <see cref="SoundSource"/>, for the listener's ears (or the recorder's microphone).</summary>
+    public static readonly Mixer Mixer = new Mixer();
 
     static string Arg(string n) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
     static bool HasArg(string n) => Array.IndexOf(Environment.GetCommandLineArgs(), n) >= 0;
@@ -72,6 +79,7 @@ public static class SimAudio
         SampleRate = Live ? AudioSettings.outputSampleRate : 48000;
         if (!Enabled || hooked) return;
         hooked = true;
+        Synth.Volume = Volume;
         DriveWheel.Stepped += OnWheel;
         ArmController.Stepped += OnArm;
         Footprints.Planted += OnFoot;
@@ -173,6 +181,89 @@ public static class SimAudio
         foreach (var k in dead) d.Remove((K)k);
     }
 
+    // ---- one-shots ----
+
+    static readonly Dictionary<string, SoundSource[]> pools = new Dictionary<string, SoundSource[]>();
+    static readonly Dictionary<string, int> poolNext = new Dictionary<string, int>();
+
+    /// <summary>A source for a sound that happens once at a point (a shot, a case landing): the voices of its <paramref name="kind"/>
+    /// are built once (<paramref name="build"/>), then at most <paramref name="copies"/> of them take turns, so nothing is allocated per
+    /// sound. Post events on the returned source's voices (same order as built). Null when there is no sound.</summary>
+    public static Synth OneShot(string kind, Vector3 at, Action<Synth> build, int copies = 4)
+    {
+        if (!Enabled) return null;
+        if (!pools.TryGetValue(kind, out var p)) { pools[kind] = p = new SoundSource[copies]; poolNext[kind] = 0; }
+        int i = poolNext[kind]; poolNext[kind] = (i + 1) % p.Length;
+        if (p[i] == null)
+        {
+            p[i] = SoundSource.Create<OneShotSource>(null, at, "Sound (" + kind + ")");
+            UnityEngine.Object.DontDestroyOnLoad(p[i].gameObject);
+            build(p[i].Synth);
+        }
+        var e = p[i].Emitter;
+        p[i].transform.position = at; e.pos = at; e.Snap(); e.groundY = GroundY(at);
+        return p[i].Synth;
+    }
+
+    // ---- surroundings ----
+
+    static readonly RaycastHit[] rays = new RaycastHit[12];
+    /// <summary>Height of the ground (anything that doesn't move) under a point, NaN if none within 6 m.</summary>
+    public static float GroundY(Vector3 p)
+    {
+        int n = Physics.RaycastNonAlloc(p + Vector3.up * 0.3f, Vector3.down, rays, 6.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        float best = float.NaN;
+        for (int i = 0; i < n; i++)
+            if (Still(rays[i].collider) && !(rays[i].point.y < best)) best = rays[i].point.y;
+        return best;
+    }
+    static bool Still(Collider c) => c.attachedRigidbody == null && c.attachedArticulationBody == null && !(c is CharacterController);
+
+    /// <summary>The ground's spec under a point (soil terrain, else the collider's material), or null.</summary>
+    public static GroundSpec GroundAt(Vector3 p)
+    {
+        var w = SoilWorld.Instance;
+        if (w != null && w.Active) { var b = w.FindBase(p.x, p.z); if (b != null) return b.SpecAt(p.x, p.z); }
+        if (Physics.Raycast(p + Vector3.up * 0.3f, Vector3.down, out var hit, 6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            return GroundSpecTable.Lookup(hit.collider.sharedMaterial);
+        return null;
+    }
+
+    /// <summary>How well a ground reflects sound (flow resistivity: rock and slabs hard, loose sand soaks it up; estimates).</summary>
+    public static float Hardness(GroundSpec g) => g == null ? 0.9f : g.grainSize <= 0 ? 1f : !g.deformable ? 0.8f : g.crustStrength > 0 ? 0.7f : g.grainSize < 0.001f ? 0.15f : 0.4f;
+
+    /// <summary>Main thread, every frame (live) or recorder step: tell the mixer where the sources are; ground heights take turns.</summary>
+    internal static void Sync(int groundRays = 3)
+    {
+        var all = SoundSource.All;
+        for (int i = 0; i < all.Count; i++) all[i].Sync();
+        for (int k = 0; k < groundRays && all.Count > 0; k++)
+        {
+            groundTurn = (groundTurn + 1) % all.Count; var s = all[groundTurn];
+            if (!s.Emitter.inside) s.Emitter.groundY = GroundY(s.transform.position);
+        }
+    }
+    static int groundTurn;
+
+    static readonly Vector3[] roomDirs =
+    {
+        new Vector3(0, 1, 0), new Vector3(1, 1, 0), new Vector3(-1, 1, 0), new Vector3(0, 1, 1), new Vector3(0, 1, -1),
+        new Vector3(1, 0.1f, 0), new Vector3(-1, 0.1f, 0), new Vector3(0, 0.1f, 1), new Vector3(0, 0.1f, -1),
+    };
+    /// <summary>Is the listener indoors? Rays up and round; the room's volume and Sabine's formula give its reverb.</summary>
+    internal static void SenseRoom(Vector3 p)
+    {
+        int up = 0, side = 0; float h = 0, w = 0;
+        for (int i = 0; i < roomDirs.Length; i++)
+        {
+            if (!Physics.Raycast(p, roomDirs[i].normalized, out var hit, 60f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || !Still(hit.collider)) continue;
+            if (i < 5) { up++; if (i == 0) h = hit.distance; } else { side++; w += hit.distance; }
+        }
+        if (up < 4 || side < 3) { Mixer.roomRt60 = 0; return; }
+        float H = Mathf.Max(h, 2f) + 1.6f, W = 2f * w / side, V = W * W * H, A = 0.14f * (2 * W * W + 4 * W * H);   // hall with some clutter: mean absorption 0.14 (estimate)
+        Mixer.roomAbsorption = A; Mixer.roomRt60 = Mathf.Clamp(0.161f * V / A, 0.2f, 3f); Mixer.roomSize = Mathf.Clamp(W, 3f, 25f);
+    }
+
     // ---- helpers shared by the *Sound classes ----
 
     /// <summary>Planetary gearhead: mesh whine partials. Fills <paramref name="t"/> (6 tones per stage, the last stage last).</summary>
@@ -217,9 +308,33 @@ public static class SimAudio
 }
 
 /// <summary>Per frame: pitch follows the simulation speed, make sure there is a listener (with the limiter), forget dead sources.</summary>
+[DefaultExecutionOrder(-1000)]
 public class SimAudioDriver : MonoBehaviour
 {
-    float pitch = 1, sweepT;
+    float pitch = 1, sweepT, roomT;
+    AudioListener ears;
+    int stepFrame = -1; float stepT0;
+
+    // several physics steps run back to back in one frame: their hits are heard at their own times
+    void FixedUpdate()
+    {
+        if (SimAudio.Offline) { Synth.StepDelay = 0; return; }
+        if (Time.frameCount != stepFrame) { stepFrame = Time.frameCount; stepT0 = Time.fixedTime; }
+        Synth.StepDelay = Mathf.Min(0.1f, (Time.fixedTime - stepT0) / Mathf.Max(Time.timeScale, 0.05f));
+    }
+
+    void LateUpdate()
+    {
+        if (SimAudio.Offline || !SimAudio.Live) return;
+        SimAudio.Sync();
+        if (ears == null || !ears.isActiveAndEnabled) return;
+        var t = ears.transform; var e = SimAudio.Mixer.ear;
+        e.pos = t.position; e.right = t.right;
+        var a = Actor.Current as AstronautController;
+        e.helmet = a != null && a.view == AstronautController.ViewMode.FirstPerson && a.TryGetComponent(out CharacterLook look) && look.fishbowlHelmet ? 0.6f : 0;
+        if (Time.unscaledTime > roomT) { roomT = Time.unscaledTime + 0.5f; SimAudio.SenseRoom(t.position); e.hard = SimAudio.Hardness(SimAudio.GroundAt(t.position)); }
+        SimAudio.Mixer.ear = e;
+    }
 
     void Update()
     {
@@ -228,9 +343,10 @@ public class SimAudioDriver : MonoBehaviour
             // slow motion (time scale, or a sim that can't keep up) lowers the pitch like a slowed-down recording
             float r = Time.unscaledDeltaTime > 1e-5f ? Time.deltaTime / Time.unscaledDeltaTime : Time.timeScale;
             pitch = Mathf.Lerp(pitch, Mathf.Clamp(r, 0, 4), 0.2f);
-            ProcSynth.PitchScale = Time.timeScale <= 0 ? 0 : pitch;
+            ProcSynth.PitchScale = Synth.PitchScale = Time.timeScale <= 0 ? 0 : pitch;
+            Synth.StepDelay = 0;
         }
-        else ProcSynth.PitchScale = 1;
+        else ProcSynth.PitchScale = Synth.PitchScale = 1;
         if (Time.unscaledTime > sweepT)
         {
             sweepT = Time.unscaledTime + 2f;
@@ -243,7 +359,8 @@ public class SimAudioDriver : MonoBehaviour
                     var cam = Camera.main;
                     if (cam != null) { l = cam.gameObject.AddComponent<AudioListener>(); Debug.Log($"[SimAudio] no AudioListener in the scene: added one to {cam.name}"); }
                 }
-                if (l != null) SimAudioLimiter.Ensure(l.gameObject);
+                ears = l;
+                if (l != null) SimAudioOutput.Ensure(l.gameObject);
             }
         }
     }

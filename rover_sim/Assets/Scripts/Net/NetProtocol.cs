@@ -7,7 +7,7 @@ namespace SimFlake.Net
     /// </summary>
     public static class NetProtocol
     {
-        public const int Version = 10;   // 7: Welcome carries the task (TaskSite); 8: the SERVICING task (an older client wouldn't know it); 9: Limp / LimpPose; 10: the arm's flex bodies (32 links with the arm, were 24)
+        public const int Version = 11;   // 7: Welcome carries the task (TaskSite); 8: the SERVICING task (an older client wouldn't know it); 9: Limp / LimpPose; 10: the arm's flex bodies (32 links with the arm, were 24); 11: the new sound engine's voices
         public const int DefaultPort = 9400;
         public const string HelloMagic = "SIMFLAKE";
 
