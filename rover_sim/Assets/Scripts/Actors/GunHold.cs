@@ -15,8 +15,6 @@ using UnityEngine;
 /// </summary>
 public interface IHeldGun
 {
-    /// <summary>The gun animates being drawn itself: the hands don't drop and come up as when switching other items.</summary>
-    bool OwnsDraw { get; }
     /// <summary>How the body should stand now.</summary>
     BodyHold Hold { get; }
 }
@@ -82,8 +80,6 @@ public struct Blend
 
 public static class GunMath
 {
-    /// <summary>The guns draw and stow themselves (from the hip, <see cref="GunStow"/>). Off: the hands bring them (then they only hold).</summary>
-    public static bool OwnDraw = false;
     /// <summary>10x^3 - 15x^4 + 6x^5: how a hand goes from rest to rest (Flash and Hogan's minimum-jerk reach).</summary>
     public static float MinJerk(float x) { x = Mathf.Clamp01(x); return x * x * x * (10f + x * (6f * x - 15f)); }
     public static float Seg(float t, float a, float b) => Mathf.Clamp01((t - a) / (b - a));
@@ -150,23 +146,6 @@ public class HandTrack
     Vector3 p, v, x0, v0; Quaternion q = Quaternion.identity, r0 = Quaternion.identity; float grip, t = 1, T = 1, pending; bool has;
     int frame = -10;
 
-    /// <summary>The hand is there now (body frame): it starts from it.</summary>
-    public void StartFrom(Transform body, Vector3 wrist, Vector3 fingers, Vector3 thumb, float grip)
-    {
-        p = body.InverseTransformPoint(wrist); q = Quaternion.Inverse(body.rotation) * Quaternion.LookRotation(fingers, thumb);
-        v = Vector3.zero; this.grip = grip; has = true; frame = Time.frameCount; t = T;
-    }
-    /// <summary>The same, where the body's hand (its bones) is now.</summary>
-    public bool StartFrom(AstronautController body, bool right, float grip)
-    {
-        foreach (var b in body.HandBones(right))
-        {
-            body.HandFrame(right, out _, out var h);
-            StartFrom(body.transform, b.position, h * Vector3.forward, h * Vector3.up, grip);
-            return true;
-        }
-        return false;
-    }
     public void Forget() { has = false; t = T; pending = 0; }
     /// <summary>The next target is another one: get there over <paramref name="time"/> seconds from where the hand is.</summary>
     public void Change(float time) => pending = time;

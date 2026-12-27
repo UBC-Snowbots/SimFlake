@@ -82,7 +82,7 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   inertia, hold geometry in the eye frame); exit 1 on a hand off its gun by > 3 cm. Before: double / pump left hand 9 cm
   slide at a run, both hands 41-70 cm off every gun in the sprint; gun yaw swing ~0. After: 0 cm everywhere (pump sprint
   needed the reach guard), yaw swing 4-8 deg at a run, muzzle dip +-2 deg per stride at a run, +-5 deg sprinting.
-  **How the guns move** (2026-12-27; `Actors/GunHold.cs`, `GunStow.cs`, the "standing behind a gun" part of `AstronautCarry.cs`):
+  **How the guns move** (2026-12-27; `Actors/GunHold.cs`, the "standing behind a gun" part of `AstronautCarry.cs`):
   - *Stance.* These arms are 0.42 m; square to the target the left wrist was 19 cm (double) / 23-29 cm (Mossberg) short of the forend.
     A gun gives a `BodyHold` (`IHeldGun.Hold`) and `AstronautController.HoldStance` bends the body to it before the hands are
     placed: long guns turn the upper body side-on (ready 28 / 40 deg, aiming 40 / 54 deg: double / pump), reach the left shoulder
@@ -101,7 +101,7 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
     .45 along its bore. LMB while a gun is still coming up (drawn, run carry, loading) waits for it: ~0.1-0.2 s, then fires.
   - *Hands*: shells lie in the fingers on the way from the belt and are pushed in by the thumb; the M1911's magazine goes from
     pouch to well in one sweep, driven home by the heel of the hand; the slide is pulled by an arm that speeds up (14 m/s2 to 0.6 m/s).
-  - `GunMath.OwnDraw` = false: the hands draw and stow (`AstronautHands.cs`), the guns only hold. True = their own draw (`GunStow`).
+  - The hands draw and stow the guns (`AstronautHands.cs`); the guns only hold.
   Test: `-batchmode --world WaypointTask --gun-motion <dir> [--gun-motion-only double,pump_load,pistol_rack,...] [--gun-motion-pitch <deg>]`
   runs every act of the three guns at 60 frames per game second: `[GunMotion]` lines (wrist off its target, slide of the hand on the
   part it holds, wrist acceleration and jerk, upper-arm and gun steps per frame), a CSV and rows of pictures (first person, right,
@@ -248,7 +248,7 @@ UrcAutonomySite at the rules' ASTRONAUT point; rebuilds the prefab, so edit the 
   `ItemPickup` -> `PickUpFrom`: the body bends / steps until the hand is at the thing (`BendFor`), then takes it; `PutDownAt` / `OnStowed` = the same downwards.
   `ItemHandled` event (astronaut, item, taken) for sounds. `HandsBody` / `HandsLean` move hips and spine.
   A move lasts at least as long as the arm needs for its turn round the shoulder (`MaxSwing` 760 deg/s peak); long guns come over the shoulder on a curve of their own (`bulge`), the left
-  hand waits in front and meets the forend there (`meetL`). `GunMath.OwnDraw = false`: the hands, not the guns, do draw and stow (true = the guns' own draw).
+  hand waits in front and meets the forend there (`meetL`). The hands, not the guns, do draw and stow.
   Draw / stow of the shotguns: right wrist 302-315 -> 57-65 m/s2, upper arm 36-44 -> at most 13.7 deg per frame at 60 fps (`--gun-motion <dir> [--gun-motion-body Feminine]`).
   **Trap:** the feminine clips don't write the spine bones, so turning them every LateUpdate adds up (the body folded over): `UndoTurns` / `KeepTurns`. Test both bodies.
   **Test:** `<player> -batchmode --world ChassisPlayground --no-audio --hands-anim <dir> [--hands-anim-only sw_*,sign_next] [--hands-anim-body Feminine] [--hands-anim-dt 0.06]`

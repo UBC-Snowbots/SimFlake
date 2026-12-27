@@ -371,7 +371,7 @@ public class ShotgunItem : ActorItem, IHeldGun
     }
 
     readonly GunSprings springs = new GunSprings();
-    Blend aimB, loadB, drawB; Spring1 port, converge;
+    Blend aimB, loadB; Spring1 port, converge;
     readonly HandTrack trackR = new HandTrack(), trackL = new HandTrack();
     readonly HandPath path = new HandPath();
 
@@ -379,8 +379,8 @@ public class ShotgunItem : ActorItem, IHeldGun
 
     bool pending; float pendingAt;
     /// <summary>The gun is out, up from the run carry and from loading: it points where the eyes look.</summary>
-    bool Up => drawB.Value > 0.93f && port.x < 0.12f && loadB.Value < 0.15f;
-    /// <summary>LMB while it isn't up yet (being drawn, in the run carry, being loaded): it comes up first (~0.1 s from the run
+    bool Up => port.x < 0.12f && loadB.Value < 0.15f;
+    /// <summary>LMB while it isn't up yet (in the run carry, being loaded): it comes up first (~0.1 s from the run
     /// carry) and does it then. True when it has to wait.</summary>
     bool Later()
     {
@@ -394,9 +394,7 @@ public class ShotgunItem : ActorItem, IHeldGun
     {
         float dt = Time.deltaTime;
         if (Owner == null || dt <= 0) return;
-        bool drawn = Time.time - drawnAt >= DrawReach;
-        drawB.Step(drawn, DrawUp, dt, 26f, 0.68f);
-        aimB.Step(aiming && !Reloading && drawB.Value > 0.8f && !(pending && !Up), aimTime * 0.85f, dt, 32f, 0.74f);
+        aimB.Step(aiming && !Reloading && !(pending && !Up), aimTime * 0.85f, dt, 32f, 0.74f);
         float t = DoubleT;
         loadB.Step(pump ? loadStart >= 0 : t >= 0 && t < DRaise0, pending ? 0.12f : pump ? 0.26f : 0.24f, dt, pending ? 34f : 24f, 0.78f);     // to fire: straight up (~0.18 s)
         float dip = RunDip(Owner);
@@ -406,7 +404,6 @@ public class ShotgunItem : ActorItem, IHeldGun
         if (pending) { raisedAt = Time.time; if (Up) { pending = false; Primary(); } else if (Time.time - pendingAt > 1.5f) pending = false; }
     }
 
-    public bool OwnsDraw => GunMath.OwnDraw;
     /// <summary>Side-on behind the gun: the left shoulder comes ~10 cm ahead and the right one back, so the left hand gets to the
     /// forend and the butt finds the shoulder. Less for the short double; square in the run carry and to load.</summary>
     public BodyHold Hold
@@ -414,7 +411,7 @@ public class ShotgunItem : ActorItem, IHeldGun
         get
         {
             if (Owner == null) return default;
-            float d = GunMath.MinJerk((Time.time - drawnAt - DrawReach * 0.4f) / 0.12f), a = Aim, load = Mathf.Clamp01(loadB.Value), run = Mathf.Min(Mathf.Clamp01(port.x), RunDip(Owner)) * (1 - load), up = d * (1 - run);
+            float a = Aim, load = Mathf.Clamp01(loadB.Value), run = Mathf.Min(Mathf.Clamp01(port.x), RunDip(Owner)) * (1 - load), up = 1 - run;
             float pitch = Owner.Pitch;
             return new BodyHold
             {
@@ -512,29 +509,17 @@ public class ShotgunItem : ActorItem, IHeldGun
             hingeAngle = 0; if (hinge != null) hinge.localRotation = Quaternion.identity;
             handShellCount = 0; foreach (var h in handShells) if (h != null) h.SetActive(false);
             aiming = pending = false; aimB.Snap(0); loadB.Snap(0);
-            if (change && model != null) GunStow.Put(this, model.transform, Owner, StowRot, 0.24f);
         }
     }
     bool inHand;
 
-    // ------------------------------------------------------------------ drawing it
+    // ------------------------------------------------------------------ taken in hand
 
-    // Slung at the right hip, muzzle down behind it: the right hand goes down to its grip (DrawReach), swings it up and forward
-    // (DrawUp and the settling after it), the left hand comes across to meet the forend.
-    const float DrawReach = 0.13f, DrawUp = 0.24f;
-    static Vector3 StowPos = new Vector3(0.21f, -0.6f, -0.02f); static Quaternion StowRot = Quaternion.Euler(78, 12, 0);
-    float drawnAt = -10f;
-
+    // The hands bring it up (AstronautHands); it only starts from rest here.
     void Draw()
     {
-        drawnAt = Time.time;
-        drawB.Snap(0); aimB.Snap(0); loadB.Snap(0); port = default; springs.Clear(); pending = false;
-        if (TryGetComponent(out GunStow st)) st.Cancel();
-        if (Owner == null) return;
-        if (!GunMath.OwnDraw) { drawB.Snap(1); drawnAt = -10f; trackR.Forget(); trackL.Forget(); return; }
-        // both hands start from where they are now
-        if (trackR.StartFrom(Owner, true, 0.3f)) trackR.Change(DrawReach + 0.03f);
-        if (trackL.StartFrom(Owner, false, 0.3f)) trackL.Change(DrawReach + DrawUp + 0.04f);
+        aimB.Snap(0); loadB.Snap(0); port = default; springs.Clear(); pending = false;
+        trackR.Forget(); trackL.Forget();
     }
 
     // ------------------------------------------------------------------ model
@@ -817,14 +802,6 @@ public class ShotgunItem : ActorItem, IHeldGun
             hipPos = Vector3.LerpUnclamped(hipPos, lp, load);
             hipRot = Quaternion.SlerpUnclamped(hipRot, lr, load);
         }
-        float d = drawB.Value;
-        if (Mathf.Abs(d - 1) > 1e-4f)
-        {
-            // up from the hip: forward and round, not straight through the body
-            Vector3 sp = L.position + B * StowPos;
-            hipPos = Vector3.LerpUnclamped(sp, hipPos, d) + B * new Vector3(0.06f, -0.03f, 0.11f) * GunMath.Hump(d);
-            hipRot = Quaternion.SlerpUnclamped(B * StowRot, hipRot, d);
-        }
         gunPos = hipPos; gunRot = hipRot;
         if (Mathf.Abs(a) > 1e-4f)
         {
@@ -837,7 +814,7 @@ public class ShotgunItem : ActorItem, IHeldGun
             gunRot = Quaternion.SlerpUnclamped(hipRot, L.rotation, a) * Quaternion.Euler(4.5f * hump, 0, -7f * hump);
         }
         // what else moves it: breathing and drift, the lag behind the look, the pull of the forend, the springs' jolts
-        float free = Mathf.Lerp(1f, 0.16f, Aim) * Mathf.Clamp01(d);
+        float free = Mathf.Lerp(1f, 0.16f, Aim);
         springs.Sway(free, out var swayP, out var swayR);
         Vector2 lag = springs.Lag; Vector3 rot = springs.rot.x * Mathf.Rad2Deg;
         Quaternion turn = Quaternion.Euler(-swayR.x + lag.y - rot.x + 1.5f * sb, swayR.y + lag.x + rot.y, swayR.z - 0.4f * lag.x + rot.z - 3f * sb);
@@ -850,9 +827,9 @@ public class ShotgunItem : ActorItem, IHeldGun
         // both hands stay on it: when the forend gets out of the left arm's reach (looking far up or down, a wide swing) the gun
         // comes back along its bore (aiming: along the line of sight, the sights stay true); in the run carry, however the sprint
         // swings the shoulders, towards the left shoulder (the right arm has slack there)
-        // (while drawing it, as the left hand comes across; loading, only as long as the hand is on the forend)
+        // (loading, only as long as the hand is on the forend)
         float away = pump ? Mathf.Clamp01(load) : HandAway(DoubleT), run = Mathf.Clamp01(carry);
-        float hold = GunMath.MinJerk((Time.time - drawnAt - DrawReach - 0.08f) / 0.3f) * (1 - away);
+        float hold = 1 - away;
         LastPullBack = 0;
         if (hold > 0)
         {
@@ -915,7 +892,7 @@ public class ShotgunItem : ActorItem, IHeldGun
         right.position = RightWristTarget;
         right.fingers = (f * 0.75f - u * 0.45f - r * 0.35f).normalized;
         right.thumb = (u * 0.6f - r * 0.5f + f * 0.4f).normalized;
-        right.grip = Time.time - drawnAt < DrawReach - 0.04f ? 0.35f : 0.92f;
+        right.grip = 0.92f;
         // elbows: down and a little out at the ready, the right one lifted out as the butt goes into the shoulder, the left one
         // under the gun; loading, out of the way of the breech
         right.hasPole = true; right.pole = GunMath.Elbow(body, true, Mathf.Lerp(0.55f, 0.85f, a), Mathf.Lerp(0.75f, 0.6f, a), Mathf.Lerp(0.5f, 0.25f, a));
@@ -928,7 +905,7 @@ public class ShotgunItem : ActorItem, IHeldGun
         else DoubleLoadHand(body, ref left);
         trackR.Apply(body.transform, ref right, dt); trackL.Apply(body.transform, ref left, dt);
         LastWristTargets = (right.position, left.position);
-        if (Time.time - drawnAt < DrawReach + DrawUp + 0.08f || Time.time - freeAt < 0.22f) LeftHandOn = null;
+        if (Time.time - freeAt < 0.22f) LeftHandOn = null;
         if (loadStart >= 0) freeAt = Time.time;
     }
     float freeAt = -10f;
@@ -1157,7 +1134,7 @@ public class ShotgunItem : ActorItem, IHeldGun
         if (Owner == null || model == null) return;
         RobotDamage.EnsureAll();
         raisedAt = Time.time;   // up out of the run carry for the shot (the bore points where the pellets go)
-        if (!Up) { drawB.Snap(1); drawnAt = Mathf.Min(drawnAt, Time.time - 1f); port = default; loadB.Snap(0); }       // called straight (tests): LMB waits until it is up (Later)
+        if (!Up) { port = default; loadB.Snap(0); }       // called straight (tests): LMB waits until it is up (Later)
         ComputePose(Owner); PoseWorld(Owner);
         int barrel = barrels[0] == Chamber.Live ? 0 : 1;
         if (pump) Chambered = Chamber.Fired;

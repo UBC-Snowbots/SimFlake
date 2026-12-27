@@ -29,7 +29,7 @@ using UnityEngine;
 ///   - Recoil in the hands: two damped springs (estimates for a two-handed hold): muzzle rise from the bullet's momentum
 ///     acting 70 mm above the wrists on gun + hands (I ~0.032 kg·m²): 9.4 rad/s, at 22 rad/s and damping 0.55 -> ~13 deg
 ///     peak, back in ~0.25 s; and 1.2 m/s back into the arms (gun + hands + forearms ~3.6 kg) -> ~22 mm.
-///   - How it is handled (<c>GunHold.cs</c>): drawn from the hip, up along the ribs and pressed out; every pose is entered by a
+///   - How it is handled (<c>GunHold.cs</c>): every pose is entered by a
 ///     minimum-jerk ramp and a spring, the hands run through paths and carry their speed over from one job to the next, and what
 ///     hits the gun (the slide at its stops, the magazine seating) is a push on its springs.
 ///   - The bullet goes where the bore points (sway and lag included), not where the crosshair is. Sights zeroed at 25 m.
@@ -221,7 +221,7 @@ public class PistolItem : ActorItem, IHeldGun
         if (act == Act.Cock || act == Act.Decock || act == Act.MagInsert || act == Act.Rack || act == Act.Check) return;
         if (!InBattery) { Flash(SlideLocked ? "SLIDE LOCKED OPEN" : "SLIDE OUT OF BATTERY"); return; }   // the disconnector
         if (!HammerCocked) { Flash("HAMMER DOWN  [H] / [R]"); return; }
-        // being drawn, or in the run carry: it comes up first (~0.1 s), then fires
+        // in the run carry: it comes up first (~0.1 s), then fires
         if (!Up && Chamber == Round.Live) { raisedAt = Time.time; if (!pending) pendingAt = Time.time; pending = true; return; }
         HammerCocked = false;
         hammerAngle = M1911Model.HammerDown;
@@ -523,46 +523,34 @@ public class PistolItem : ActorItem, IHeldGun
         if (act == Act.MagDrop && !actDone) DropMagazine();
         act = Act.None; aiming = pending = false; aimB.Snap(0); workB.Snap(0);
         if (handMag != null) handMag.SetActive(false);
-        if (change && model != null) GunStow.Put(this, model.transform, Owner, StowRot, 0.22f);
     }
     bool inHand;
 
-    // ------------------------------------------------------------------ holding it: blends, springs, the draw
+    // ------------------------------------------------------------------ holding it: blends, springs
 
     readonly GunSprings springs = new GunSprings();      // being worked, drift, the view's kick (the shot has its own, StepRecoil)
     readonly HandTrack trackR = new HandTrack(), trackL = new HandTrack();
     readonly HandPath path = new HandPath();
-    Blend aimB, workB, drawB; Spring1 port, push; Spring3 workPos, workEul; Spring1 workReady;
+    Blend aimB, workB; Spring1 port, push; Spring3 workPos, workEul; Spring1 workReady;
     Act actWas = Act.None;      // the last act: its pose is the one being left
     bool pending; float pendingAt;
 
-    // holstered at the right hip, muzzle down: the hand goes down to it (DrawReach), draws it up along the ribs, turns it level
-    // there and presses it out to meet the support hand (DrawUp and the settling after it)
-    const float DrawReach = 0.12f, DrawUp = 0.24f;
-    static Vector3 StowPos = new Vector3(0.19f, -0.6f, 0f), DrawVia = new Vector3(0.15f, -0.3f, 0.12f); static Quaternion StowRot = Quaternion.Euler(80, 0, 0);
-    float drawnAt = -10f;
-
+    // the hands bring it up (AstronautHands); it only starts from rest here
     void Draw()
     {
-        drawnAt = Time.time; pending = false;
-        drawB.Snap(0); aimB.Snap(0); workB.Snap(0); port = push = default; springs.Clear();
-        if (TryGetComponent(out GunStow st)) st.Cancel();
-        if (Owner == null) return;
-        if (!GunMath.OwnDraw) { drawB.Snap(1); drawnAt = -10f; trackR.Forget(); trackL.Forget(); return; }
-        if (trackR.StartFrom(Owner, true, 0.3f)) trackR.Change(DrawReach + 0.03f);
-        if (trackL.StartFrom(Owner, false, 0.3f)) trackL.Change(DrawReach + DrawUp + 0.05f);
+        aimB.Snap(0); workB.Snap(0); port = push = default; springs.Clear(); pending = false;
+        trackR.Forget(); trackL.Forget();
     }
 
     /// <summary>Out and up: it points where the eyes look.</summary>
-    bool Up => Owner == null || drawB.Value > 0.93f && port.x < 0.12f;
+    bool Up => Owner == null || port.x < 0.12f;
 
     void StepHold()
     {
         float dt = Time.deltaTime;
         if (Owner == null || dt <= 0) return;
-        drawB.Step(Time.time - drawnAt >= DrawReach, DrawUp, dt, 28f, 0.7f);
         bool bigJob = act == Act.Rack || act == Act.Check || act == Act.MagInsert || act == Act.MagDrop || act == Act.Cock || act == Act.Decock;
-        aimB.Step(aiming && !bigJob && drawB.Value > 0.8f && !(pending && !Up), aimTime * 0.9f, dt, 34f, 0.74f);
+        aimB.Step(aiming && !bigJob && !(pending && !Up), aimTime * 0.9f, dt, 34f, 0.74f);
         float t = ActT;
         bool working = act == Act.None ? false : act == Act.Rack || act == Act.Check ? releaseAt < 0 : t < (act == Act.MagInsert ? MBack : Duration(act)) - 0.24f;
         bool first = workB.Value < 0.03f;
@@ -580,14 +568,13 @@ public class PistolItem : ActorItem, IHeldGun
         if (pending) { raisedAt = Time.time; if (Up) { pending = false; PullTrigger(); } else if (Time.time - pendingAt > 1.5f) pending = false; }
     }
 
-    public bool OwnsDraw => GunMath.OwnDraw;
     /// <summary>Square behind it (isosceles), leaning into it a little; the shoulders give with each shot.</summary>
     public BodyHold Hold
     {
         get
         {
             if (Owner == null) return default;
-            float up = GunMath.MinJerk((Time.time - drawnAt - DrawReach * 0.4f) / 0.12f) * (1 - Mathf.Clamp01(port.x)), a = Aim, w = workB.Clamped;
+            float up = 1 - Mathf.Clamp01(port.x), a = Aim, w = workB.Clamped;
             return new BodyHold { lean = up * Mathf.Lerp(Mathf.Lerp(2f, 5f, a), 3f, w), reachLeft = up * w * (act == Act.MagInsert ? 12f : 0), blade = up * Mathf.Lerp(3f, 0f, a) * (1 - w), push = Mathf.Max(0, recB) * 0.7f };
         }
     }
@@ -797,14 +784,6 @@ public class PistolItem : ActorItem, IHeldGun
             p += q * Vector3.forward * push.x;
             pulled += KeepInReach(body, ref p, q, LeftOnGrip, Mathf.Clamp01(w));
         }
-        float d = drawB.Value;
-        if (Mathf.Abs(d - 1) > 1e-4f)
-        {
-            Quaternion B = body.transform.rotation;
-            Vector3 sp = L.position + B * StowPos, via = L.position + B * DrawVia;
-            p = Vector3.LerpUnclamped(Vector3.LerpUnclamped(sp, via, d), Vector3.LerpUnclamped(via, p, d), d);
-            q = Quaternion.SlerpUnclamped(B * StowRot, q, d + 0.25f * GunMath.Hump(d));       // level before it is all the way out
-        }
         LastPullBack = pulled;
         // walking bob, breathing and tremor while aiming, lag behind the look, recoil (about the grip)
         float speed = new Vector2(body.Velocity.x, body.Velocity.z).magnitude, walk = Mathf.Clamp01(speed / 1.5f) * (1 - 0.6f * Mathf.Clamp01(a));
@@ -883,7 +862,7 @@ public class PistolItem : ActorItem, IHeldGun
         GripWrists(body, gunPos, gunRot, out var wr, out var support, out var rf, out var rt, out var lf, out var lt);
         right.active = right.ik = true;
         right.position = wr;
-        right.fingers = rf; right.thumb = rt; right.grip = Time.time - drawnAt < DrawReach - 0.04f ? 0.35f : 0.95f;
+        right.fingers = rf; right.thumb = rt; right.grip = 0.95f;
         // elbows: at the ready and aiming they point down from the shoulders, a little out (arms hanging forward to the gun,
         // the forearms come up into a first-person view from below, not across it from the sides); working the gun (rack,
         // magazine, ...) out to the sides as those moves were made with
@@ -938,7 +917,6 @@ public class PistolItem : ActorItem, IHeldGun
         trackR.Apply(t, ref right, Time.deltaTime); trackL.Apply(t, ref left, Time.deltaTime);
         LastWristTargets = (right.position, left.position);
         LeftHandOn = act == Act.None ? model != null ? model.transform : null : act == Act.Rack && handOnSlide ? slide : null;
-        if (Time.time - drawnAt < DrawReach + DrawUp + 0.09f) LeftHandOn = null;
     }
 
     /// <summary>The wrist targets handed to the body last (tests: did the hands get there?).</summary>
