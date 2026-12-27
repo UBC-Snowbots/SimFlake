@@ -141,7 +141,7 @@ public static class SimAudio
 
     static void OnKeySwitch(KeyboardKey k, KeyboardKey.SwitchEvent e, float joules)
     {
-        if (SimFlake.Net.NetSession.IsClient) return;
+        if (SimFlake.Net.NetSession.IsClient || Time.unscaledTime - clientAt < 1) return;     // (its frozen keys all let go at once when it leaves: 121 dB)
         var b = k.Board;
         if (b == null) return;
         if (!keyboards.TryGetValue(b, out var s) || s == null)
@@ -240,6 +240,7 @@ public static class SimAudio
     /// <summary>Main thread, every frame (live) or recorder step: tell the mixer where the sources are; ground heights take turns.</summary>
     internal static void Sync(int groundRays = 3)
     {
+        if (SimFlake.Net.NetSession.IsClient) clientAt = Time.unscaledTime;
         var all = SoundSource.All;
         for (int i = 0; i < all.Count; i++) all[i].Sync();
         for (int k = 0; k < groundRays && all.Count > 0; k++)
@@ -248,7 +249,7 @@ public static class SimAudio
             if (!s.Emitter.inside) s.Emitter.groundY = GroundY(s.transform.position);
         }
     }
-    static int groundTurn;
+    static int groundTurn; static float clientAt = -9;
 
     static readonly Vector3[] roomDirs =
     {
