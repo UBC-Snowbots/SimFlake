@@ -87,6 +87,7 @@ public static class SimAudio
         // a multiplayer client hears the host's keyboard, hammer, rover and arm sounds (NetSound), not its own copies
         RockPickHammer.Impacts += (h, e) => { if (!SimFlake.Net.NetSession.IsClient) HammerSoundFor(h).Impact(e); };
         RockPickHammer.Stepped += h => { if (!SimFlake.Net.NetSession.IsClient) HammerSoundFor(h).Step(); };
+        ChassisBreakage.Broke += (b, j) => { if (!SimFlake.Net.NetSession.IsClient) StructureSound.Broke(b, j); };
         ArmBreakage.Broke += (b, l) => { var a = b.GetComponent<ArmController>(); if (a != null && arms.TryGetValue(a, out var s) && s != null) s.Broke(l); };
         var go = new GameObject("SimFlake Audio");
         UnityEngine.Object.DontDestroyOnLoad(go);
@@ -98,15 +99,19 @@ public static class SimAudio
         if (SimFlake.Net.NetSession.IsClient) return;
         if (!wheels.TryGetValue(w, out var s) || s == null)
         {
-            s = SoundEmitter.Create<WheelSound>(w.transform, w.HubWorld, "Sound (wheel)");
+            s = SoundSource.Create<WheelSound>(w.transform, w.HubWorld, "Sound (wheel)");
             s.Init(w);
             wheels[w] = s;
             var root = RootOf(w.Body);
-            if (root != null && (!structures.TryGetValue(root, out var st) || st == null))
+            if (root != null)
             {
-                st = SoundEmitter.Create<StructureSound>(root.transform, root.worldCenterOfMass, "Sound (structure)");
-                st.Init(root);
-                structures[root] = st;
+                if (!structures.TryGetValue(root, out var st) || st == null)
+                {
+                    st = SoundSource.Create<StructureSound>(root.transform, root.worldCenterOfMass, "Sound (structure)");
+                    st.Init(root);
+                    structures[root] = st;
+                }
+                st.Mount(s);
             }
         }
         s.Step(w, Time.fixedDeltaTime);

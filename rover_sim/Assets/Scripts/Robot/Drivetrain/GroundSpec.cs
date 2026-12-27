@@ -72,6 +72,8 @@ public class GroundSpec : ScriptableObject
     [Tooltip("m, typical size of the loose particles the tread rolls over and crunches (sand 0.0003, crust fragments 0.003, " +
              "gravel 0.01, talus 0.04). 0 = solid surface (rock, asphalt): tread and texture noise only.")]
     public float grainSize = 0.004f;
+    [Tooltip("m, size of the crust flakes / clods the tyre breaks (popcorn clay 0.012). They crunch in bunches. 0 = nothing breaks: a firm, even ground")]
+    public float clodSize = 0f;
     [Tooltip("Acoustic efficiency of rolling: sound power / power lost rolling over this ground (compaction, rolling " +
              "resistance). Gravel crunches (high), sand is soft (low).")]
     public float rollingNoise = 5e-6f;

@@ -91,6 +91,10 @@ public class DriveMotorSpec : ScriptableObject
     public int gearStages = 0;
     [Tooltip("Sun gear teeth per stage: gear mesh frequency = teeth x (sun - carrier) speed")]
     public int sunTeeth = 12;
+    [Tooltip("Ring gear teeth (all stages of a planetary gearhead share one ring). Mesh frequency = ring teeth x carrier speed. 0 = from sunTeeth and equal stages")]
+    public int ringTeeth = 0;
+    [Tooltip("Each planetary stage's sun teeth, motor side first: its ratio = 1 + ring / sun. Empty = equal stages")]
+    public int[] stageSunTeeth = new int[0];
     [Tooltip("Planets per stage: modulates the mesh whine (sidebands at planets x carrier speed)")]
     public int planets = 3;
     [Tooltip("deg at the output, gearhead backlash. Torque reversals knock across it")]
