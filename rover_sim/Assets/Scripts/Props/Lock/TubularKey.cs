@@ -57,7 +57,7 @@ public class TubularKey : MonoBehaviour, IPressable, ITurnable
     void OnDisable() => All.Remove(this);
 
     void Awake() => Build();
-    void Start() => SoilProp.Add(Body);
+    void Start() { SoilProp.Add(Body); ImpactSound.Add(Body, SimFlake.Audio.Things.Key); }
 
     void Build()
     {

@@ -160,7 +160,7 @@ public class RotaryControl : MonoBehaviour, ITurnable, IPropControl
         state = StateWord();
     }
 
-    void Start() => PropJoints.IgnoreMount(this, PropJoints.MountOf(transform));
+    void Start() { PropJoints.IgnoreMount(this, PropJoints.MountOf(transform)); MechSound.Add(this); }
 
     public void Turn(float torqueNm) { turning = true; turnNm = torqueNm; }
     public void ReleaseTurn() { turning = false; turnNm = 0; }

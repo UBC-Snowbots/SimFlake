@@ -15,7 +15,7 @@ public class SampleTube : MonoBehaviour
     void OnEnable() { if (!All.Contains(this)) All.Add(this); }
     void OnDisable() => All.Remove(this);
 
-    void Start() => SoilProp.Add(Body);
+    void Start() { SoilProp.Add(Body); ImpactSound.Add(Body, SimFlake.Audio.Things.Tube); }
 
     void Awake()
     {

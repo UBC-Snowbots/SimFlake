@@ -19,5 +19,6 @@ public class LooseStone : MonoBehaviour
         rb.isKinematic = false;
         rb.WakeUp();
         if (field != null) field.Woke(this);
+        ImpactSound.Stone(rb);
     }
 }

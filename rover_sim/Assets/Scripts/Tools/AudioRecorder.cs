@@ -15,7 +15,7 @@ using UnityEngine;
 ///     one wav per part (stem_*.wav), segments.csv (times, physics numbers, level per part) and log lines [AudioRecorder].
 ///   <c>--audio-capture &lt;dir&gt;</c> (a normal windowed run): the real Unity audio path. Puts the main camera at the same
 ///     microphone spot and records the AudioListener's output (capture.wav). Checks the spatialisation trick works.
-/// Options: <c>--audio-mic-distance 3</c> (m, beside the rover), <c>--audio-record-at x,z --audio-record-heading deg</c>,
+/// Options: <c>--audio-mic-distance 3</c> (m, beside the rover), <c>--audio-mic-at x,y,z</c> (stands there instead), <c>--audio-record-at x,z --audio-record-heading deg</c>,
 /// <c>--audio-record-speeds slow,fast</c> (m/s), <c>--audio-scene &lt;name&gt;</c> (load that scene of the build first).
 /// <c>--audio-record-passive</c>: drives nothing, records whatever another run does (e.g. <c>--arm-soil</c>) until the player quits; adds
 /// <c>src_&lt;kind&gt;.wav</c> per kind of source (WheelSound, StepperSound, SoilScrapeSound, ...) and <c>arm_trace.csv</c> (the gripper in the soil, per step).
@@ -49,7 +49,7 @@ public class AudioRecorder : MonoBehaviour
     MotorController mc;
     ArmController arm;
     float micDistance;
-    Vector3 micPos, micRight;
+    Vector3 micPos, micRight; Vector3? micAt;
 
     // offline buffers
     readonly List<float> left = new List<float>(), right = new List<float>();
@@ -81,6 +81,7 @@ public class AudioRecorder : MonoBehaviour
         dir = Arg(offline ? "--audio-record" : "--audio-capture");
         Directory.CreateDirectory(dir);
         micDistance = F("--audio-mic-distance", 3f);
+        if (Arg("--audio-mic-at") is string ma) { var q = ma.Split(',').Select(x => float.Parse(x, CultureInfo.InvariantCulture)).ToArray(); micAt = new Vector3(q[0], q[1], q[2]); }
         if (Environment.GetCommandLineArgs().Contains("--audio-trace")) trace = new StringBuilder("segment,t,load_physx,load_soil,torque,speed,current,v_long,v_lat,v_surf,hx,hy,hz,collider,ground_loss_W,rolling_resistance_N,slip_loss_W,traction,Taxle\n");
         for (int i = 0; i < stems.Length; i++) stems[i] = new List<float>();
         stemBuf = new float[SimAudio.PartCount][];
@@ -196,6 +197,11 @@ public class AudioRecorder : MonoBehaviour
     // the microphone: beside the rover at ear height, looking at it, following it (like a person walking along)
     void UpdateMic()
     {
+        if (micAt != null)
+        {
+            micPos = micAt.Value; micRight = Vector3.right;
+            return;
+        }
         Vector3 c = body.position;
         Vector3 side = Vector3.ProjectOnPlane(mc != null ? body.right : body.forward, Vector3.up).normalized;
         if (side.sqrMagnitude < 0.5f) side = Vector3.right;
@@ -266,7 +272,7 @@ public class AudioRecorder : MonoBehaviour
         if (armTrace != null)
         {
             float shear = 0, press = 0, sw = 0, stepW = 0, force = 0;
-            foreach (var e in SoundEmitter.All)
+            foreach (var e in SoundSource.All)
             {
                 if (e is SoilScrapeSound sc) { shear += sc.ShearW; press += sc.PressW; sw += sc.LastWatts; }
                 else if (e is StepperSound ss) stepW += ss.LastWatts;

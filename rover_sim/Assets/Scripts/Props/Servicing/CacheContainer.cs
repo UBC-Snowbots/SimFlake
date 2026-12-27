@@ -50,7 +50,7 @@ public class CacheContainer : MonoBehaviour, IPropControl
     void OnEnable() { if (!All.Contains(this)) All.Add(this); }
     void OnDisable() => All.Remove(this);
 
-    void Start() => SoilProp.Add(Body, new[] { Lid, Wing }, true);
+    void Start() { SoilProp.Add(Body, new[] { Lid, Wing }, true); MechSound.Add(this); ImpactSound.Add(Body, SimFlake.Audio.Things.Cache); }
 
     void Awake()
     {

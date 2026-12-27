@@ -87,6 +87,7 @@ public class LatchedPanel : MonoBehaviour, IPropControl
     void Start()
     {
         PropJoints.IgnoreMount(this, PropJoints.MountOf(transform));
+        MechSound.Add(this);
         foreach (var a in Door.GetComponentsInChildren<Collider>()) foreach (var b in Lever.GetComponentsInChildren<Collider>()) Physics.IgnoreCollision(a, b);
     }
 

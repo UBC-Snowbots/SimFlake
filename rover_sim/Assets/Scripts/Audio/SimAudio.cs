@@ -146,7 +146,7 @@ public static class SimAudio
         if (b == null) return;
         if (!keyboards.TryGetValue(b, out var s) || s == null)
         {
-            s = SoundEmitter.Create<KeyboardSound>(b.transform, b.transform.position, "Sound (keyboard)");
+            s = SoundSource.Create<KeyboardSound>(b.transform, b.transform.position, "Sound (keyboard)");
             keyboards[b] = s;
         }
         s.Switch(k, e, joules);
@@ -156,7 +156,7 @@ public static class SimAudio
     {
         if (!hammers.TryGetValue(h, out var s) || s == null)
         {
-            s = SoundEmitter.Create<HammerSound>(h.transform, h.transform.position, "Sound (hammer)");
+            s = SoundSource.Create<HammerSound>(h.transform, h.transform.position, "Sound (hammer)");
             s.Init(h);
             hammers[h] = s;
         }

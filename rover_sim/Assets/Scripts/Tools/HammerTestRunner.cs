@@ -39,7 +39,6 @@ public class HammerTestRunner : MonoBehaviour
     readonly List<float> rec = new List<float>();
     double rendered;
     Vector3 mic;
-    float[] mono = new float[0];
     readonly StringBuilder impacts = new StringBuilder("t,segment,part,hard,energy_J,speed_m_s,peak_dB_1m,wav_sample\n");
     readonly List<(int sample, string what)> pending = new List<(int, string)>();
     readonly List<(string seg, float joules, float db)> impactLog = new List<(string, float, float)>();
@@ -380,15 +379,12 @@ public class HammerTestRunner : MonoBehaviour
         int n = (int)(target - rendered);
         if (n <= 0) return;
         rendered += n;
-        if (mono.Length < n) mono = new float[n];
-        var mix = new float[n];
-        foreach (var e in SoundEmitter.All)
-        {
-            Array.Clear(mono, 0, n);
-            e.RenderOffline(mono, n, SR, null);
-            float g = 1f / Mathf.Max((e.transform.position - mic).magnitude, 0.2f);
-            for (int i = 0; i < n; i++) mix[i] += mono[i] * g;
-        }
+        // the same mixer the player hears, its ears at the microphone
+        SimAudio.Sync(1000);
+        var ear = SimAudio.Mixer.ear; ear.pos = mic; ear.right = Vector3.right; ear.helmet = 0; SimAudio.Mixer.ear = ear;
+        var mix = new float[n]; var other = new float[n];
+        SimAudio.Mixer.Render(mix, other, n, SR, null);
+        for (int i = 0; i < n; i++) mix[i] = 0.5f * (mix[i] + other[i]);
         rec.AddRange(mix);
         // each impact's peak at the mic within 60 ms, scaled to 1 m
         int end = (int)rendered, w = SR * 60 / 1000;

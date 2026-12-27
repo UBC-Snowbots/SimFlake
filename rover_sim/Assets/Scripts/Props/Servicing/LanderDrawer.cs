@@ -90,7 +90,7 @@ public class LanderDrawer : MonoBehaviour, IPropControl
     }
     ConfigurableJoint joint;
 
-    void Start() => PropJoints.IgnoreMount(this, PropJoints.MountOf(transform));
+    void Start() { PropJoints.IgnoreMount(this, PropJoints.MountOf(transform)); MechSound.Add(this); }
 
     void FixedUpdate()
     {

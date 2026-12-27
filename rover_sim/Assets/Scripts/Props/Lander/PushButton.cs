@@ -80,7 +80,7 @@ public class PushButton : MonoBehaviour, IPressable, IPropControl, IHandForce
         PropJoints.Slider(Cap, GetComponentInParent<Rigidbody>() is Rigidbody rb && rb != Cap ? rb : null, travel * mm);
     }
 
-    void Start() => PropJoints.IgnoreMount(this, PropJoints.MountOf(transform));
+    void Start() { PropJoints.IgnoreMount(this, PropJoints.MountOf(transform)); MechSound.Add(this); }
 
     public void Press(float forceN, float fingerMassKg) { pressing = true; pressN = Mathf.Max(0, forceN); fingerMass = Mathf.Max(0, fingerMassKg); }
     public void ReleasePress() { pressing = false; pressN = 0; fingerMass = 0; }

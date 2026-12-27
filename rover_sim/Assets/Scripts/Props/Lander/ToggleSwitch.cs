@@ -145,7 +145,7 @@ public class ToggleSwitch : MonoBehaviour, IPressable, IPropControl, IHandForce
         return On && a < CoverPushes;
     }
 
-    void Start() => PropJoints.IgnoreMount(this, PropJoints.MountOf(transform));
+    void Start() { PropJoints.IgnoreMount(this, PropJoints.MountOf(transform)); MechSound.Add(this); }
 
     // a push goes toward the side the lever isn't on when the push starts (latched: re-aimed every step it fights itself past centre)
     public void Press(float forceN, float fingerMassKg)

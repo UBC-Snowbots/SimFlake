@@ -31,6 +31,8 @@ public class FuelHose : MonoBehaviour
     void OnEnable() { if (!All.Contains(this)) All.Add(this); }
     void OnDisable() => All.Remove(this);
 
+    void Start() { MechSound.Add(this); ImpactSound.Add(Coupler, SimFlake.Audio.Things.Coupler); }
+
     void Awake()
     {
         int n = Mathf.Max(2, Mathf.RoundToInt(length / linkLength));

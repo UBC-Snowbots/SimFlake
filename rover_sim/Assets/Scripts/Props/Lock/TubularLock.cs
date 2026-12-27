@@ -114,6 +114,7 @@ public class TubularLock : MonoBehaviour, IPropControl
             Engage(startKey, fullDepth - pinStroke);
         }
         SetState();
+        MechSound.Add(this);
     }
 
     // ---- building ------------------------------------------------------------------------------------------------------
