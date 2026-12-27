@@ -18,6 +18,9 @@ namespace SimFlake.Audio
         public float occluded;
         /// <summary>Heard inside the head / helmet: no space at all (breath).</summary>
         public bool inside;
+        /// <summary>Inside: how much of it each ear gets (wind roars more in the ear it blows into).</summary>
+        public float insideL = 1, insideR = 1;
+        float iL = -1, iR;
         public bool enabled = true;
         /// <summary>Recorder: its own sound at the listener's distance (Pa, mono), appended here.</summary>
         public List<float> capture;
@@ -27,13 +30,16 @@ namespace SimFlake.Audio
         readonly float[] block = new float[Synth.Block];
         // each path to each ear: delay in samples and gain at the end of the last block
         readonly float[] del = new float[4], gain = new float[4];
+        // where they are heading: positions come once a frame (17 ms) or physics step, blocks are 2.7 ms. Moving there within one block would
+        // squeeze a frame's motion into 2.7 ms: a 1.4 m/s walk would flutter every tone by 2.5 % sixty times a second. So both glide.
+        const float Follow = 0.045f;
         float air, hsL, hsR, hxL, hxR, gLpL, gLpR; bool placed; int silent;
 
         public Emitter(Synth s) { synth = s; }
         /// <summary>Forget the paths (teleport): no pitch sweep.</summary>
         public void Snap() => placed = false;
 
-        internal void Render(float[] L, float[] R, float[] inL, float[] inR, float[] send, int stemAt, int n, float sr, Ear e, float roomGain, float[][] stems)
+        internal void Render(float[] L, float[] R, float[] inL, float[] inR, float[] send, int stemAt, int n, float sr, Ear e, float roomGain, float[][] stems, bool cut = false)
         {
             if (!enabled) { placed = false; return; }
             float loud = synth.Loudness(out bool ringing);
@@ -44,7 +50,13 @@ namespace SimFlake.Audio
             else silent = 0;
             synth.Render(block, n, sr, stems, stemAt, near);
             if (capture != null) for (int i = 0; i < n; i++) capture.Add(block[i] * near);
-            if (inside) { for (int i = 0; i < n; i++) { inL[i] += block[i]; inR[i] += block[i]; } return; }
+            if (inside)
+            {
+                if (iL < 0) { iL = insideL; iR = insideR; }
+                float kl = (insideL - iL) / n * 0.2f, kr = (insideR - iR) / n * 0.2f;
+                for (int i = 0; i < n; i++) { iL += kl; iR += kr; inL[i] += block[i] * iL; inR[i] += block[i] * iR; }
+                return;
+            }
 
             if (line == null) line = new float[N];
             if (!placed) Array.Clear(line, 0, N);
@@ -71,6 +83,7 @@ namespace SimFlake.Audio
             float bl0 = (aL * K + beta) * n0, bl1 = (beta - aL * K) * n0, br0 = (aR * K + beta) * n0, br1 = (beta - aR * K) * n0, a1 = (beta - K) * n0;
             float gl = 1f - (float)Math.Exp(-2 * Math.PI * (e.hard > 0.5f ? 9000f : 2200f) / sr), inv = 1f / n;
             float d0 = del[0], d1 = del[1], d2_ = del[2], d3 = del[3], G0 = gain[0], G1 = gain[1], G2 = gain[2], G3 = gain[3];
+            inv *= 1f - (float)Math.Exp(-n / (Follow * sr));
             float k0 = (To(t0) - d0) * inv, k1 = (To(t1) - d1) * inv, k2 = (To(t2) - d2_) * inv, k3 = (To(t3) - d3) * inv;
             float h0 = (g1 - G0) * inv, h1 = (g1 - G1) * inv, h2 = (g2 - G2) * inv, h3 = (g2 - G3) * inv;
             int b0 = at;
@@ -88,13 +101,12 @@ namespace SimFlake.Audio
                 L[i] += ol; R[i] += or;
             }
             if (float.IsNaN(hsL + hsR + gLpL + gLpR)) hsL = hsR = gLpL = gLpR = hxL = hxR = 0;
-            del[0] = To(t0); del[1] = To(t1); del[2] = To(t2); del[3] = To(t3);
-            gain[0] = gain[1] = g1; gain[2] = gain[3] = g2;
+            del[0] = d0; del[1] = d1; del[2] = d2_; del[3] = d3; gain[0] = G0; gain[1] = G1; gain[2] = G2; gain[3] = G3;
             at = w; placed = true;
 
             float Path(Vector3 a, Vector3 b) { float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z; return (float)Math.Sqrt(x * x + y * y + z * z); }
-            // a new path, or one that jumped (teleport, camera cut: more than 60 m/s): start there, no sweep
-            void Tap(int i, float m, float g) { float s = To(m); if (!placed || Math.Abs(s - del[i]) > 60f / c * n) { del[i] = s; if (!placed) gain[i] = g; } }
+            // a new path, or one that jumped (teleport: over 3 m from where it glides; a camera cut: snapped by the mixer): start there, no sweep
+            void Tap(int i, float m, float g) { float s = To(m); if (!placed || cut || Math.Abs(s - del[i]) > 3f / c * sr) { del[i] = s; if (!placed || cut) gain[i] = g; } }
             float To(float m) => Math.Min(Math.Max(m, 0) / c * sr + 2f, N - Synth.Block - 8);
         }
 
@@ -133,6 +145,10 @@ namespace SimFlake.Audio
         readonly Reverb reverb = new Reverb(); readonly Helmet helm = new Helmet(); float helmGlide;
         /// <summary>CPU (ms) per second of sound, a running mean.</summary>
         public float CostMs { get; private set; }
+        /// <summary>The world stands still (time scale 0) or is muted: fades out in 5 ms, then nothing advances, so what was ringing goes
+        /// on ringing afterwards.</summary>
+        public volatile bool paused;
+        float live = 1, lastMove; Ear heard; bool hearing, cut;
         readonly System.Diagnostics.Stopwatch watch = new System.Diagnostics.Stopwatch();
 
         public void Add(Emitter e) { lock (list) if (!list.Contains(e)) list.Add(e); }
@@ -149,13 +165,22 @@ namespace SimFlake.Audio
             float room = roomRt60 > 0.05f ? (float)Math.Sqrt(16 * Math.PI / Math.Max(roomAbsorption, 5f)) : 0;
             for (int o = 0; o < n; o += Synth.Block)
             {
-                int m = Math.Min(Synth.Block, n - o); Ear e = ear;
+                int m = Math.Min(Synth.Block, n - o); Ear e = ear; bool hold = paused;
+                // a camera cut (V, Tab, a camera view): every path to the ears jumps at once, a click. Two blocks out, over, two blocks in.
+                // (A camera flying fast also moves over a metre a frame: only a move much longer than the last one is a cut.)
+                float move = hearing ? (e.pos - heard.pos).magnitude : 0;
+                if (hearing && (move > Math.Max(1f, 4f * lastMove) || Vector3.Dot(e.right, heard.right) < 0.6f))
+                { if (live > 0.01f) { hold = true; e = heard; move = 0; } else cut = true; }
+                if (hold && live <= 0) continue;
+                if (move > 0) lastMove = move; heard = e; hearing = true;
+                float v0 = live, v1 = live = hold ? Math.Max(0, live - 0.5f) : Math.Min(1, live + 0.5f);
                 Array.Clear(tl, 0, m); Array.Clear(tr, 0, m); Array.Clear(il, 0, m); Array.Clear(ir, 0, m); Array.Clear(send, 0, m);
-                foreach (var em in work) em.Render(tl, tr, il, ir, send, o, m, sr, e, room, stems);
+                foreach (var em in work) em.Render(tl, tr, il, ir, send, o, m, sr, e, room, stems, cut);
+                cut = false;
                 if (room > 0 || reverb.Ringing) reverb.Render(send, tl, tr, m, sr, roomRt60, roomSize);
                 helmGlide += (e.helmet - helmGlide) * 0.03f;
                 if (helmGlide > 0.005f) helm.Render(tl, tr, m, sr, helmGlide);
-                for (int i = 0; i < m; i++) { L[o + i] = tl[i] + il[i]; R[o + i] = tr[i] + ir[i]; }
+                for (int i = 0; i < m; i++) { float v = v0 + (v1 - v0) * i / m; L[o + i] = (tl[i] + il[i]) * v; R[o + i] = (tr[i] + ir[i]) * v; }
             }
             watch.Stop();
             CostMs += ((float)(watch.Elapsed.TotalMilliseconds * sr / n) - CostMs) * 0.05f;

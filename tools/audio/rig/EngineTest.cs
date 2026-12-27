@@ -35,6 +35,24 @@ static class EngineTest
             int n = SR * 2; var L = new float[n]; var R = new float[n]; m.Render(L, R, n, SR); Wav.Write(d + "room.wav", L, R);
             double d1 = Wav.Spl(Wav.Rms(L, SR / 5, SR / 5 + 4800)), d2 = Wav.Spl(Wav.Rms(L, SR / 5 + 19200, SR / 5 + 24000)); Check("room decay over 0.4 s (dB)", d1 - d2, 20, 8);
         }
+        {   // walking past a hum at 1.4 m/s with the positions stepping 60 times a second: how much flutter (sidebands at 60 Hz)?
+            var m = new Mixer(); m.ear.pos = new Vector3(0, 1.6f, 0); var s = new Synth(12); var v = s.AddOrders(0, 0, 0, 1, 1); v.Set(2000, 1e-6f); var e = new Emitter(s); m.Add(e);
+            int B = 800, N = 180; var L = new float[N * B]; var l = new float[B]; var r = new float[B];
+            for (int k = 0; k < N; k++) { e.pos = new Vector3(2f + 1.4f * k * B / SR, 1.6f, 0); m.Render(l, r, B, SR); l.CopyTo(L, k * B); }
+            double Line(double f) { double c = 0, q = 0; int a0 = SR, n = L.Length - a0; for (int i = 0; i < n; i++) { double w = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / n), p = 2 * Math.PI * f * i / SR; c += L[a0 + i] * Math.Cos(p) * w; q += L[a0 + i] * Math.Sin(p) * w; } return 10 * Math.Log10(c * c + q * q + 1e-30); }
+            double f0 = 2000 * (1 - 1.4 / 343); Check("walking: 60 Hz flutter below the tone (dB)", Line(f0) - Math.Max(Line(f0 + 60), Line(f0 - 60)), 45, 15);
+        }
+        {   // a camera cut (3 m and a half turn) and a pause while a hum plays: no click (highest step between samples, against the hum's own)
+            foreach (var what in new[] { "cut", "pause" })
+            {
+                var m = new Mixer(); m.ear.pos = new Vector3(0, 1.6f, 0); var s = new Synth(13); var v = s.AddOrders(0, 0, 0, 1, 1); v.Set(150, 1e-5f); m.Add(new Emitter(s) { pos = new Vector3(1.5f, 1, 1) });
+                int n = SR; var L = new float[n]; var R = new float[n]; var l = new float[480]; var r = new float[480];
+                for (int o = 0; o < n; o += 480) { if (o == SR / 2) { if (what == "cut") { m.ear.pos = new Vector3(-0.7f, 1.6f, -1); m.ear.right = Vector3.left; } else m.paused = true; } if (o == SR * 3 / 4) m.paused = false; m.Render(l, r, 480, SR); l.CopyTo(L, o); r.CopyTo(R, o); }
+                Wav.Write(d + what + ".wav", L, R); double hf = 0, own = 0;
+                for (int i = SR / 4; i < n - 3; i++) { double q = Math.Abs(L[i + 3] - 3 * L[i + 2] + 3 * L[i + 1] - L[i]); if (i < SR / 2 - 480) own = Math.Max(own, Math.Abs(L[i])); else hf = Math.Max(hf, q); }
+                Check($"{what}: click (dB below the hum)", -20 * Math.Log10(hf / own + 1e-9), 70, 25);
+            }
+        }
         Console.WriteLine(bad == 0 ? "PASS" : $"{bad} FAILED"); Environment.Exit(bad == 0 ? 0 : 1);
     }
 }
